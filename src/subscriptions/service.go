@@ -241,7 +241,8 @@ func (service *Service) Issue(ctx context.Context, principal auth.Principal, cpo
 	if request.PlanVersionID == uuid.Nil || !validActionFields(request.Reason, request.IdempotencyKey) {
 		return SubscriptionView{}, invalid("request", "plan_version_id, reason, and idempotency_key are required and must be valid.")
 	}
-	now, start := service.now(), service.now()
+	now := service.now()
+	start := now
 	if request.StartsAt != nil {
 		start = request.StartsAt.UTC()
 	}
