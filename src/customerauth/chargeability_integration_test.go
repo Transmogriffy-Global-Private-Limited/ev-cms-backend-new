@@ -191,7 +191,7 @@ func TestCustomerChargeabilityProjectionWithPostgreSQL(t *testing.T) {
 	if err := database.Create(&otherHub).Error; err != nil {
 		t.Fatalf("create other-CPO hub: %v", err)
 	}
-	other := models.Charger{ID: uuid.New(), CPOID: otherCPO.ID, HubID: &otherHub.ID, ChargerID: "z9y8x7", ChargerName: "Hidden", Status: constants.ChargerStatusActive, CustomerVisibility: true, CreatedAt: otherNow, UpdatedAt: otherNow}
+	other := models.Charger{ID: uuid.New(), CPOID: otherCPO.ID, HubID: &otherHub.ID, ChargerID: "z9y8x7", OCPPIdentity: "chargeability-foreign-" + uuid.NewString(), ChargerName: "Hidden", NumberOfConnectors: 1, Status: constants.ChargerStatusActive, CustomerVisibility: true, CreatedAt: otherNow, UpdatedAt: otherNow}
 	if err := database.Create(&other).Error; err != nil {
 		t.Fatalf("create other-CPO charger: %v", err)
 	}

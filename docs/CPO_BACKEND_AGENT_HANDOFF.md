@@ -825,3 +825,7 @@ The deployed contract has 210 operations. See the canonical OpenAPI contract
 and archived feature work item
 `docs/work/archive/WI-20260922-rating-discovery-and-history.md` for filters,
 cursor semantics, and verification boundaries.
+
+## 2026-12-01 CoW commercial C1: CPO API boundary
+
+No new CPO staff/customer/Driver endpoint is introduced in C1. All four new API operations are Platform-superadmin-only. Parent Plan offerings and CPO subscription period proposals are non-authorizing and do not grant `cow.*` permission or bypass/replace the existing technical module gate. Run3A driver identity and C2 eligibility are downstream. C1 requires no HAL, wallet, payment-provider, CPO staff or customer app changes. See `contracts/api/cow-commercial-addon-foundation.md`.

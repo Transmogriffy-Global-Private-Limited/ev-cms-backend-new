@@ -143,3 +143,7 @@ explicitly selected disposable database:
 $env:TEST_DATABASE_URL = 'postgres://postgres@127.0.0.1:5432/ev_cms_test?sslmode=disable'
 go test ./src/auth ./src/cpo ./src/mail ./src/integrations -count=1
 ```
+
+## CoW commercial C1 source candidate (2026-12-01)
+
+A non-authorizing CoW commercial child add-on foundation is present in the source candidate. See `docs/contracts/api/cow-commercial-addon-foundation.md`. Its plan offerings and per-period subscription proposals do **not** enable CoW, attest payment or change CMS/CoW access. This paragraph documents source content, not a VPS deployment.

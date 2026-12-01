@@ -91,3 +91,7 @@ names and safe payloads are documented in
 **Release note:** This section describes the candidate implementation contract.
 It must not be represented as deployed until the branch has passed tests,
 approved migration rehearsal, and controlled release verification.
+
+## 2026-12-01: CoW commercial C1 candidate, not financial entitlement
+
+The historical statement that published Plan versions contain no active module catalog remains true for the deployed baseline. C1 introduces one CoW-specific draft child offering and current-parent-period proposal under separate authenticated Platform routes. This is **not** a paid subscription module entitlement or a payment confirmation, and it does not influence existing subscription expiry, renewal, worker behavior or CoW access. No payment receipt or bank verification is represented. See `cow-commercial-addon-foundation.md`. Actual C2 commercial gates need separate approval and migration.

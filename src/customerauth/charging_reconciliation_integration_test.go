@@ -20,6 +20,7 @@ import (
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/liveops"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/models"
 	"github.com/google/uuid"
+	"github.com/shopspring/decimal"
 	"gorm.io/gorm"
 )
 
@@ -98,11 +99,22 @@ func TestChargingStartReconciliationWithPostgreSQL(t *testing.T) {
 	}
 	operations := halops.New(gormDB, config.HAL{BaseURL: halServer.URL, CMSBearerToken: "test", MeterStaleAfter: time.Minute, ConnectionStaleAfter: 15 * time.Minute})
 	service.WithHALOperations(operations, liveops.New(gormDB, config.HAL{MeterStaleAfter: time.Minute, ConnectionStaleAfter: 15 * time.Minute}), config.HAL{MeterStaleAfter: time.Minute, ConnectionStaleAfter: 15 * time.Minute})
+	// A recovery test exercises several independent start attempts. Use a
+	// bounded customer money limit so earlier HELD reservations cannot
+	// masquerade as a charging/reconciliation failure in later cases.
+	testAmount := decimal.RequireFromString("10.00")
+	testStart := func(principal Principal, connectorID uuid.UUID) (ChargingStartResponse, error) {
+		return service.StartCharging(ctx, principal, ChargingStartRequest{
+			ChargerID:   fixture.charger.ChargerID,
+			ConnectorID: connectorID,
+			Limit:       &ChargingLimitRequest{Type: constants.ChargingLimitTypeMoney, Amount: &testAmount},
+		}, uuid.NewString())
+	}
 
 	setChargingAdmissionProjection(t, gormDB, fixture, fixture.connector.ID, "ONLINE", "Available", time.Now().UTC())
 	before := chargingAdmissionSideEffects(t, gormDB, fixture.cpo.ID)
 	mappingFails.Store(true)
-	_, err = service.StartCharging(ctx, fixture.firstPrincipal, ChargingStartRequest{ChargerID: fixture.charger.ChargerID, ConnectorID: fixture.connector.ID}, uuid.NewString())
+	_, err = testStart(fixture.firstPrincipal, fixture.connector.ID)
 	assertChargingMappingUnavailable(t, err)
 	if after := chargingAdmissionSideEffects(t, gormDB, fixture.cpo.ID); after != before || startRequests.Load() != 0 {
 		t.Fatalf("mapping prerequisite failure created side effects=%+v (before=%+v) or called start=%d", after, before, startRequests.Load())
@@ -110,7 +122,7 @@ func TestChargingStartReconciliationWithPostgreSQL(t *testing.T) {
 
 	mappingFails.Store(false)
 	abortStart.Store(true)
-	response, err := service.StartCharging(ctx, fixture.firstPrincipal, ChargingStartRequest{ChargerID: fixture.charger.ChargerID, ConnectorID: fixture.connector.ID}, uuid.NewString())
+	response, err := testStart(fixture.firstPrincipal, fixture.connector.ID)
 	if err != nil || response.Status != constants.StartIntentStatusReconciliation {
 		t.Fatalf("ambiguous start response=%+v err=%v, want reconciliation", response, err)
 	}
@@ -153,8 +165,8 @@ func TestChargingStartReconciliationWithPostgreSQL(t *testing.T) {
 
 	abortStart.Store(false)
 	lookupStatus.Store(0)
-	retry, err := service.StartCharging(ctx, fixture.firstPrincipal, ChargingStartRequest{ChargerID: fixture.charger.ChargerID, ConnectorID: fixture.connector.ID}, uuid.NewString())
-	if err != nil || retry.StartIntentID == response.StartIntentID || retry.Status != constants.StartIntentStatusAcceptedForDelivery {
+	retry, err := testStart(fixture.firstPrincipal, fixture.connector.ID)
+	if err != nil || retry.StartIntentID == response.StartIntentID || retry.Status != constants.StartIntentStatusProtocolAcknowledged {
 		t.Fatalf("fresh retry response=%+v err=%v, want a new accepted start", retry, err)
 	}
 	_, retryCommand, retryHold := loadStartAttempt(t, gormDB, retry.StartIntentID)
@@ -198,7 +210,7 @@ func TestChargingStartReconciliationWithPostgreSQL(t *testing.T) {
 	if root.CMSStartIntentID == nil || *root.CMSStartIntentID != retry.StartIntentID || root.CMSCommandID == nil || *root.CMSCommandID != retryCommand.CMSCommandID || root.CMSChargingSessionID != nil || root.HALTransactionID != nil || root.OCPPTransactionID != nil {
 		t.Fatalf("durable command root linkage=%+v", root)
 	}
-	evidence := halops.StartEvidence{HALTransactionID: uuid.New(), HALCommandID: uuid.New(), CMSCommandID: retryCommand.CMSCommandID, CMSStartIntentID: retry.StartIntentID, CPOID: fixture.cpo.ID, CMSChargerID: fixture.charger.ID, CMSConnectorID: fixture.connector.ID, ChargerOCPPIdentity: fixture.charger.OCPPIdentity, OCPPConnectorNumber: fixture.connector.ConnectorNumber, OCPPTransactionID: 81, MeterStartWh: 100, ActualStartedAt: time.Now().UTC()}
+	evidence := halops.StartEvidence{HALTransactionID: uuid.New(), HALCommandID: uuid.New(), CMSCommandID: retryCommand.CMSCommandID, CMSStartIntentID: retry.StartIntentID, CPOID: fixture.cpo.ID, CMSChargerID: fixture.charger.ID, CMSConnectorID: fixture.connector.ID, ChargerOCPPIdentity: fixture.charger.OCPPIdentity, OCPPConnectorNumber: fixture.connector.ConnectorNumber, OCPPTransactionID: 81, MeterStartWh: 100, ActualStartedAt: time.Now().UTC().Truncate(time.Microsecond).Add(321 * time.Nanosecond)}
 	if err := service.MaterializeAuthoritativeStart(ctx, evidence); err != nil {
 		t.Fatalf("materialize authoritative start over zero identity: %v", err)
 	}
@@ -255,8 +267,8 @@ func TestChargingStartReconciliationWithPostgreSQL(t *testing.T) {
 
 	traceFailureConnector := fixture.newConnector(t)
 	setChargingAdmissionProjection(t, gormDB, fixture, traceFailureConnector.ID, "ONLINE", "Available", time.Now().UTC())
-	traceFailureStart, err := service.StartCharging(ctx, fixture.firstPrincipal, ChargingStartRequest{ChargerID: fixture.charger.ChargerID, ConnectorID: traceFailureConnector.ID}, uuid.NewString())
-	if err != nil || traceFailureStart.Status != constants.StartIntentStatusAcceptedForDelivery {
+	traceFailureStart, err := testStart(fixture.firstPrincipal, traceFailureConnector.ID)
+	if err != nil || traceFailureStart.Status != constants.StartIntentStatusProtocolAcknowledged {
 		t.Fatalf("trace failure start response=%+v err=%v", traceFailureStart, err)
 	}
 	traceFailureIntent, traceFailureCommand, _ := loadStartAttempt(t, gormDB, traceFailureStart.StartIntentID)
@@ -283,12 +295,24 @@ func TestChargingStartReconciliationWithPostgreSQL(t *testing.T) {
 	raceConnector := fixture.newConnector(t)
 	setChargingAdmissionProjection(t, gormDB, fixture, raceConnector.ID, "ONLINE", "Available", time.Now().UTC())
 	abortStart.Store(true)
-	race, err := service.StartCharging(ctx, fixture.firstPrincipal, ChargingStartRequest{ChargerID: fixture.charger.ChargerID, ConnectorID: raceConnector.ID}, uuid.NewString())
+	race, err := testStart(fixture.firstPrincipal, raceConnector.ID)
 	if err != nil || race.Status != constants.StartIntentStatusReconciliation {
 		t.Fatalf("fact-race start response=%+v err=%v", race, err)
 	}
-	if err := gormDB.Model(&models.ChargingStartIntent{}).Where("id = ?", race.StartIntentID).Update("materialized_session_id", uuid.New()).Error; err != nil {
-		t.Fatalf("simulate materialized start fact: %v", err)
+	raceIntent, _, _ := loadStartAttempt(t, gormDB, race.StartIntentID)
+	raceSessionNow := time.Now().UTC()
+	raceSession := models.ChargingSession{
+		ID: uuid.New(), CPOID: raceIntent.CPOID, StartIntentID: &raceIntent.ID,
+		CustomerID: raceIntent.CustomerID, ChargerID: raceIntent.ChargerID, ConnectorID: raceIntent.ConnectorID,
+		TariffID: raceIntent.TariffID, TransactionID: 987654321, StartTime: raceSessionNow,
+		MeterStartWh: 100, Currency: "INR", TariffSnapshot: raceIntent.TariffSnapshot, TaxSnapshot: raceIntent.TaxSnapshot,
+		Status: constants.SessionStatusActive, SettlementStatus: "PENDING", CreatedAt: raceSessionNow, UpdatedAt: raceSessionNow,
+	}
+	if err := gormDB.Create(&raceSession).Error; err != nil {
+		t.Fatalf("create same-tenant race session before linking intent: %v", err)
+	}
+	if err := gormDB.Model(&models.ChargingStartIntent{}).Where("id = ? AND cpo_id = ?", race.StartIntentID, raceIntent.CPOID).Update("materialized_session_id", raceSession.ID).Error; err != nil {
+		t.Fatalf("link the existing race session to materialized intent: %v", err)
 	}
 	lookupStatus.Store(http.StatusNotFound)
 	if err := operations.ReconcilePending(ctx, 10); err != nil {
@@ -301,7 +325,7 @@ func TestChargingStartReconciliationWithPostgreSQL(t *testing.T) {
 
 	expiredConnector := fixture.newConnector(t)
 	setChargingAdmissionProjection(t, gormDB, fixture, expiredConnector.ID, "ONLINE", "Available", time.Now().UTC())
-	expired, err := service.StartCharging(ctx, fixture.firstPrincipal, ChargingStartRequest{ChargerID: fixture.charger.ChargerID, ConnectorID: expiredConnector.ID}, uuid.NewString())
+	expired, err := testStart(fixture.firstPrincipal, expiredConnector.ID)
 	if err != nil || expired.Status != constants.StartIntentStatusReconciliation {
 		t.Fatalf("expired start response=%+v err=%v", expired, err)
 	}
@@ -319,7 +343,7 @@ func TestChargingStartReconciliationWithPostgreSQL(t *testing.T) {
 
 	otherConnector := fixture.newConnector(t)
 	setChargingAdmissionProjection(t, gormDB, fixture, otherConnector.ID, "ONLINE", "Available", time.Now().UTC())
-	otherPending, err := service.StartCharging(ctx, fixture.firstPrincipal, ChargingStartRequest{ChargerID: fixture.charger.ChargerID, ConnectorID: otherConnector.ID}, uuid.NewString())
+	otherPending, err := testStart(fixture.firstPrincipal, otherConnector.ID)
 	if err != nil || otherPending.Status != constants.StartIntentStatusReconciliation {
 		t.Fatalf("other-customer pending start response=%+v err=%v", otherPending, err)
 	}
@@ -328,8 +352,8 @@ func TestChargingStartReconciliationWithPostgreSQL(t *testing.T) {
 	}
 	abortStart.Store(false)
 	lookupStatus.Store(0)
-	otherFresh, err := service.StartCharging(ctx, fixture.secondPrincipal, ChargingStartRequest{ChargerID: fixture.charger.ChargerID, ConnectorID: otherConnector.ID}, uuid.NewString())
-	if err != nil || otherFresh.Status != constants.StartIntentStatusAcceptedForDelivery {
+	otherFresh, err := testStart(fixture.secondPrincipal, otherConnector.ID)
+	if err != nil || otherFresh.Status != constants.StartIntentStatusProtocolAcknowledged {
 		t.Fatalf("other customer remained blocked after confirmed absence response=%+v err=%v", otherFresh, err)
 	}
 }
@@ -419,7 +443,7 @@ func TestMaterializedSessionCompletionReconciliationWithPostgreSQL(t *testing.T)
 	setChargingAdmissionProjection(t, gormDB, fixture, fixture.connector.ID, "ONLINE", "Available", time.Now().UTC())
 
 	start, err := service.StartCharging(ctx, fixture.firstPrincipal, ChargingStartRequest{ChargerID: fixture.charger.ChargerID, ConnectorID: fixture.connector.ID}, uuid.NewString())
-	if err != nil || start.Status != constants.StartIntentStatusAcceptedForDelivery {
+	if err != nil || start.Status != constants.StartIntentStatusProtocolAcknowledged {
 		t.Fatalf("start response=%+v err=%v", start, err)
 	}
 	intent, command, _ := loadStartAttempt(t, gormDB, start.StartIntentID)

@@ -336,7 +336,7 @@ func (service *Service) materializeAuthoritativeStart(tx *gorm.DB, evidence halo
 	}
 	var session models.ChargingSession
 	if err := tx.First(&session, "start_intent_id = ?", intent.ID).Error; err == nil {
-		if session.CPOID != intent.CPOID || session.CustomerID != intent.CustomerID || session.ChargerID != intent.ChargerID || session.ConnectorID != intent.ConnectorID || session.HALTransactionID == nil || *session.HALTransactionID != evidence.HALTransactionID || session.TransactionID != evidence.OCPPTransactionID || session.MeterStartWh != evidence.MeterStartWh || !session.StartTime.Equal(evidence.ActualStartedAt) {
+		if session.CPOID != intent.CPOID || session.CustomerID != intent.CustomerID || session.ChargerID != intent.ChargerID || session.ConnectorID != intent.ConnectorID || session.HALTransactionID == nil || *session.HALTransactionID != evidence.HALTransactionID || session.TransactionID != evidence.OCPPTransactionID || session.MeterStartWh != evidence.MeterStartWh || !samePostgresStartInstant(session.StartTime, evidence.ActualStartedAt) {
 			return nil, false, halops.NewFactProjectionError(409, "hal_start_evidence_conflict", "The HAL start evidence conflicts with the materialized session.", nil)
 		}
 		return &session, false, nil
@@ -368,6 +368,19 @@ func (service *Service) materializeAuthoritativeStart(tx *gorm.DB, evidence halo
 // A nil identifier is unknown and a historical zero UUID is invalid external
 // input, not an established HAL identity. Only two different nonzero values
 // are a true identity conflict.
+// samePostgresStartInstant compares an authoritative instant with its stored
+// timestamptz counterpart. PostgreSQL persists at one-microsecond resolution;
+// pgx may discard sub-microsecond digits on INSERT. An exact time.Time.Equal
+// would reject the same HAL fact when it is replayed after a DB round trip.
+// Differences of a full microsecond or more remain identity conflicts.
+func samePostgresStartInstant(stored, reported time.Time) bool {
+	if stored.IsZero() || reported.IsZero() {
+		return false
+	}
+	delta := stored.Sub(reported)
+	return delta > -time.Microsecond && delta < time.Microsecond
+}
+
 func establishedHALCommandIdentityConflicts(recorded *uuid.UUID, authoritative uuid.UUID) bool {
 	return recorded != nil && *recorded != uuid.Nil && *recorded != authoritative
 }
@@ -553,7 +566,7 @@ func (service *Service) MaterializeAuthoritativeCompletion(ctx context.Context, 
 }
 
 func (service *Service) validateAuthoritativeCompletion(tx *gorm.DB, session models.ChargingSession, evidence halops.CompletionEvidence) error {
-	if session.HALTransactionID == nil || *session.HALTransactionID != evidence.HALTransactionID || session.StartIntentID == nil || *session.StartIntentID != evidence.CMSStartIntentID || session.CPOID != evidence.CPOID || session.ChargerID != evidence.CMSChargerID || session.ConnectorID != evidence.CMSConnectorID || session.TransactionID != evidence.OCPPTransactionID || session.MeterStartWh != evidence.MeterStartWh || !session.StartTime.Equal(evidence.ActualStartedAt) {
+	if session.HALTransactionID == nil || *session.HALTransactionID != evidence.HALTransactionID || session.StartIntentID == nil || *session.StartIntentID != evidence.CMSStartIntentID || session.CPOID != evidence.CPOID || session.ChargerID != evidence.CMSChargerID || session.ConnectorID != evidence.CMSConnectorID || session.TransactionID != evidence.OCPPTransactionID || session.MeterStartWh != evidence.MeterStartWh || !samePostgresStartInstant(session.StartTime, evidence.ActualStartedAt) {
 		return halops.NewFactProjectionError(409, "hal_completion_evidence_conflict", "The HAL completion evidence conflicts with the materialized CMS session.", nil)
 	}
 	var command models.HALCommandRecord

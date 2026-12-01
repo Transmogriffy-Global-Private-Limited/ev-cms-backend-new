@@ -52,9 +52,12 @@ func (service *Service) recordChargingTraceWithRoot(tx *gorm.DB, traceID uuid.UU
 
 func (service *Service) enrichChargingTraceRoot(traceTx *gorm.DB, traceID uuid.UUID, cpoID uuid.UUID, linkage chargingTraceRoot) error {
 	now := service.now()
-	root := chargingTraceRootModel(traceID, cpoID, linkage, now)
+	// Do not pre-seed the destination with incoming nullable IDs:
+	// the persisted root alone determines whether an ID is missing.
+	var root models.ChargingTrace
 	err := traceTx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&root, "trace_id = ?", traceID).Error
-	if err == gorm.ErrRecordNotFound {
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		root = chargingTraceRootModel(traceID, cpoID, linkage, now)
 		if err := traceTx.Create(&root).Error; err != nil {
 			return err
 		}

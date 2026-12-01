@@ -213,7 +213,10 @@ $requiredCoWPaths = @(
     '/api/v1/cpo/cow/access:',
     '/api/v1/app/addresses:',
     '/api/v1/app/addresses/{address_id}:',
-    '/api/v1/app/addresses/{address_id}/make-default:'
+    '/api/v1/app/addresses/{address_id}/make-default:',
+    '/api/v1/platform/plans/{plan_id}/addons/cow:',
+    '/api/v1/platform/plans/{plan_id}/draft/addons/cow:',
+    '/api/v1/platform/cpos/{cpo_id}/subscription/addons/cow:'
 )
 foreach ($path in $requiredCoWPaths) {
     if (-not $openAPI.Contains($path)) { throw "Missing CoW OpenAPI path: $path" }
@@ -231,8 +234,8 @@ foreach ($route in $retiredRoutes) {
 }
 
 $operationCount = ([regex]::Matches($openAPI, '(?m)^\s{6}operationId:\s+')).Count
-if ($operationCount -ne 269) {
-	throw "OpenAPI contains $operationCount operations; expected 269."
+if ($operationCount -ne 273) {
+	throw "OpenAPI contains $operationCount operations; expected 273."
 }
 # The SuperAdmin handoff must not silently retain an outdated operation count.
 $feOperationMatch = [regex]::Match($superadminFEHandoff,

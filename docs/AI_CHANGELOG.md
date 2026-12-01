@@ -4558,3 +4558,7 @@ coverage remains conditional on `TEST_DATABASE_URL`.
   and CPO rating filters/sorts, plus durable CPO review session context.
 - No migration was required. The source was rehosted and verified in the
   September 22 rating discovery/history release above.
+
+## 2026-12-01 - CoW commercial C1 source package (not published/deployed)
+
+Prepared additive migration 000083, Plan offering and Subscription proposal source, four Platform-only contract operations, unit/PG tests, and explicit commercial-enforcement-off behavior. No payment, eligibility cutover, live DB, HAL or worker change. Source/test/deployment approval remains separate.

@@ -3927,3 +3927,7 @@ For those customer-rating cursors, `updated_at` requires an RFC3339 timestamp,
 charger score sorts accept an integer from 1 through 5 or literal `null` for
 the final absent-score segment. `created_at` uses the legacy `before` pair;
 `null` is not a valid overall-rating cursor.
+
+## 2026-12-01 - CoW commercial C1 Platform-only candidate operations
+
+The C1 source package defines GET `/api/v1/platform/plans/{plan_id}/addons/cow`, PUT `/api/v1/platform/plans/{plan_id}/draft/addons/cow`, and GET/PUT `/api/v1/platform/cpos/{cpo_id}/subscription/addons/cow`. These require Platform authentication and only manipulate/read **non-authorizing** Plan offerings/period proposals. All previous CoW technical grants, normal customer charging and subscription period behavior are preserved. See `cow-commercial-addon-foundation.md` and canonical OpenAPI for exact input/response/error contracts. Do not call these routes on an unupgraded runtime.

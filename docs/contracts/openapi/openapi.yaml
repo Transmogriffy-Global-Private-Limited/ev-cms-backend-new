@@ -7238,6 +7238,70 @@ paths:
         "404": {$ref: "#/components/responses/SubscriptionPlanNotFound"}
         "500": {$ref: "#/components/responses/InternalError"}
 
+  /api/v1/platform/plans/{plan_id}/addons/cow:
+    get:
+      tags: [Superadmin - Manual Subscriptions]
+      operationId: getPlanCowAddons
+      summary: Read shadow CoW offerings for all existing versions of a base plan
+      description: Platform-only, non-authorizing; absent offering means NOT_OFFERED.
+      security: [{BearerAuth: []}]
+      parameters: [{$ref: "#/components/parameters/PlanID"}]
+      responses:
+        "200": {description: CoW plan offering history, content: {application/json: {schema: {$ref: "#/components/schemas/CowPlanAddonsView"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/PlatformForbidden"}
+        "404": {$ref: "#/components/responses/SubscriptionPlanNotFound"}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/platform/plans/{plan_id}/draft/addons/cow:
+    put:
+      tags: [Superadmin - Manual Subscriptions]
+      operationId: setDraftPlanCowAddon
+      summary: Propose a CoW offering for the current editable base-plan draft
+      description: Never grants access or charges a CPO; published-plan child terms are immutable.
+      security: [{BearerAuth: []}]
+      parameters: [{$ref: "#/components/parameters/PlanID"}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/CowAddonChangeRequest"}}}}
+      responses:
+        "200": {description: Versioned draft offering, content: {application/json: {schema: {$ref: "#/components/schemas/CowPlanAddonView"}}}}
+        "400": {$ref: "#/components/responses/InvalidRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/PlatformForbidden"}
+        "404": {$ref: "#/components/responses/SubscriptionPlanNotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/platform/cpos/{cpo_id}/subscription/addons/cow:
+    get:
+      tags: [Superadmin - Manual Subscriptions]
+      operationId: getSubscriptionCowAddonProposal
+      summary: Inspect CoW plan offering and subscription-period proposal
+      description: Read-only commercial shadow model; commercial_enforcement is always false in C1.
+      security: [{BearerAuth: []}]
+      parameters: [{$ref: "#/components/parameters/CPOID"}]
+      responses:
+        "200": {description: Parent-bound CoW proposal, content: {application/json: {schema: {$ref: "#/components/schemas/CowSubscriptionAddonView"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/PlatformForbidden"}
+        "404": {$ref: "#/components/responses/SubscriptionNotFound"}
+        "500": {$ref: "#/components/responses/InternalError"}
+    put:
+      tags: [Superadmin - Manual Subscriptions]
+      operationId: setSubscriptionCowAddonProposal
+      summary: Record a non-authorizing CoW proposal for the current base-subscription period
+      description: Does not attest payment, grant the module, or carry an old proposal into renewal.
+      security: [{BearerAuth: []}]
+      parameters: [{$ref: "#/components/parameters/CPOID"}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/CowAddonChangeRequest"}}}}
+      responses:
+        "200": {description: Parent-bound CoW proposal, content: {application/json: {schema: {$ref: "#/components/schemas/CowSubscriptionAddonView"}}}}
+        "400": {$ref: "#/components/responses/InvalidRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/PlatformForbidden"}
+        "404": {$ref: "#/components/responses/SubscriptionNotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "500": {$ref: "#/components/responses/InternalError"}
+
   /api/v1/platform/cpos/{cpo_id}/subscription:
     get:
       tags: [Superadmin - Manual Subscriptions]
@@ -8729,6 +8793,60 @@ components:
         name: {type: string}
         status: {type: string}
         required: {type: boolean}
+    CowAddonChangeRequest:
+      type: object
+      additionalProperties: false
+      required: [mode, expected_version, reason]
+      properties:
+        mode: {type: string, enum: [NOT_OFFERED, INCLUDED, PAID_ADDON]}
+        price_minor: {type: integer, format: int64, minimum: 0, description: Positive only with PAID_ADDON; otherwise zero.}
+        expected_version: {type: integer, format: int64, minimum: 0}
+        reason: {type: string, minLength: 3, maxLength: 500}
+    CowPlanAddonView:
+      type: object
+      additionalProperties: false
+      required: [plan_version_id, plan_version, plan_status, mode, price_minor, currency, version]
+      properties:
+        plan_version_id: {type: string, format: uuid}
+        plan_version: {type: integer, minimum: 1}
+        plan_status: {type: string, enum: [DRAFT, PUBLISHED]}
+        mode: {type: string, enum: [NOT_OFFERED, INCLUDED, PAID_ADDON]}
+        price_minor: {type: integer, format: int64, minimum: 0}
+        currency: {type: string, pattern: "^[A-Z]{3}$"}
+        version: {type: integer, format: int64, minimum: 0}
+        changed_at: {type: string, format: date-time}
+    CowPlanAddonsView:
+      type: object
+      additionalProperties: false
+      required: [plan_id, offerings]
+      properties:
+        plan_id: {type: string, format: uuid}
+        offerings: {type: array, items: {$ref: "#/components/schemas/CowPlanAddonView"}}
+    CowSubscriptionProposalView:
+      type: object
+      additionalProperties: false
+      required: [id, mode, price_minor, currency, version]
+      properties:
+        id: {type: string, format: uuid}
+        mode: {type: string, enum: [NOT_OFFERED, INCLUDED, PAID_ADDON]}
+        price_minor: {type: integer, format: int64, minimum: 0}
+        currency: {type: string, pattern: "^[A-Z]{3}$"}
+        version: {type: integer, format: int64, minimum: 1}
+    CowSubscriptionAddonView:
+      type: object
+      additionalProperties: false
+      required: [cpo_id, subscription_id, plan_version_id, period_sequence, period_starts_at, period_ends_at, subscription_status, plan_offering, commercial_enforcement]
+      properties:
+        cpo_id: {type: string, format: uuid}
+        subscription_id: {type: string, format: uuid}
+        plan_version_id: {type: string, format: uuid}
+        period_sequence: {type: integer, format: int64, minimum: 1}
+        period_starts_at: {type: string, format: date-time}
+        period_ends_at: {type: string, format: date-time}
+        subscription_status: {type: string, enum: [TRIAL, ACTIVE, PAUSED, PAST_DUE]}
+        plan_offering: {$ref: "#/components/schemas/CowPlanAddonView"}
+        proposal: {$ref: "#/components/schemas/CowSubscriptionProposalView"}
+        commercial_enforcement: {type: boolean, enum: [false], description: Always false in C1; no new access gate.}
     SubscriptionPlanTerms:
       type: object
       additionalProperties: false

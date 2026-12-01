@@ -2630,3 +2630,7 @@ and sorts are deployed without a schema or configuration change. The live
 250-operation contract and rehost evidence are recorded above. Invalid and
 sort-incompatible cursors now fail validation before SQL; nullable rating
 cursors are accepted only for optional rating dimensions.
+
+## 2026-12-01 - CoW C1 candidate source only
+
+The C1 package proposes migration `000083` and four new Platform-only APIs to record CoW child Plan offerings and existing parent Subscription period proposals. No commercial access gating, billing or payment proof. Existing source/development runtime still requires independent publication/migration evidence; the last operator-reported Run2B VPS2 postflight was 2026-11-27 at `bb44ad671f78`, migration `000082`, 269 OpenAPI operations and 7 required healthy workers. C1 candidate would have 273 operations if source-integrated and verified. The source docs previously describing Run2B as VPS2-pending are historical and should be reconciled separately, not used as current proof. See `contracts/api/cow-commercial-addon-foundation.md`.

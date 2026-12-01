@@ -48,7 +48,7 @@ VPS2 binary or its schema revision; verify active hosting independently.
 - API prefix: `/api/v1`
 - Interactive contract: `/docs/`
 - Raw OpenAPI: `/openapi.yaml`
-- Current source-tree backend contract: 269 HTTP operations across every persona
+- Current source-tree backend contract: 273 HTTP operations across every persona
 - SuperAdmin uses shared administrative authentication plus the documented
   `PLATFORM` endpoints. The source OpenAPI and current permission matrix are
   authoritative; historical SuperAdmin-only endpoint subtotals are not treated
@@ -1797,3 +1797,7 @@ The current SuperAdmin FE integration is complete when:
 - the FE's own tests cover token-rotation races, cursor pairing, event
   deduplication, optional fields, `204`, error envelopes, and the documented
   negative paths.
+
+## 2026-12-01 CoW commercial C1 candidate FE instructions
+
+On a C1-upgraded backend only, use GET/PUT `/api/v1/platform/plans/{plan_id}/addons/cow` (PUT path actually `/api/v1/platform/plans/{plan_id}/draft/addons/cow`) for versioned draft add-on offering, and GET/PUT `/api/v1/platform/cpos/{cpo_id}/subscription/addons/cow` for current-period proposals. They are planning records, not payment verification and not effective entitlement. Keep the **existing sole technical CoW enable/disable switch** under CPO > Modules/Extensions. Display `commercial_enforcement:false` honestly; never mark the CPO commercially active, paid or dispatch-ready from a proposal. The new paths are unavailable until backend source accepted, committed and safely deployed. See `contracts/api/cow-commercial-addon-foundation.md`.

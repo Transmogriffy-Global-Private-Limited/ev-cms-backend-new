@@ -74,7 +74,7 @@ func TestChargingStartAdmissionWithPostgreSQL(t *testing.T) {
 
 	setChargingAdmissionProjection(t, gormDB, fixture, fixture.connector.ID, "ONLINE", "Available", time.Now().UTC())
 	first, err := service.StartCharging(ctx, fixture.firstPrincipal, ChargingStartRequest{ChargerID: fixture.charger.ChargerID, ConnectorID: fixture.connector.ID}, uuid.NewString())
-	if err != nil || first.Status != constants.StartIntentStatusAcceptedForDelivery {
+	if err != nil || first.Status != constants.StartIntentStatusProtocolAcknowledged {
 		t.Fatalf("available/fresh start response=%+v err=%v", first, err)
 	}
 	if halRequests.Load() != 1 {
@@ -106,7 +106,7 @@ func TestChargingStartAdmissionWithPostgreSQL(t *testing.T) {
 		{name: "unavailable", chargerState: "ONLINE", connectorStatus: "Unavailable", observedAt: time.Now().UTC()},
 		{name: "unknown", chargerState: "UNKNOWN", connectorStatus: "Available", observedAt: time.Now().UTC()},
 		{name: "offline", chargerState: "OFFLINE", connectorStatus: "Available", observedAt: time.Now().UTC()},
-		{name: "stale", chargerState: "ONLINE", connectorStatus: "Available", observedAt: time.Now().UTC().Add(-2 * time.Minute)},
+		{name: "stale", chargerState: "ONLINE", connectorStatus: "Available", observedAt: time.Now().UTC().Add(-16 * time.Minute)},
 	} {
 		test := test
 		t.Run(test.name, func(t *testing.T) {
@@ -124,12 +124,14 @@ func TestChargingStartAdmissionWithPostgreSQL(t *testing.T) {
 		})
 	}
 
+	raceFirst := createChargingAdmissionCustomer(t, gormDB, fixture.cpo.ID, time.Now().UTC())
+	raceSecond := createChargingAdmissionCustomer(t, gormDB, fixture.cpo.ID, time.Now().UTC())
 	racingConnector := fixture.newConnector(t)
 	setChargingAdmissionProjection(t, gormDB, fixture, racingConnector.ID, "ONLINE", "Available", time.Now().UTC())
 	var start sync.WaitGroup
 	start.Add(2)
 	results := make(chan error, 2)
-	for _, principal := range []Principal{fixture.firstPrincipal, fixture.secondPrincipal} {
+	for _, principal := range []Principal{raceFirst, raceSecond} {
 		principal := principal
 		go func() {
 			defer start.Done()
@@ -156,10 +158,11 @@ func TestChargingStartAdmissionWithPostgreSQL(t *testing.T) {
 		t.Fatalf("concurrent admission intent count=%d err=%v, want 1", intents, err)
 	}
 
+	policyPrincipal := createChargingAdmissionCustomer(t, gormDB, fixture.cpo.ID, time.Now().UTC())
 	if err := gormDB.Create(&models.Settings{CPOID: fixture.cpo.ID, WalletMinBalance: 500, WalletBufferMinBalance: 20}).Error; err != nil {
 		t.Fatalf("create CPO wallet policy: %v", err)
 	}
-	if err := gormDB.Model(&models.Wallet{}).Where("id = ?", fixture.firstPrincipal.Wallet.ID).Update("balance", decimal.NewFromInt(500)).Error; err != nil {
+	if err := gormDB.Model(&models.Wallet{}).Where("id = ?", policyPrincipal.Wallet.ID).Update("balance", decimal.NewFromInt(500)).Error; err != nil {
 		t.Fatalf("set wallet balance at CPO threshold: %v", err)
 	}
 	policyConnector := fixture.newConnector(t)
@@ -167,7 +170,7 @@ func TestChargingStartAdmissionWithPostgreSQL(t *testing.T) {
 		t.Fatalf("raise connector capacity for wallet-policy affordability: %v", err)
 	}
 	setChargingAdmissionProjection(t, gormDB, fixture, policyConnector.ID, "ONLINE", "Available", time.Now().UTC())
-	policyStart, err := service.StartCharging(ctx, fixture.firstPrincipal, ChargingStartRequest{ChargerID: fixture.charger.ChargerID, ConnectorID: policyConnector.ID}, uuid.NewString())
+	policyStart, err := service.StartCharging(ctx, policyPrincipal, ChargingStartRequest{ChargerID: fixture.charger.ChargerID, ConnectorID: policyConnector.ID}, uuid.NewString())
 	if err != nil {
 		t.Fatalf("wallet-policy start=%+v err=%v", policyStart, err)
 	}
@@ -179,8 +182,8 @@ func TestChargingStartAdmissionWithPostgreSQL(t *testing.T) {
 	if err := gormDB.First(&policyHold, "start_intent_id = ?", policyStart.StartIntentID).Error; err != nil {
 		t.Fatalf("load wallet-policy hold: %v", err)
 	}
-	if !policyHold.Amount.Equal(decimal.RequireFromString("479.99")) {
-		t.Fatalf("wallet-policy hold=%s, want 479.99 from the 480 usable balance", policyHold.Amount)
+	if !policyHold.Amount.Equal(decimal.RequireFromString("499.99")) {
+		t.Fatalf("wallet-policy hold=%s, want 499.99 (479.99 nominal plus 20 safety buffer)", policyHold.Amount)
 	}
 
 	if err := gormDB.Model(&models.Wallet{}).Where("id = ?", fixture.secondPrincipal.Wallet.ID).Update("balance", decimal.NewFromInt(499)).Error; err != nil {

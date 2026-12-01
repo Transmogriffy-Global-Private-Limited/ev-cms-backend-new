@@ -539,3 +539,7 @@ Charger rating projections are not persisted columns. They are read-time
 tenant-scoped by `cpo_id` and `charger_id`. Migration 71's
 `idx_customer_ratings_charger (cpo_id, charger_id)` supports that bounded
 relation; no migration was added for the rating discovery/history release.
+
+## 2026-12-01 CoW commercial C1 candidate migration 000083
+
+Additive `cow_plan_addon_offerings` and events; `cow_subscription_addon_proposals` and events. The first is constrained to draft parent Plan versions; published child offerings are immutable, including late INSERT. The second is bound to the existing parent subscription's exact CPO, plan version and period sequence, and does not automatically roll over. Both use CAS versions and append-only events. No existing Plan/Subscription or CoW technical-grant columns change. DOWN refuses loss of any written offering/proposal/event. This is proposed source, not evidence that migration 000083 ran on any database. See `contracts/api/cow-commercial-addon-foundation.md`.

@@ -1784,3 +1784,7 @@ rating history, and CPO review context are implemented as read-time
 projections. The service is rehosted on migration 71 with the 250-operation
 contract. Runtime checks and the remaining database/physical acceptance limits
 are recorded in [project state](PROJECT_STATE.md).
+
+## 2026-12-01 - Proposed CoW C1 foundation before Driver Run3A
+
+Install/review C1 source on exact clean baseline `bb44ad671f78`. Verify Go, route/OpenAPI parity, disposable PG17 acceptance, then rehearsed populated PG19 migration. This foundation is non-authorizing: Plan offering and per-Subscription-period proposals only; neither current CoW grant nor subscription workflow/worker changes. Next separately ratify commercial trials, waiver/payment evidence, grace/proration, direct overrides, legacy transition and safe in-flight admission. Implement C2 actual eligibility after those decisions and reconciliation; then build Run3A Driver app identity/application against one stable CoW authorization port. No Git/VPS/DB action is implied by this plan entry.
