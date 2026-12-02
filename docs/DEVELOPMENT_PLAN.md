@@ -1796,3 +1796,7 @@ Build the whole Driver side first, input then processing then output, then the D
 ## 2026-12-02 - Driver slice 2 and the CPO API split (owner)
 
 Slice 2 is the Driver application lifecycle (`000085`), with no CPO invitations. From here on, CPO-actor (and sub-actor) HTTP APIs are written by the CPO API team; Driver slices ship the CPO staff machinery plus a handoff document. Next: documents (Run 3B).
+
+## 2026-12-02 - Driver slice 3: documents (owner)
+
+DL plus one of EPIC or Aadhaar, PAN optional; Aadhaar stores the last four digits only and the image must be masked; files encrypted on local disk; dummy files only until legal sign-off. Staff verify or reject each document; rejecting a document does not move the application, staff use request-changes. Next: GPS and battery entered by staff, then duty and mode processing.

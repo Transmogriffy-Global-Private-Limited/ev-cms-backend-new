@@ -132,6 +132,9 @@ or an approved secret store. It is never logged or sent to browser clients.
 | `MAIL_OUTBOX_ENCRYPTION_KEY_ID` | Default `v1` |
 | `CREDENTIAL_ENCRYPTION_KEY_B64` | Standard base64 decoding to exactly 32 bytes |
 | `CREDENTIAL_ENCRYPTION_KEY_ID` | Default `v1` |
+| `DRIVER_DOCUMENT_ENCRYPTION_KEY_B64` | Optional. Standard base64 decoding to exactly 32 bytes. Empty: the server starts and CoW Driver document calls answer `503 driver_documents_unavailable`. Losing it makes every stored Driver document unreadable. |
+| `DRIVER_DOCUMENT_ENCRYPTION_KEY_ID` | Default `v1`; recorded on every document row |
+| `DRIVER_DOCUMENT_STORAGE_ROOT` | Default `data/driver-documents` (relative to the working directory); created with mode 0700, files 0600 |
 
 Use independent random keys. A key ID is not a key. Existing encrypted rows
 must be re-encrypted before an old key is removed; automatic rotation is not

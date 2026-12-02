@@ -35,6 +35,7 @@ type Config struct {
 	Frontend             FrontendLinks
 	Platform             Platform
 	Credentials          Encryption
+	DriverDocuments      DriverDocuments
 	ChargerConnectionURL string
 	HAL                  HAL
 }
@@ -63,6 +64,14 @@ type Superadmin struct {
 type Encryption struct {
 	KeyID string
 	Key   []byte
+}
+
+// DriverDocuments configures the encrypted CoW Driver document store. With
+// no key the server still starts and document calls answer 503.
+type DriverDocuments struct {
+	StorageRoot string
+	KeyID       string
+	Key         []byte
 }
 
 type Auth struct {
@@ -253,6 +262,13 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 	cfg.Credentials.KeyID = envOrDefault("CREDENTIAL_ENCRYPTION_KEY_ID", "v1")
+	cfg.DriverDocuments.StorageRoot = envOrDefault("DRIVER_DOCUMENT_STORAGE_ROOT", "data/driver-documents")
+	cfg.DriverDocuments.KeyID = envOrDefault("DRIVER_DOCUMENT_ENCRYPTION_KEY_ID", "v1")
+	if strings.TrimSpace(os.Getenv("DRIVER_DOCUMENT_ENCRYPTION_KEY_B64")) != "" {
+		if cfg.DriverDocuments.Key, err = decodeKey("DRIVER_DOCUMENT_ENCRYPTION_KEY_B64", 32, true); err != nil {
+			return Config{}, err
+		}
+	}
 
 	if err := cfg.Validate(); err != nil {
 		return Config{}, err

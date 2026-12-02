@@ -76,8 +76,9 @@ func invalidField(field, message string) *auth.APIError {
 }
 
 type Service struct {
-	database *gorm.DB
-	now      func() time.Time
+	database  *gorm.DB
+	now       func() time.Time
+	documents *DocumentStore
 }
 
 func NewService(database *gorm.DB) *Service {

@@ -4579,3 +4579,7 @@ Prepared additive migration 000084 (Driver accounts, signup/auth challenges, ses
 ## 2026-12-02 - CoW Driver application lifecycle source package (Run 3A slice 2, not published/deployed)
 
 Prepared additive migration 000085 (`cow_driver_applications`, append-only `cow_driver_application_events`), new `src/driverapplication` (Driver routes + CPO staff service methods), 5 Driver operations (294 total), unit and disposable PostgreSQL tests. No invitations, no mail, no CPO HTTP routes (CPO API team). See `contracts/api/cow-driver-applications.md`.
+
+## 2026-12-02 - CoW Driver documents source package (Run 3A slice 3, not published/deployed)
+
+Prepared additive migration 000086 (`cow_driver_documents`), an encrypted local document store, 4 Driver operations (298 total), CPO staff document machinery (list, download with audit, verify, reject), submit and approve rules that require documents, and unit plus disposable PostgreSQL tests. New optional settings `DRIVER_DOCUMENT_ENCRYPTION_KEY_B64`, `DRIVER_DOCUMENT_ENCRYPTION_KEY_ID`, `DRIVER_DOCUMENT_STORAGE_ROOT`. Dummy files only in tests. See `contracts/api/cow-driver-applications.md`.

@@ -837,3 +837,7 @@ No new CPO staff endpoint in this slice. Drivers authenticate on their own plane
 ## 2026-12-02 CoW Driver applications: CPO staff machinery ready, routes to be written
 
 `src/driverapplication` exposes `ListApplications`, `GetApplication`, `StartReview`, `RequestChanges`, `Approve` and `Reject` taking the CPO staff `auth.Principal`. They enforce `cow.drivers.read` / `cow.drivers.review`, the ACTIVE CPO and the CoW grant themselves (and again inside mutations). The CPO API team owns the `/api/v1/cpo/...` handlers, OpenAPI and route tests. See `contracts/api/cow-driver-applications.md`.
+
+## 2026-12-02 CoW Driver documents: CPO staff machinery ready, routes to be written
+
+`src/driverapplication` adds `ListDocuments`, `DocumentFile`, `VerifyDocument` and `RejectDocument` (staff `auth.Principal`; `cow.drivers.read` for list and download, `cow.drivers.review` for verify and reject, only while the application is UNDER_REVIEW). `GetApplication` now also returns `documents` and `missing_documents`; `Approve` refuses with `409 application_documents_unverified` until every required document is present and every uploaded one is VERIFIED. Use `driverapplication.WriteDocumentFile` to send a download. See `contracts/api/cow-driver-applications.md`.

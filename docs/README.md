@@ -121,3 +121,8 @@ checks do not prove live SMTP or future HAL behavior.
 
 - API, state graph and CPO staff service methods: [CoW Driver applications](contracts/api/cow-driver-applications.md)
 - Work ledger: [WI-20261202 slice 2](work/active/WI-20261202-cow-driver-applications-run3a-slice2.md)
+
+## CoW Driver documents (Run 3A slice 3, source candidate, not deployed)
+
+- Document rules, storage and CPO staff methods: [CoW Driver applications](contracts/api/cow-driver-applications.md#documents-slice-3)
+- Work ledger: [WI-20261202 slice 3](work/active/WI-20261202-cow-driver-documents-run3a-slice3.md)

@@ -2651,3 +2651,7 @@ Proposes migration `000084` and 16 new Driver operations (289 total if integrate
 ## 2026-12-02 - Driver login live; Driver applications candidate source only
 
 Slice 1 (`d4a686d`, migration `000084`, 289 operations) is on `main` and was deployed to VPS2 on 2026-12-02 (owner report). Slice 2 proposes migration `000085` and 5 Driver operations (294 total if integrated). Nothing in slice 2 is deployed. See `contracts/api/cow-driver-applications.md`.
+
+## 2026-12-02 - Driver applications live; Driver documents candidate source only
+
+Slice 2 (`2c8b387`, migration `000085`, 294 operations) is on `main` and was deployed to VPS2 on 2026-12-02 (owner report). Slice 3 proposes migration `000086` and 4 Driver operations (298 total if integrated), plus a new optional document encryption key. Nothing in slice 3 is deployed. See `contracts/api/cow-driver-applications.md`.

@@ -551,3 +551,7 @@ Additive `cow_driver_accounts` (unique `(cpo_id, email)`), `cow_driver_signup_ch
 ## 2026-12-02 CoW Driver applications candidate migration 000085
 
 Additive `cow_driver_applications` (versioned head row; FK `(cpo_id, driver_id)` to `cow_driver_accounts`; one open application per Driver via partial unique index on non-REJECTED/WITHDRAWN rows; unique `(cpo_id, driver_id, attempt_no)`; CHECKs for completeness after submission, reviewer on review statuses, decider on decisions, reason on ACTION_REQUIRED/REJECTED) and `cow_driver_application_events` (append-only via trigger, unique `(application_id, version)`, actor DRIVER xor CPO_STAFF). DOWN refuses while any row exists.
+
+## 2026-12-02 CoW Driver documents candidate migration 000086
+
+Additive `cow_driver_documents`: one row per (application, doc_type) with FK `(cpo_id, application_id)` to `cow_driver_applications`; doc_type DRIVING_LICENCE, EPIC, AADHAAR, PAN; status UPLOADED, VERIFIED, REJECTED with reviewer and reason CHECKs; per-type number CHECK (Aadhaar: `aadhaar_last4` only, `document_number` must be NULL; licence needs `expiry_date`); front file required, back optional, each with content type (JPEG, PNG, PDF), size up to 5 MiB, SHA-256, storage key and the encryption key ID. File bytes live encrypted on disk, not in the database. DOWN refuses while any row exists.

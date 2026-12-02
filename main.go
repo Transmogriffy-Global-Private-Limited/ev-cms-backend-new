@@ -225,7 +225,17 @@ func run() error {
 		cfg.LogLevel == config.LogLevelDebug,
 		superadminService,
 	)
-	routes.RegisterDriverRoutes(httpRouter, driverAuthService, driverapplication.NewService(gormDB))
+	applicationService := driverapplication.NewService(gormDB)
+	if len(cfg.DriverDocuments.Key) > 0 {
+		documentStore, err := driverapplication.NewDocumentStore(cfg.DriverDocuments.StorageRoot, cfg.DriverDocuments.KeyID, cfg.DriverDocuments.Key)
+		if err != nil {
+			log.Fatalf("driver document store: %v", err)
+		}
+		applicationService.SetDocumentStore(documentStore)
+	} else {
+		log.Printf("DRIVER_DOCUMENT_ENCRYPTION_KEY_B64 is not set; CoW Driver document uploads are disabled")
+	}
+	routes.RegisterDriverRoutes(httpRouter, driverAuthService, applicationService)
 	server := &http.Server{
 		Addr:              cfg.HTTPAddress,
 		Handler:           httpRouter,

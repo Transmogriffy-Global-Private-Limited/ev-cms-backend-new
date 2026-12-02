@@ -133,12 +133,19 @@ func copyDetails(row *applicationRow, source applicationRow) {
 // SubmitOwn moves DRAFT or ACTION_REQUIRED to SUBMITTED once every required
 // field is present and the applicant is still at least 18 today.
 func (service *Service) SubmitOwn(ctx context.Context, principal driverauth.Principal, request VersionRequest) (ApplicationView, error) {
-	return service.driverTransition(ctx, principal, request.ExpectedVersion, nil, func(row *applicationRow, now applicationClock) error {
+	return service.driverTransition(ctx, principal, request.ExpectedVersion, nil, func(tx *gorm.DB, row *applicationRow, now applicationClock) error {
 		if row.Status != StatusDraft && row.Status != StatusActionRequired {
 			return invalidTransition(row.Status)
 		}
 		if missing := missingFields(*row); len(missing) > 0 {
 			return apiError(400, "application_incomplete", "Complete these fields before submitting: "+joinFields(missing)+".")
+		}
+		documents, err := loadDocuments(tx, row.CPOID, row.ID, true)
+		if err != nil {
+			return err
+		}
+		if missing := missingDocuments(documents, indiaToday(now.at)); len(missing) > 0 {
+			return apiError(400, "application_documents_incomplete", "Upload or fix these documents before submitting: "+joinFields(missing)+".")
 		}
 		if ageOn(*row.DateOfBirth, indiaToday(now.at)) < minApplicantAge {
 			return invalidField("date_of_birth", "the applicant must be at least 18 years old")
@@ -158,7 +165,7 @@ func (service *Service) WithdrawOwn(ctx context.Context, principal driverauth.Pr
 	if err != nil {
 		return ApplicationView{}, err
 	}
-	return service.driverTransition(ctx, principal, request.ExpectedVersion, reason, func(row *applicationRow, now applicationClock) error {
+	return service.driverTransition(ctx, principal, request.ExpectedVersion, reason, func(_ *gorm.DB, row *applicationRow, now applicationClock) error {
 		switch row.Status {
 		case StatusDraft, StatusSubmitted, StatusActionRequired:
 		default:
@@ -173,7 +180,7 @@ func (service *Service) WithdrawOwn(ctx context.Context, principal driverauth.Pr
 type applicationClock struct{ at time.Time }
 
 func (service *Service) driverTransition(ctx context.Context, principal driverauth.Principal, expectedValue *int64, reason *string,
-	mutate func(*applicationRow, applicationClock) error, auditAction string) (ApplicationView, error) {
+	mutate func(*gorm.DB, *applicationRow, applicationClock) error, auditAction string) (ApplicationView, error) {
 	if !service.validDriver(principal) {
 		return ApplicationView{}, errForbidden
 	}
@@ -198,7 +205,7 @@ func (service *Service) driverTransition(ctx context.Context, principal driverau
 			return err
 		}
 		row := latest
-		if err := mutate(&row, applicationClock{at: now}); err != nil {
+		if err := mutate(tx, &row, applicationClock{at: now}); err != nil {
 			return err
 		}
 		row.Version, row.UpdatedAt = latest.Version+1, now

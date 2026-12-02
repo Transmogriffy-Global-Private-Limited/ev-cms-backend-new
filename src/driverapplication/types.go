@@ -236,4 +236,7 @@ type StaffEventView struct {
 type StaffApplicationDetail struct {
 	Application StaffApplicationView `json:"application"`
 	History     []StaffEventView     `json:"history"`
+	// Documents and MissingDocuments are the slice 3 document state.
+	Documents        []StaffDocumentView `json:"documents"`
+	MissingDocuments []string            `json:"missing_documents"`
 }

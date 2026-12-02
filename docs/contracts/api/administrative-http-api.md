@@ -3939,3 +3939,7 @@ Sixteen Driver operations under `/api/v1/driver`: `/api/v1/driver/auth/signup`, 
 ## 2026-12-02 - CoW Driver applications candidate operations
 
 Five Driver operations: GET/PUT `/api/v1/driver/application`, POST `/api/v1/driver/application/submit`, POST `/api/v1/driver/application/withdraw`, GET `/api/v1/driver/application/history`. No new CPO staff or Platform route in this slice.
+
+## 2026-12-02 - CoW Driver documents candidate operations
+
+Four Driver operations: GET `/api/v1/driver/application/documents`, PUT and DELETE `/api/v1/driver/application/documents/{doc_type}`, GET `/api/v1/driver/application/documents/{doc_type}/files/{side}`. No new CPO staff or Platform route in this slice.

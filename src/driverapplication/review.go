@@ -205,7 +205,14 @@ func (service *Service) GetApplication(ctx context.Context, principal auth.Princ
 	if err != nil {
 		return StaffApplicationDetail{}, err
 	}
-	return StaffApplicationDetail{Application: staffViewOf(row), History: staffEvents(events)}, nil
+	documents, err := loadDocuments(database, cpoID, applicationID, false)
+	if err != nil {
+		return StaffApplicationDetail{}, err
+	}
+	return StaffApplicationDetail{
+		Application: staffViewOf(row), History: staffEvents(events),
+		Documents: staffDocumentViews(documents), MissingDocuments: missingDocuments(documents, indiaToday(service.now())),
+	}, nil
 }
 
 // StartReview claims a SUBMITTED application: SUBMITTED -> UNDER_REVIEW.
@@ -273,6 +280,16 @@ func (service *Service) review(ctx context.Context, principal auth.Principal, ap
 		}
 		if current.Status != from {
 			return invalidTransition(current.Status)
+		}
+		if to == StatusApproved {
+			documents, err := loadDocuments(tx, cpoID, applicationID, true)
+			if err != nil {
+				return err
+			}
+			if !documentsApprovable(documents, indiaToday(now)) {
+				return apiError(http.StatusConflict, "application_documents_unverified",
+					"Every required document must be present and every uploaded document VERIFIED before approval.")
+			}
 		}
 		actor := principal.UserID
 		row := current

@@ -178,6 +178,7 @@ func TestDriverApplicationLifecyclePostgres(t *testing.T) {
 	wantCode(t, err, "application_incomplete")
 
 	full := must(f.service.SaveOwn(ctx, driver, completeRequest(1)))(t)
+	f.seedVerifiedDocuments(tenant, full.ID)
 	if full.Version != 2 || len(full.MissingFields) != 0 {
 		t.Fatalf("full = %+v", full)
 	}
@@ -291,6 +292,7 @@ func TestDriverApplicationRejectWithdrawAndReapplyPostgres(t *testing.T) {
 	reviewer := f.staff(tenant.cpo.ID, constants.CPORoleOwner)
 
 	first := must(f.service.SaveOwn(ctx, driver, completeRequest(0)))(t)
+	f.seedVerifiedDocuments(tenant, first.ID)
 	must(f.service.SubmitOwn(ctx, driver, VersionRequest{ExpectedVersion: version(1)}))(t)
 	must(f.service.StartReview(ctx, reviewer, first.ID, ReasonRequest{ExpectedVersion: version(2)}))(t)
 	_, err := f.service.Reject(ctx, reviewer, first.ID, ReasonRequest{ExpectedVersion: version(3), Reason: "  "})
@@ -332,6 +334,7 @@ func TestDriverApplicationAuthorizationPostgres(t *testing.T) {
 	other := f.tenant(true)
 	driver := f.driver(tenant.cpo)
 	app := must(f.service.SaveOwn(ctx, driver, completeRequest(0)))(t)
+	f.seedVerifiedDocuments(tenant, app.ID)
 	must(f.service.SubmitOwn(ctx, driver, VersionRequest{ExpectedVersion: version(1)}))(t)
 
 	// Cross-CPO: another CPO's owner cannot see or act on it (reported as not found).
@@ -432,6 +435,7 @@ func TestDriverApplicationConcurrentReviewersOneWinnerPostgres(t *testing.T) {
 	tenant := f.tenant(true)
 	driver := f.driver(tenant.cpo)
 	app := must(f.service.SaveOwn(ctx, driver, completeRequest(0)))(t)
+	f.seedVerifiedDocuments(tenant, app.ID)
 	must(f.service.SubmitOwn(ctx, driver, VersionRequest{ExpectedVersion: version(1)}))(t)
 	must(f.service.StartReview(ctx, tenant.owner, app.ID, ReasonRequest{ExpectedVersion: version(2)}))(t)
 	reviewers := []auth.Principal{f.staff(tenant.cpo.ID, constants.CPORoleAdmin), f.staff(tenant.cpo.ID, constants.CPORoleAdmin),
@@ -590,6 +594,10 @@ func TestDriverApplicationHTTPPostgres(t *testing.T) {
 	if code != 200 || body["status"] != StatusDraft || body["date_of_birth"] != "1994-05-17" {
 		t.Fatalf("PUT = %d %v", code, body)
 	}
+	if code, body := call("POST", "/api/v1/driver/application/submit", app, `{"expected_version":1}`); code != 400 || errorCode(body) != "application_documents_incomplete" {
+		t.Fatalf("submit without documents = %d %v", code, body)
+	}
+	f.seedVerifiedDocuments(tenant, uuid.MustParse(body["id"].(string)))
 	if code, body := call("POST", "/api/v1/driver/application/submit", app, `{"expected_version":1}`); code != 200 || body["status"] != StatusSubmitted {
 		t.Fatalf("submit = %d %v", code, body)
 	}

@@ -64,3 +64,42 @@ Default roles: OWNER and ADMIN have both permissions; OPERATOR and VIEWER have `
 ## Schema (migration 000085)
 
 `cow_driver_applications` (versioned head, FK to `cow_driver_accounts (cpo_id, id)`, completeness/review/decision CHECKs) and `cow_driver_application_events` (append-only). The DOWN migration refuses while any application or event exists.
+
+## Documents (slice 3)
+
+Required before submit: `DRIVING_LICENCE` (not expired) plus one of `EPIC` or `AADHAAR`. `PAN` is optional. One document per type per application; a new attempt after REJECTED or WITHDRAWN starts with no documents.
+
+| Type | Fields | Rule |
+|---|---|---|
+| `DRIVING_LICENCE` | `number`, `expiry_date` | `^[A-Z]{2}[0-9A-Z]{8,18}$` after removing spaces, hyphens and slashes; expiry not in the past (IST), at most 40 years ahead |
+| `EPIC` | `number` | `^[A-Z]{3}[0-9]{7}$` |
+| `AADHAAR` | `aadhaar_last4` | exactly 4 digits; a full Aadhaar number is refused and never stored; the uploaded image must be the masked Aadhaar |
+| `PAN` | `number` | `^[A-Z]{5}[0-9]{4}[A-Z]$` |
+
+Files: `front` required, `back` optional; JPEG, PNG or PDF by content (the client's content type is ignored), 1 byte to 5 MiB each. Stored AES-256-GCM encrypted under `DRIVER_DOCUMENT_STORAGE_ROOT/<cpo_id>/<file_id>.enc` (0600), bound to the file ID, with the SHA-256 of the plain file checked on every read. Replacing or deleting a document deletes its old files after commit. Without `DRIVER_DOCUMENT_ENCRYPTION_KEY_B64` every document call answers `503 driver_documents_unavailable`.
+
+### Driver routes (Driver bearer + `X-CPO-App-ID`)
+
+| Method and path | Body | Success |
+|---|---|---|
+| GET `/api/v1/driver/application/documents` | - | 200 `DriverDocuments` |
+| PUT `/api/v1/driver/application/documents/{doc_type}` | multipart: `expected_version`, `number`, `aadhaar_last4`, `expiry_date`, files `front`, `back` | 200 `DriverDocuments` |
+| DELETE `/api/v1/driver/application/documents/{doc_type}` | `{expected_version}` | 200 `DriverDocuments` |
+| GET `/api/v1/driver/application/documents/{doc_type}/files/{front,back}` | - | 200 file (attachment, `no-store`, `nosniff`) |
+
+Uploads and deletes need the application in DRAFT or ACTION_REQUIRED and bump the application `version` (no history event; an audit row `COW_DRIVER_DOCUMENT_UPLOADED` / `_DELETED` with file hashes, never the number).
+
+`missing_documents` codes: `DRIVING_LICENCE`, `DRIVING_LICENCE_EXPIRED`, `EPIC_OR_AADHAAR`, `<TYPE>_REJECTED`. Submit answers `400 application_documents_incomplete` while any remain.
+
+### CPO staff service methods
+
+| Method | Permission | Notes |
+|---|---|---|
+| `ListDocuments(ctx, p, applicationID)` | `cow.drivers.read` | `StaffDocumentsResponse`; also embedded in `GetApplication` as `documents` and `missing_documents` |
+| `DocumentFile(ctx, p, applicationID, docType, side)` | `cow.drivers.read` | Decrypted file; writes audit `COW_DRIVER_DOCUMENT_VIEWED`. Send it with `driverapplication.WriteDocumentFile` |
+| `VerifyDocument(ctx, p, applicationID, docType, DocumentReviewRequest)` | `cow.drivers.review` | Application must be UNDER_REVIEW; reason optional; bumps the application version |
+| `RejectDocument(ctx, p, applicationID, docType, DocumentReviewRequest)` | `cow.drivers.review` | Reason required and shown to the Driver. Does not move the application: use `RequestChanges` |
+
+`Approve` answers `409 application_documents_unverified` unless nothing is missing and every present document (PAN included) is VERIFIED. A document verified in an earlier review round stays VERIFIED unless the Driver replaces it.
+
+Errors added: `400 invalid_document | application_documents_incomplete`, `404 document_not_found`, `409 invalid_document_transition | application_documents_unverified`, `413 invalid_request`, `503 driver_documents_unavailable`.

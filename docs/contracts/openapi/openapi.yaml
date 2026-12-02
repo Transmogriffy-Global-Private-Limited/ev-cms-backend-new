@@ -63,7 +63,7 @@ tags:
   - name: CoW Driver Authentication
     description: CoW Driver login plane (CPO-scoped Driver accounts); requires the CPO CoW grant.
   - name: CoW Driver Application
-    description: The authenticated Driver's own application (fill in, submit, withdraw, history); requires the CPO CoW grant.
+    description: The authenticated Driver's own application (fill in, documents, submit, withdraw, history); requires the CPO CoW grant.
 
 paths:
   /api/v1/app/addresses:
@@ -8422,6 +8422,159 @@ paths:
           description: "`application_not_found`."
           content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
         "500": {$ref: "#/components/responses/InternalError"}
+  /api/v1/driver/application/documents:
+    get:
+      tags: [CoW Driver Application]
+      operationId: listDriverApplicationDocuments
+      summary: List the documents on the latest application
+      description: |
+        Required before submission: DRIVING_LICENCE plus one of EPIC or AADHAAR. PAN is optional.
+        `missing_documents` lists what still blocks submission (`DRIVING_LICENCE`, `DRIVING_LICENCE_EXPIRED`,
+        `EPIC_OR_AADHAAR`, `<TYPE>_REJECTED`). `application_version` is the `expected_version` for the next change.
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CPOAppIDHeader"
+      responses:
+        "200":
+          description: Documents of the latest application.
+          content: {application/json: {schema: {$ref: "#/components/schemas/DriverDocuments"}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403":
+          description: "`cow_driver_unavailable` — CoW disabled, CPO no longer ACTIVE or Driver account not ACTIVE; or `cpo_app_id_mismatch`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "404":
+          description: "`application_not_found` — the Driver has not started an application."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+  /api/v1/driver/application/documents/{doc_type}:
+    put:
+      tags: [CoW Driver Application]
+      operationId: uploadDriverApplicationDocument
+      summary: Upload or replace one document
+      description: |
+        Allowed while the application is DRAFT or ACTION_REQUIRED. Multipart fields, each at most once:
+        `expected_version` (the application version), `number` (DRIVING_LICENCE, EPIC, PAN; spaces and hyphens
+        are ignored), `aadhaar_last4` (AADHAAR only: the last four digits; the full number is refused and never
+        stored, and the uploaded image must be the masked Aadhaar), `expiry_date` (DRIVING_LICENCE only,
+        YYYY-MM-DD, not in the past), file `front` (required) and file `back` (optional). Files are JPEG, PNG or
+        PDF by content, at most 5 MiB each, and are stored encrypted. A replacement resets the document to
+        UPLOADED. Bumps the application version.
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CPOAppIDHeader"
+        - name: doc_type
+          in: path
+          required: true
+          schema: {$ref: "#/components/schemas/DriverDocumentType"}
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: {$ref: "#/components/schemas/DriverDocumentUploadRequest"}
+            encoding:
+              front: {contentType: "image/jpeg, image/png, application/pdf"}
+              back: {contentType: "image/jpeg, image/png, application/pdf"}
+      responses:
+        "200":
+          description: Documents after the change.
+          content: {application/json: {schema: {$ref: "#/components/schemas/DriverDocuments"}}}
+        "400":
+          description: "`invalid_request` (not multipart, unknown or repeated field), `invalid_expected_version`, or `invalid_document` (field rule, file type, empty or over 5 MiB)."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403":
+          description: "`cow_driver_unavailable` — CoW disabled, CPO no longer ACTIVE or Driver account not ACTIVE; or `cpo_app_id_mismatch`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "404":
+          description: "`application_not_found` or `document_not_found` (unknown doc_type)."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "409":
+          description: "`application_version_conflict` or `application_not_editable`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "413":
+          description: "`invalid_request` — the whole upload is larger than two 5 MiB files."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503":
+          description: "`driver_documents_unavailable` — document storage is not configured on this server."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+    delete:
+      tags: [CoW Driver Application]
+      operationId: deleteDriverApplicationDocument
+      summary: Remove one document
+      description: Allowed while the application is DRAFT or ACTION_REQUIRED. The encrypted files are deleted. Bumps the application version.
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CPOAppIDHeader"
+        - name: doc_type
+          in: path
+          required: true
+          schema: {$ref: "#/components/schemas/DriverDocumentType"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/DriverApplicationVersionRequest"}
+      responses:
+        "200":
+          description: Documents after the change.
+          content: {application/json: {schema: {$ref: "#/components/schemas/DriverDocuments"}}}
+        "400":
+          description: "`invalid_request` or `invalid_expected_version`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403":
+          description: "`cow_driver_unavailable` — CoW disabled, CPO no longer ACTIVE or Driver account not ACTIVE; or `cpo_app_id_mismatch`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "404":
+          description: "`application_not_found` or `document_not_found`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "409":
+          description: "`application_version_conflict` or `application_not_editable`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503":
+          description: "`driver_documents_unavailable` — document storage is not configured on this server."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+  /api/v1/driver/application/documents/{doc_type}/files/{side}:
+    get:
+      tags: [CoW Driver Application]
+      operationId: downloadDriverApplicationDocumentFile
+      summary: Download one of the Driver's own document files
+      description: Returns the decrypted file as an attachment with `Cache-Control no-store` and `X-Content-Type-Options nosniff`.
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CPOAppIDHeader"
+        - name: doc_type
+          in: path
+          required: true
+          schema: {$ref: "#/components/schemas/DriverDocumentType"}
+        - name: side
+          in: path
+          required: true
+          schema: {type: string, enum: [front, back]}
+      responses:
+        "200":
+          description: The file.
+          content:
+            image/jpeg: {schema: {type: string, format: binary}}
+            image/png: {schema: {type: string, format: binary}}
+            application/pdf: {schema: {type: string, format: binary}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403":
+          description: "`cow_driver_unavailable` — CoW disabled, CPO no longer ACTIVE or Driver account not ACTIVE; or `cpo_app_id_mismatch`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "404":
+          description: "`application_not_found` or `document_not_found` (no such document, or no back file)."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503":
+          description: "`driver_documents_unavailable` — document storage is not configured on this server."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
 
 components:
   headers:
@@ -14156,3 +14309,58 @@ components:
               actor_type: {type: string, enum: [DRIVER, CPO_STAFF]}
               reason: {type: string, nullable: true}
               occurred_at: {type: string, format: date-time}
+    DriverDocumentType:
+      type: string
+      enum: [DRIVING_LICENCE, EPIC, AADHAAR, PAN]
+    DriverDocumentUploadRequest:
+      type: object
+      additionalProperties: false
+      required: [expected_version, front]
+      properties:
+        expected_version: {type: integer, format: int64, minimum: 0}
+        number: {type: string, maxLength: 64, description: "DRIVING_LICENCE, EPIC or PAN number."}
+        aadhaar_last4: {type: string, pattern: "^[0-9]{4}$", description: "AADHAAR only. Never send the full number."}
+        expiry_date: {type: string, format: date, description: "DRIVING_LICENCE only."}
+        front: {type: string, format: binary}
+        back: {type: string, format: binary}
+    DriverDocumentFile:
+      type: object
+      additionalProperties: false
+      required: [content_type, size_bytes, sha256]
+      properties:
+        content_type: {type: string, enum: [image/jpeg, image/png, application/pdf]}
+        size_bytes: {type: integer}
+        sha256: {type: string}
+    DriverDocument:
+      type: object
+      additionalProperties: false
+      required: [doc_type, status, front, uploaded_at, updated_at]
+      properties:
+        doc_type: {$ref: "#/components/schemas/DriverDocumentType"}
+        status: {type: string, enum: [UPLOADED, VERIFIED, REJECTED]}
+        document_number: {type: string, nullable: true}
+        aadhaar_last4: {type: string, nullable: true}
+        expiry_date: {type: string, format: date, nullable: true}
+        front: {$ref: "#/components/schemas/DriverDocumentFile"}
+        back:
+          nullable: true
+          allOf: [{$ref: "#/components/schemas/DriverDocumentFile"}]
+        uploaded_at: {type: string, format: date-time}
+        reviewed_at: {type: string, format: date-time, nullable: true}
+        rejection_reason: {type: string, nullable: true}
+        updated_at: {type: string, format: date-time}
+    DriverDocuments:
+      type: object
+      additionalProperties: false
+      required: [application_id, application_status, application_version, editable, documents, missing_documents]
+      properties:
+        application_id: {type: string, format: uuid}
+        application_status: {$ref: "#/components/schemas/DriverApplicationStatus"}
+        application_version: {type: integer, format: int64}
+        editable: {type: boolean}
+        documents:
+          type: array
+          items: {$ref: "#/components/schemas/DriverDocument"}
+        missing_documents:
+          type: array
+          items: {type: string}

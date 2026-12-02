@@ -155,3 +155,7 @@ CPO-scoped CoW Driver accounts and sessions under `/api/v1/driver` (signup, logi
 ## CoW Driver applications source candidate (2026-12-02)
 
 Driver application lifecycle: the Driver's own application under `/api/v1/driver/application` (fill in, submit, withdraw, history) and CPO staff review machinery in `src/driverapplication` (list, detail, start review, request changes, approve, reject; `cow.drivers.read/review`). CPO staff HTTP routes are owned by the CPO API team. See `docs/contracts/api/cow-driver-applications.md`. This paragraph documents source content, not a VPS deployment.
+
+## CoW Driver documents source candidate (2026-12-02)
+
+Driver application documents (DL plus EPIC or Aadhaar, PAN optional) under `/api/v1/driver/application/documents`, stored AES-256-GCM encrypted on local disk (`DRIVER_DOCUMENT_*` settings), with CPO staff list, download, verify and reject machinery in `src/driverapplication`. Aadhaar keeps only the last four digits. See `docs/contracts/api/cow-driver-applications.md`. This paragraph documents source content, not a VPS deployment.

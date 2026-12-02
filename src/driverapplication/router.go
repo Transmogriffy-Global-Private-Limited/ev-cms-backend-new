@@ -78,6 +78,7 @@ func RegisterDriverRoutes(group *gin.RouterGroup, authService *driverauth.Servic
 		history, err := service.HistoryOwn(ctx.Request.Context(), principal)
 		respond(ctx, http.StatusOK, history, err)
 	})
+	registerDocumentRoutes(routes, service)
 }
 
 func respond(ctx *gin.Context, status int, body any, err error) {
