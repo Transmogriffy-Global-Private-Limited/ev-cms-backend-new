@@ -111,3 +111,8 @@ checks do not prove live SMTP or future HAL behavior.
 - Decision: [ADR 0017](decisions/0017-cow-commercial-addon-only-foundation.md)
 - Work ledger: [WI-20261201](work/active/WI-20261201-cow-commercial-foundation-c1.md)
 - Four **planned in this source candidate** Platform-only API operations; proposals are *not* payment proof and do not change runtime authorization.
+
+## CoW Driver login plane (Run 3A slice 1, source candidate, not deployed)
+
+- API and invariants: [CoW Driver authentication](contracts/api/cow-driver-authentication.md)
+- Work ledger: [WI-20261202](work/active/WI-20261202-cow-driver-auth-run3a-slice1.md)

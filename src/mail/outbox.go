@@ -106,11 +106,11 @@ func validateMessagePayload(template string, payload MessagePayload) error {
 	}
 
 	switch template {
-	case "LOGIN_OTP", "CUSTOMER_LOGIN_OTP", "CUSTOMER_SIGNUP_OTP":
+	case "LOGIN_OTP", "CUSTOMER_LOGIN_OTP", "CUSTOMER_SIGNUP_OTP", "DRIVER_LOGIN_OTP", "DRIVER_SIGNUP_OTP":
 		if strings.TrimSpace(payload.Code) == "" || payload.ExpiresAt.IsZero() {
 			return fmt.Errorf("validate %s mail payload: code and expiry are required", template)
 		}
-	case "PASSWORD_RESET_OTP", "CUSTOMER_PASSWORD_RESET_OTP":
+	case "PASSWORD_RESET_OTP", "CUSTOMER_PASSWORD_RESET_OTP", "DRIVER_PASSWORD_RESET_OTP":
 		if _, err := uuid.Parse(strings.TrimSpace(payload.ChallengeID)); err != nil {
 			return fmt.Errorf("validate %s mail payload: recovery challenge ID is required", template)
 		}

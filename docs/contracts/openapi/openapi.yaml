@@ -60,6 +60,8 @@ tags:
     description: Tenant-scoped charging session operations.
   - name: HAL Service Integration
     description: Authenticated OCPP HAL fact receiver. Not callable with a customer or staff bearer.
+  - name: CoW Driver Authentication
+    description: CoW Driver login plane (CPO-scoped Driver accounts); requires the CPO CoW grant.
 
 paths:
   /api/v1/app/addresses:
@@ -7894,6 +7896,383 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "409": {$ref: "#/components/responses/Conflict"}
 
+  /api/v1/driver/auth/signup:
+    post:
+      tags: [CoW Driver Authentication]
+      operationId: startDriverSignup
+      summary: Start CoW Driver signup with an email OTP
+      description: |
+        Public. `X-CPO-App-ID` must resolve an ACTIVE CPO with the CoW grant enabled.
+        Stores a pending signup (password hash only) and durably queues a
+        `DRIVER_SIGNUP_OTP` mail. No account exists until the OTP is verified. A new
+        request for the same CPO/email replaces the previous pending one.
+      parameters:
+        - $ref: "#/components/parameters/CPOAppIDHeader"
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: "#/components/schemas/DriverSignupRequest"}}}
+      responses:
+        "202":
+          description: Pending signup and encrypted OTP mail job created.
+          content: {application/json: {schema: {$ref: "#/components/schemas/ChallengeResponse"}}}
+        "400": {$ref: "#/components/responses/InvalidRequest"}
+        "403":
+          description: "`cow_driver_unavailable` — the app ID does not resolve an ACTIVE CPO whose CoW grant is enabled."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "429": {$ref: "#/components/responses/RateLimited"}
+        "503": {$ref: "#/components/responses/MailUnavailable"}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/driver/auth/signup/verify:
+    post:
+      tags: [CoW Driver Authentication]
+      operationId: verifyDriverSignup
+      summary: Verify the signup OTP and create the Driver account
+      description: |
+        Creates an ACTIVE CPO-scoped Driver account. The account carries no
+        operational (duty, dispatch, charging) authority. Five wrong codes invalidate
+        the challenge.
+      parameters:
+        - $ref: "#/components/parameters/CPOAppIDHeader"
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: "#/components/schemas/ChallengeVerificationRequest"}}}
+      responses:
+        "201":
+          description: Driver account created.
+          content: {application/json: {schema: {$ref: "#/components/schemas/DriverSignupResponse"}}}
+        "400": {$ref: "#/components/responses/InvalidRequest"}
+        "401": {$ref: "#/components/responses/InvalidChallenge"}
+        "403":
+          description: "`cow_driver_unavailable` — the app ID does not resolve an ACTIVE CPO whose CoW grant is enabled."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "409":
+          description: "`driver_already_registered` — this email already has a Driver account at this CPO."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "429": {$ref: "#/components/responses/RateLimited"}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/driver/auth/signup/resend:
+    post:
+      tags: [CoW Driver Authentication]
+      operationId: resendDriverSignup
+      summary: Replace a pending signup OTP after the resend cooldown
+      parameters:
+        - $ref: "#/components/parameters/CPOAppIDHeader"
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: "#/components/schemas/ChallengeResendRequest"}}}
+      responses:
+        "202":
+          description: Replacement challenge and OTP mail created.
+          content: {application/json: {schema: {$ref: "#/components/schemas/ChallengeResponse"}}}
+        "400": {$ref: "#/components/responses/InvalidRequest"}
+        "401": {$ref: "#/components/responses/InvalidChallenge"}
+        "403":
+          description: "`cow_driver_unavailable` — the app ID does not resolve an ACTIVE CPO whose CoW grant is enabled."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "429": {$ref: "#/components/responses/RateLimited"}
+        "503": {$ref: "#/components/responses/MailUnavailable"}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/driver/auth/login:
+    post:
+      tags: [CoW Driver Authentication]
+      operationId: startDriverLogin
+      summary: Validate a Driver password and start the login OTP
+      description: |
+        Unknown account, wrong password, lockout and non-ACTIVE account all return
+        `invalid_credentials`. Repeated wrong passwords lock the account for the
+        configured lock duration.
+      parameters:
+        - $ref: "#/components/parameters/CPOAppIDHeader"
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: "#/components/schemas/DriverLoginRequest"}}}
+      responses:
+        "202":
+          description: Login challenge and encrypted OTP mail job created.
+          content: {application/json: {schema: {$ref: "#/components/schemas/ChallengeResponse"}}}
+        "400": {$ref: "#/components/responses/InvalidRequest"}
+        "401":
+          description: "`invalid_credentials` — credentials or Driver account state are invalid."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "403":
+          description: "`cow_driver_unavailable` — the app ID does not resolve an ACTIVE CPO whose CoW grant is enabled."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "429": {$ref: "#/components/responses/RateLimited"}
+        "503": {$ref: "#/components/responses/MailUnavailable"}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/driver/auth/login/verify:
+    post:
+      tags: [CoW Driver Authentication]
+      operationId: verifyDriverLogin
+      summary: Verify the login OTP and create a Driver session
+      parameters:
+        - $ref: "#/components/parameters/CPOAppIDHeader"
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: "#/components/schemas/ChallengeVerificationRequest"}}}
+      responses:
+        "200":
+          description: Driver session created.
+          content: {application/json: {schema: {$ref: "#/components/schemas/DriverTokenResponse"}}}
+        "400": {$ref: "#/components/responses/InvalidRequest"}
+        "401": {$ref: "#/components/responses/InvalidChallenge"}
+        "403":
+          description: "`cow_driver_unavailable` — the app ID does not resolve an ACTIVE CPO whose CoW grant is enabled."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "429": {$ref: "#/components/responses/RateLimited"}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/driver/auth/login/resend:
+    post:
+      tags: [CoW Driver Authentication]
+      operationId: resendDriverLogin
+      summary: Replace a Driver login OTP after the resend cooldown
+      parameters:
+        - $ref: "#/components/parameters/CPOAppIDHeader"
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: "#/components/schemas/ChallengeResendRequest"}}}
+      responses:
+        "202":
+          description: Replacement challenge and OTP mail created.
+          content: {application/json: {schema: {$ref: "#/components/schemas/ChallengeResponse"}}}
+        "400": {$ref: "#/components/responses/InvalidRequest"}
+        "401": {$ref: "#/components/responses/InvalidChallenge"}
+        "403":
+          description: "`cow_driver_unavailable` — the app ID does not resolve an ACTIVE CPO whose CoW grant is enabled."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "429": {$ref: "#/components/responses/RateLimited"}
+        "503": {$ref: "#/components/responses/MailUnavailable"}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/driver/auth/refresh:
+    post:
+      tags: [CoW Driver Authentication]
+      operationId: refreshDriverSession
+      summary: Rotate a Driver refresh token
+      description: |
+        Single-use rotation. Reusing a spent refresh token revokes the session. If the
+        CPO is no longer ACTIVE, the CoW grant is disabled or the account is no
+        longer usable, the session is revoked and `invalid_refresh_token` returned.
+      parameters:
+        - $ref: "#/components/parameters/CPOAppIDHeader"
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: "#/components/schemas/RefreshRequest"}}}
+      responses:
+        "200":
+          description: New access and refresh token.
+          content: {application/json: {schema: {$ref: "#/components/schemas/DriverTokenResponse"}}}
+        "400": {$ref: "#/components/responses/InvalidRequest"}
+        "401":
+          description: "`invalid_refresh_token` — token unknown, spent, expired, revoked or no longer authorized."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "429": {$ref: "#/components/responses/RateLimited"}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/driver/auth/password/forgot:
+    post:
+      tags: [CoW Driver Authentication]
+      operationId: forgotDriverPassword
+      summary: Request a Driver password-reset OTP
+      description: |
+        Answers identically whether or not an eligible Driver account exists.
+      parameters:
+        - $ref: "#/components/parameters/CPOAppIDHeader"
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: "#/components/schemas/ForgotPasswordRequest"}}}
+      responses:
+        "202":
+          description: Reset requested if the account is eligible.
+          content: {application/json: {schema: {$ref: "#/components/schemas/MessageResponse"}}}
+        "400": {$ref: "#/components/responses/InvalidRequest"}
+        "403":
+          description: "`cow_driver_unavailable` — the app ID does not resolve an ACTIVE CPO whose CoW grant is enabled."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "429": {$ref: "#/components/responses/RateLimited"}
+        "503": {$ref: "#/components/responses/MailUnavailable"}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/driver/auth/password/reset/resend:
+    post:
+      tags: [CoW Driver Authentication]
+      operationId: resendDriverPasswordReset
+      summary: Replace a Driver password-reset OTP after the cooldown
+      parameters:
+        - $ref: "#/components/parameters/CPOAppIDHeader"
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: "#/components/schemas/ChallengeResendRequest"}}}
+      responses:
+        "202":
+          description: Replacement challenge and OTP mail created.
+          content: {application/json: {schema: {$ref: "#/components/schemas/ChallengeResponse"}}}
+        "400": {$ref: "#/components/responses/InvalidRequest"}
+        "401": {$ref: "#/components/responses/InvalidChallenge"}
+        "403":
+          description: "`cow_driver_unavailable` — the app ID does not resolve an ACTIVE CPO whose CoW grant is enabled."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "429": {$ref: "#/components/responses/RateLimited"}
+        "503": {$ref: "#/components/responses/MailUnavailable"}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/driver/auth/password/reset:
+    post:
+      tags: [CoW Driver Authentication]
+      operationId: resetDriverPassword
+      summary: Reset a Driver password with the OTP
+      description: |
+        Revokes every Driver session and open challenge for the account.
+      parameters:
+        - $ref: "#/components/parameters/CPOAppIDHeader"
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: "#/components/schemas/ResetPasswordRequest"}}}
+      responses:
+        "200":
+          description: Password reset; sign in again.
+          content: {application/json: {schema: {$ref: "#/components/schemas/MessageResponse"}}}
+        "400": {$ref: "#/components/responses/InvalidRequest"}
+        "401": {$ref: "#/components/responses/InvalidChallenge"}
+        "403":
+          description: "`cow_driver_unavailable` — the app ID does not resolve an ACTIVE CPO whose CoW grant is enabled."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "429": {$ref: "#/components/responses/RateLimited"}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/driver/me:
+    get:
+      tags: [CoW Driver Authentication]
+      operationId: getDriverMe
+      summary: Read the authenticated Driver account and CPO
+      description: |
+        Requires an ACTIVE CPO with the CoW grant enabled and an ACTIVE, unlocked
+        Driver account.
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CPOAppIDHeader"
+      responses:
+        "200":
+          description: Driver account and CPO.
+          content: {application/json: {schema: {$ref: "#/components/schemas/DriverMeResponse"}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403":
+          description: "`cow_driver_unavailable` — CoW disabled or CPO no longer ACTIVE; or `cpo_app_id_mismatch`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/driver/auth/sessions:
+    get:
+      tags: [CoW Driver Authentication]
+      operationId: listDriverSessions
+      summary: List the Driver's active sessions
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CPOAppIDHeader"
+      responses:
+        "200":
+          description: Active sessions.
+          content: {application/json: {schema: {$ref: "#/components/schemas/DriverSessionListResponse"}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403":
+          description: "`cow_driver_unavailable` — CoW disabled or CPO no longer ACTIVE; or `cpo_app_id_mismatch`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/driver/auth/password/change:
+    post:
+      tags: [CoW Driver Authentication]
+      operationId: changeDriverPassword
+      summary: Change the Driver password
+      description: |
+        Revokes every Driver session, including the current one.
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CPOAppIDHeader"
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: "#/components/schemas/ChangePasswordRequest"}}}
+      responses:
+        "200":
+          description: Password changed; sign in again.
+          content: {application/json: {schema: {$ref: "#/components/schemas/MessageResponse"}}}
+        "400": {$ref: "#/components/responses/InvalidRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403":
+          description: "`cow_driver_unavailable` — CoW disabled or CPO no longer ACTIVE; or `cpo_app_id_mismatch`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/driver/auth/sessions/{session_id}:
+    delete:
+      tags: [CoW Driver Authentication]
+      operationId: revokeDriverSession
+      summary: Revoke one of the Driver's sessions
+      description: |
+        Termination route: still callable after CoW is disabled, the CPO is
+        suspended or the account is held.
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CPOAppIDHeader"
+        - $ref: "#/components/parameters/SessionID"
+      responses:
+        "204": {description: Session and unused refresh tokens revoked.}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403":
+          description: "`cpo_app_id_mismatch` — X-CPO-App-ID is not the authenticated Driver CPO."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "404":
+          description: "`session_not_found` — session absent or owned by another Driver/CPO."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/driver/auth/logout:
+    post:
+      tags: [CoW Driver Authentication]
+      operationId: logoutDriver
+      summary: Revoke the current Driver session
+      description: |
+        Termination route: still callable after CoW is disabled.
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CPOAppIDHeader"
+      responses:
+        "204": {description: Current session revoked.}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403":
+          description: "`cpo_app_id_mismatch` — X-CPO-App-ID is not the authenticated Driver CPO."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/driver/auth/logout-all:
+    post:
+      tags: [CoW Driver Authentication]
+      operationId: logoutAllDriverSessions
+      summary: Revoke every Driver session
+      description: |
+        Termination route: still callable after CoW is disabled.
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CPOAppIDHeader"
+      responses:
+        "204": {description: All Driver sessions revoked.}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403":
+          description: "`cpo_app_id_mismatch` — X-CPO-App-ID is not the authenticated Driver CPO."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+
 components:
   headers:
     RequestID:
@@ -13431,3 +13810,95 @@ components:
             id: {type: string, format: uuid}
             number: {type: integer}
             type: {type: string}
+
+    DriverSignupRequest:
+      type: object
+      additionalProperties: false
+      required: [email, password, full_name]
+      properties:
+        email: {type: string, format: email, maxLength: 320}
+        password: {type: string, minLength: 10, maxLength: 128, writeOnly: true}
+        full_name: {type: string, minLength: 1, maxLength: 255}
+        phone: {type: string, pattern: "^\\+?[0-9]{7,15}$", maxLength: 16}
+
+    DriverSignupResponse:
+      type: object
+      additionalProperties: false
+      required: [driver_id, cpo_id]
+      properties:
+        driver_id: {type: string, format: uuid}
+        cpo_id: {type: string, format: uuid}
+
+    DriverLoginRequest:
+      type: object
+      additionalProperties: false
+      required: [email, password]
+      properties:
+        email: {type: string, format: email, maxLength: 320}
+        password: {type: string, minLength: 1, maxLength: 128, writeOnly: true}
+
+    DriverTokenResponse:
+      type: object
+      additionalProperties: false
+      required: [access_token, access_token_expires_at, refresh_token, session_expires_at, token_type, driver_id, cpo_id, cpo_app_id]
+      properties:
+        access_token: {type: string}
+        access_token_expires_at: {type: string, format: date-time}
+        refresh_token: {type: string}
+        session_expires_at: {type: string, format: date-time}
+        token_type: {type: string, enum: [Bearer]}
+        driver_id: {type: string, format: uuid}
+        cpo_id: {type: string, format: uuid}
+        cpo_app_id: {type: string}
+
+    DriverAccount:
+      type: object
+      additionalProperties: false
+      required: [id, email, full_name, status, created_at]
+      properties:
+        id: {type: string, format: uuid}
+        email: {type: string, format: email}
+        full_name: {type: string}
+        phone: {type: string}
+        status: {type: string, enum: [ACTIVE, SUSPENDED, CLOSED]}
+        created_at: {type: string, format: date-time}
+        last_login_at: {type: string, format: date-time}
+
+    DriverCPO:
+      type: object
+      additionalProperties: false
+      required: [id, business_name, app_id]
+      properties:
+        id: {type: string, format: uuid}
+        business_name: {type: string}
+        app_id: {type: string}
+
+    DriverMeResponse:
+      type: object
+      additionalProperties: false
+      required: [driver, cpo]
+      properties:
+        driver: {$ref: "#/components/schemas/DriverAccount"}
+        cpo: {$ref: "#/components/schemas/DriverCPO"}
+
+    DriverSession:
+      type: object
+      additionalProperties: false
+      required: [id, user_agent, created_at, last_seen_at, expires_at, is_current]
+      properties:
+        id: {type: string, format: uuid}
+        ip_address: {type: string}
+        user_agent: {type: string, maxLength: 512}
+        created_at: {type: string, format: date-time}
+        last_seen_at: {type: string, format: date-time}
+        expires_at: {type: string, format: date-time}
+        is_current: {type: boolean}
+
+    DriverSessionListResponse:
+      type: object
+      additionalProperties: false
+      required: [sessions]
+      properties:
+        sessions:
+          type: array
+          items: {$ref: "#/components/schemas/DriverSession"}

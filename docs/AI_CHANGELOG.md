@@ -4571,3 +4571,7 @@ coverage remains conditional on `TEST_DATABASE_URL`.
 ## 2026-12-01 - CoW commercial C1 source package (not published/deployed)
 
 Prepared additive migration 000083, Plan offering and Subscription proposal source, four Platform-only contract operations, unit/PG tests, and explicit commercial-enforcement-off behavior. No payment, eligibility cutover, live DB, HAL or worker change. Source/test/deployment approval remains separate.
+
+## 2026-12-02 - CoW Driver login plane source package (Run 3A slice 1, not published/deployed)
+
+Prepared additive migration 000084 (Driver accounts, signup/auth challenges, sessions, refresh tokens, three Driver OTP mail templates), new `src/driverauth`, `DRIVER` token scope on a distinct audience, 16 Driver operations (289 total), unit and disposable PostgreSQL tests. Customer and staff auth, HAL and charging untouched. See `contracts/api/cow-driver-authentication.md`.

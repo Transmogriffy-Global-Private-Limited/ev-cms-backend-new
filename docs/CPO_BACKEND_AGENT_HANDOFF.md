@@ -829,3 +829,7 @@ cursor semantics, and verification boundaries.
 ## 2026-12-01 CoW commercial C1: CPO API boundary
 
 No new CPO staff/customer/Driver endpoint is introduced in C1. All four new API operations are Platform-superadmin-only. Parent Plan offerings and CPO subscription period proposals are non-authorizing and do not grant `cow.*` permission or bypass/replace the existing technical module gate. Run3A driver identity and C2 eligibility are downstream. C1 requires no HAL, wallet, payment-provider, CPO staff or customer app changes. See `contracts/api/cow-commercial-addon-foundation.md`.
+
+## 2026-12-02 CoW Driver login plane: CPO API boundary
+
+No new CPO staff endpoint in this slice. Drivers authenticate on their own plane under `/api/v1/driver` with `X-CPO-App-ID`; Driver tokens are rejected by every staff and customer route and vice versa. Every Driver issuance, refresh and authenticated read requires the CPO to be ACTIVE with the CoW grant enabled; logout and session revocation stay available after the grant is disabled. CPO staff Driver views/actions (`cow.drivers.*`) arrive with the Driver-CPO cross. See `contracts/api/cow-driver-authentication.md`.

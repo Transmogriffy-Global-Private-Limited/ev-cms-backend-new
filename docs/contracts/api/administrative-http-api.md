@@ -3931,3 +3931,7 @@ the final absent-score segment. `created_at` uses the legacy `before` pair;
 ## 2026-12-01 - CoW commercial C1 Platform-only candidate operations
 
 The C1 source package defines GET `/api/v1/platform/plans/{plan_id}/addons/cow`, PUT `/api/v1/platform/plans/{plan_id}/draft/addons/cow`, and GET/PUT `/api/v1/platform/cpos/{cpo_id}/subscription/addons/cow`. These require Platform authentication and only manipulate/read **non-authorizing** Plan offerings/period proposals. All previous CoW technical grants, normal customer charging and subscription period behavior are preserved. See `cow-commercial-addon-foundation.md` and canonical OpenAPI for exact input/response/error contracts. Do not call these routes on an unupgraded runtime.
+
+## 2026-12-02 - CoW Driver login plane candidate operations
+
+Sixteen Driver operations under `/api/v1/driver`: `/api/v1/driver/auth/signup`, `/signup/verify`, `/signup/resend`, `/api/v1/driver/auth/login`, `/login/verify`, `/login/resend`, `/api/v1/driver/auth/refresh`, `/password/forgot`, `/password/reset/resend`, `/password/reset`, `/password/change`, GET `/api/v1/driver/me`, GET `/api/v1/driver/auth/sessions`, DELETE `/api/v1/driver/auth/sessions/{session_id}`, POST `/api/v1/driver/auth/logout`, POST `/api/v1/driver/auth/logout-all`. All need `X-CPO-App-ID` and the CPO CoW grant except the three termination routes. See `contracts/api/cow-driver-authentication.md` and the canonical OpenAPI.

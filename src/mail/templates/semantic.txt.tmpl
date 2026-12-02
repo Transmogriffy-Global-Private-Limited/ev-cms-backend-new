@@ -137,3 +137,18 @@ Open support ticket: {{.ActionURL}}
 
 Open support ticket: {{.ActionURL}}
 {{end}}
+{{define "DRIVER_SIGNUP_OTP"}}Hi {{.RecipientName}},
+
+Use this code to verify your CoW driver account: {{.Code}}
+It expires {{.ExpiresAt}}. Do not share it.
+{{end}}
+{{define "DRIVER_LOGIN_OTP"}}Hi {{.RecipientName}},
+
+Use this CoW driver sign-in code: {{.Code}}
+It expires {{.ExpiresAt}}. Do not share it.
+{{end}}
+{{define "DRIVER_PASSWORD_RESET_OTP"}}Hi {{.RecipientName}},
+
+A CoW driver password reset was requested. Your code is: {{.Code}}
+It expires {{.ExpiresAt}}. Receiving this email has not changed your password.
+{{end}}

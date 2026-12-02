@@ -31,8 +31,9 @@ type semanticMessage struct {
 }
 
 // durableTemplateCatalog is the single application source for template names
-// that may be persisted in mail_outbox. The database CHECK in migration 000072
-// deliberately carries the same catalogue for the durable boundary.
+// that may be persisted in mail_outbox. The database CHECK in migration 000084
+// (000072 plus the CoW Driver OTP templates) deliberately carries the same
+// catalogue for the durable boundary.
 var durableTemplateCatalog = []string{
 	"LOGIN_OTP",
 	"PASSWORD_RESET_OTP",
@@ -61,6 +62,9 @@ var durableTemplateCatalog = []string{
 	"CUSTOMER_CPO_SUPPORT_TICKET_CREATED",
 	"CUSTOMER_CPO_SUPPORT_TICKET_REPLY",
 	"CUSTOMER_CPO_SUPPORT_TICKET_STATUS_CHANGED",
+	"DRIVER_SIGNUP_OTP",
+	"DRIVER_LOGIN_OTP",
+	"DRIVER_PASSWORD_RESET_OTP",
 }
 
 var legacyTemplateNames = map[string]struct{}{
@@ -100,6 +104,7 @@ var semanticSubjects = map[string]string{
 	"CPO_SUBSCRIPTION_EXPIRY_WARNING": "Your CPO subscription is ending soon", "CPO_SUBSCRIPTION_EXPIRED": "Your CPO subscription has expired",
 	"CPO_SUPPORT_TICKET_CREATED": "Support ticket received", "CPO_SUPPORT_TICKET_PLATFORM_REPLY": "Support replied to your ticket", "CPO_SUPPORT_TICKET_RESOLVED": "Support ticket resolved", "CPO_SUPPORT_TICKET_CLOSED": "Support ticket closed", "CPO_SUPPORT_TICKET_REOPENED": "Support ticket reopened",
 	"CUSTOMER_CPO_SUPPORT_TICKET_CREATED": "New customer support ticket", "CUSTOMER_CPO_SUPPORT_TICKET_REPLY": "Customer support ticket updated", "CUSTOMER_CPO_SUPPORT_TICKET_STATUS_CHANGED": "Customer support ticket status changed",
+	"DRIVER_SIGNUP_OTP": "Verify your CoW driver account", "DRIVER_LOGIN_OTP": "Your CoW driver sign-in code", "DRIVER_PASSWORD_RESET_OTP": "Reset your CoW driver password",
 }
 
 func renderSemanticTemplates(templateName string, data semanticMessage) (string, string, string, error) {

@@ -48,7 +48,7 @@ VPS2 binary or its schema revision; verify active hosting independently.
 - API prefix: `/api/v1`
 - Interactive contract: `/docs/`
 - Raw OpenAPI: `/openapi.yaml`
-- Current source-tree backend contract: 273 HTTP operations across every persona
+- Current source-tree backend contract: 289 HTTP operations across every persona
 - SuperAdmin uses shared administrative authentication plus the documented
   `PLATFORM` endpoints. The source OpenAPI and current permission matrix are
   authoritative; historical SuperAdmin-only endpoint subtotals are not treated
@@ -1801,3 +1801,7 @@ The current SuperAdmin FE integration is complete when:
 ## 2026-12-01 CoW commercial C1 candidate FE instructions
 
 On a C1-upgraded backend only, use GET/PUT `/api/v1/platform/plans/{plan_id}/addons/cow` (PUT path actually `/api/v1/platform/plans/{plan_id}/draft/addons/cow`) for versioned draft add-on offering, and GET/PUT `/api/v1/platform/cpos/{cpo_id}/subscription/addons/cow` for current-period proposals. They are planning records, not payment verification and not effective entitlement. Keep the **existing sole technical CoW enable/disable switch** under CPO > Modules/Extensions. Display `commercial_enforcement:false` honestly; never mark the CPO commercially active, paid or dispatch-ready from a proposal. The new paths are unavailable until backend source accepted, committed and safely deployed. See `contracts/api/cow-commercial-addon-foundation.md`.
+
+## 2026-12-02 CoW Driver login plane
+
+No SuperAdmin screen changes. The 16 new operations are the Driver app's own `/api/v1/driver` plane; SuperAdmin keeps the existing CoW enable/disable switch, which now also gates Driver sign-in. Mail metrics do not count Driver OTP mail.

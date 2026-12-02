@@ -195,7 +195,9 @@ func TestChargerOperationGetConfigurationMigrationPreservesBoundedKindCatalog(t 
 func TestMailOutboxTemplateCatalogMigrationMatchesApplication(t *testing.T) {
 	t.Parallel()
 
-	upBody, err := migrationFiles.ReadFile("migrations/000072_customer_cpo_support.up.sql")
+	// Migration 84 is the latest catalogue owner (migration 72 plus the CoW
+	// Driver OTP templates); migration 72's rollback guard still applies.
+	upBody, err := migrationFiles.ReadFile("migrations/000084_cow_driver_auth.up.sql")
 	if err != nil {
 		t.Fatalf("read mail outbox template-catalog up migration: %v", err)
 	}
@@ -203,7 +205,19 @@ func TestMailOutboxTemplateCatalogMigrationMatchesApplication(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read mail outbox template-catalog down migration: %v", err)
 	}
+	driverDownBody, err := migrationFiles.ReadFile("migrations/000084_cow_driver_auth.down.sql")
+	if err != nil {
+		t.Fatalf("read driver mail template-catalog down migration: %v", err)
+	}
 	upSQL, downSQL := string(upBody), string(downBody)
+	for _, required := range []string{
+		"cannot roll back migration 84 while CoW Driver accounts, signup challenges or Driver mail intents exist",
+		"'DRIVER_SIGNUP_OTP','DRIVER_LOGIN_OTP','DRIVER_PASSWORD_RESET_OTP'",
+	} {
+		if !strings.Contains(string(driverDownBody), required) {
+			t.Errorf("migration 84 down is missing %q", required)
+		}
+	}
 	for _, required := range []string{"DROP CONSTRAINT IF EXISTS chk_mail_outbox_template", "ADD CONSTRAINT chk_mail_outbox_template", "NOT VALID"} {
 		if !strings.Contains(upSQL, required) {
 			t.Errorf("up migration is missing %q", required)

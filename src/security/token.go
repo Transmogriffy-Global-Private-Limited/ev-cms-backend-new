@@ -143,7 +143,7 @@ func (manager *TokenManager) Parse(raw string, now time.Time) (AccessClaims, err
 	if claims.TokenType != accessTokenType ||
 		claims.Subject == "" ||
 		claims.SessionID == uuid.Nil ||
-		!claims.Scope.Valid() ||
+		!claims.Scope.ValidAccessToken() ||
 		claims.TokenVersion < 1 {
 		return AccessClaims{}, errors.New("invalid access token claims")
 	}
@@ -161,6 +161,10 @@ func (manager *TokenManager) Parse(raw string, now time.Time) (AccessClaims, err
 	if claims.Scope == constants.AuthScopeCustomer &&
 		(claims.CPOID == nil || *claims.CPOID == uuid.Nil || claims.Role != nil) {
 		return AccessClaims{}, errors.New("invalid customer token context")
+	}
+	if claims.Scope == constants.AuthScopeDriver &&
+		(claims.CPOID == nil || *claims.CPOID == uuid.Nil || claims.Role != nil) {
+		return AccessClaims{}, errors.New("invalid driver token context")
 	}
 	return claims, nil
 }

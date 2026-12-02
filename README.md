@@ -147,3 +147,7 @@ go test ./src/auth ./src/cpo ./src/mail ./src/integrations -count=1
 ## CoW commercial C1 source candidate (2026-12-01)
 
 A non-authorizing CoW commercial child add-on foundation is present in the source candidate. See `docs/contracts/api/cow-commercial-addon-foundation.md`. Its plan offerings and per-period subscription proposals do **not** enable CoW, attest payment or change CMS/CoW access. This paragraph documents source content, not a VPS deployment.
+
+## CoW Driver login plane source candidate (2026-12-02)
+
+CPO-scoped CoW Driver accounts and sessions under `/api/v1/driver` (signup, login with email OTP, refresh, sessions, logout, password recovery), gated on an ACTIVE CPO with the CoW grant enabled. See `docs/contracts/api/cow-driver-authentication.md`. It grants no duty, dispatch or charging authority. This paragraph documents source content, not a VPS deployment.

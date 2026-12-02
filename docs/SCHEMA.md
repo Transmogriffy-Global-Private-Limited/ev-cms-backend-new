@@ -543,3 +543,7 @@ relation; no migration was added for the rating discovery/history release.
 ## 2026-12-01 CoW commercial C1 candidate migration 000083
 
 Additive `cow_plan_addon_offerings` and events; `cow_subscription_addon_proposals` and events. The first is constrained to draft parent Plan versions; published child offerings are immutable, including late INSERT. The second is bound to the existing parent subscription's exact CPO, plan version and period sequence, and does not automatically roll over. Both use CAS versions and append-only events. No existing Plan/Subscription or CoW technical-grant columns change. DOWN refuses loss of any written offering/proposal/event. This is proposed source, not evidence that migration 000083 ran on any database. See `contracts/api/cow-commercial-addon-foundation.md`.
+
+## 2026-12-02 CoW Driver login plane candidate migration 000084
+
+Additive `cow_driver_accounts` (unique `(cpo_id, email)`), `cow_driver_signup_challenges`, `cow_driver_auth_challenges`, `cow_driver_auth_sessions`, `cow_driver_auth_refresh_tokens`; `chk_mail_outbox_template` widened by `DRIVER_SIGNUP_OTP`, `DRIVER_LOGIN_OTP`, `DRIVER_PASSWORD_RESET_OTP`. One open challenge per signup identity or Driver/purpose (partial unique indexes); closed signup challenges keep no password hash. No existing table changes. DOWN refuses while Driver data or Driver mail intents exist. See `contracts/api/cow-driver-authentication.md`.

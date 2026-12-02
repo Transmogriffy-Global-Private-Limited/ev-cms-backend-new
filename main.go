@@ -16,6 +16,7 @@ import (
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/config"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cpo"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/customerauth"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/driverauth"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/halops"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/integrations"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/invoice"
@@ -141,6 +142,22 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	// The CoW Driver plane shares keys with the CMS token manager but uses a
+	// distinct audience, so its tokens never parse as staff/customer tokens.
+	driverTokenManager, err := security.NewTokenManager(
+		cfg.Auth.Issuer,
+		cfg.Auth.Audience+driverauth.AudienceSuffix,
+		cfg.Auth.AccessTTL,
+		cfg.Auth.SigningKey,
+		cfg.Auth.EncryptionKey,
+	)
+	if err != nil {
+		return err
+	}
+	driverAuthService, err := driverauth.NewService(gormDB, cfg.Auth, cfg.Mail.Enabled, outbox, driverTokenManager)
+	if err != nil {
+		return err
+	}
 	customerAuthService.WithHALOperations(halOperations, liveOperations, cfg.HAL).WithOperationalEvents(operationalEvents).WithInvoices(invoiceService)
 	integrationService := integrations.NewService(gormDB, credentialSecretBox)
 	customerAuthService.WithRazorpayCredentialResolver(func(
@@ -192,23 +209,25 @@ func run() error {
 	}
 	go invoiceService.Run(ctx)
 
+	httpRouter := routes.New(
+		sqlDB,
+		authService,
+		customerAuthService,
+		cpoService,
+		integrationService,
+		platformService,
+		subscriptionService,
+		supportService,
+		cfg.CORSAllowAll,
+		cfg.APIDocsEnabled,
+		os.Stdout,
+		cfg.LogLevel == config.LogLevelDebug,
+		superadminService,
+	)
+	routes.RegisterDriverRoutes(httpRouter, driverAuthService)
 	server := &http.Server{
-		Addr: cfg.HTTPAddress,
-		Handler: routes.New(
-			sqlDB,
-			authService,
-			customerAuthService,
-			cpoService,
-			integrationService,
-			platformService,
-			subscriptionService,
-			supportService,
-			cfg.CORSAllowAll,
-			cfg.APIDocsEnabled,
-			os.Stdout,
-			cfg.LogLevel == config.LogLevelDebug,
-			superadminService,
-		),
+		Addr:              cfg.HTTPAddress,
+		Handler:           httpRouter,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      15 * time.Second,

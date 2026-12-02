@@ -6,6 +6,10 @@ const (
 	AuthScopePlatform AuthScope = "PLATFORM"
 	AuthScopeCPO      AuthScope = "CPO"
 	AuthScopeCustomer AuthScope = "CUSTOMER"
+	// AuthScopeDriver is the CoW Driver principal plane. It is deliberately not
+	// part of Valid(), which admits staff/customer login scopes; it is only
+	// accepted by ValidAccessToken() for issued token parsing.
+	AuthScopeDriver AuthScope = "DRIVER"
 )
 
 func (scope AuthScope) Valid() bool {
@@ -15,6 +19,11 @@ func (scope AuthScope) Valid() bool {
 	default:
 		return false
 	}
+}
+
+// ValidAccessToken reports whether an issued access token may carry scope.
+func (scope AuthScope) ValidAccessToken() bool {
+	return scope.Valid() || scope == AuthScopeDriver
 }
 
 type AuthChallengePurpose string

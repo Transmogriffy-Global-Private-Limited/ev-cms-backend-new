@@ -468,3 +468,7 @@ OTP values are not logged. SMTP delivery errors are bounded before storage.
 - Under `LOG_LEVEL=DEBUG`, authentication failures add only the stable API
   code, owning `auth` component, status, and Go error type. Submitted identity,
   credential, token, error message, and database/provider values stay excluded.
+
+## CoW Driver plane (2026-12-02 source candidate)
+
+A fourth principal plane: CPO-scoped Driver accounts with their own challenge, session and refresh-token tables, token scope `DRIVER` and audience `AUTH_AUDIENCE:cow-driver`. Same password policy, OTP key/expiry/cooldown, lockout and rate-limit settings as customers; no new configuration. See `contracts/api/cow-driver-authentication.md`.
