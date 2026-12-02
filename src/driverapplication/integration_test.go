@@ -235,6 +235,25 @@ func TestDriverApplicationLifecyclePostgres(t *testing.T) {
 	if approved.Status != StatusApproved || approved.DecidedByUserID == nil || len(approved.AllowedActions) != 0 {
 		t.Fatalf("approved = %+v", approved)
 	}
+	// Slice 4: approval puts the Driver on the roster as ACTIVE, once.
+	var roster []struct {
+		Status            string
+		Version           int64
+		ApplicationID     uuid.UUID
+		ActivatedByUserID uuid.UUID
+	}
+	if err := f.database.Raw(`SELECT status, version, application_id, activated_by_user_id FROM cow_driver_workforce WHERE cpo_id = ? AND driver_id = ?`,
+		tenant.cpo.ID, driver.DriverID).Scan(&roster).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(roster) != 1 || roster[0].Status != "ACTIVE" || roster[0].Version != 1 || roster[0].ApplicationID != draft.ID || roster[0].ActivatedByUserID != reviewer.UserID {
+		t.Fatalf("roster = %+v", roster)
+	}
+	var activations int64
+	f.database.Table("audit_logs").Where("cpo_id = ? AND action = 'COW_DRIVER_ACTIVATED' AND entity_id = ?", tenant.cpo.ID, driver.DriverID).Count(&activations)
+	if activations != 1 {
+		t.Fatalf("activation audits = %d", activations)
+	}
 	_, err = f.service.SaveOwn(ctx, driver, SaveRequest{ExpectedVersion: version(0)})
 	wantCode(t, err, "application_version_conflict") // APPROVED is still open: no second application.
 
@@ -475,6 +494,13 @@ func TestDriverApplicationConcurrentReviewersOneWinnerPostgres(t *testing.T) {
 	f.database.Model(&eventRow{}).Where("application_id = ?", app.ID).Count(&events)
 	if events != 4 {
 		t.Fatalf("events = %d", events)
+	}
+	var status string
+	f.database.Raw(`SELECT status FROM cow_driver_applications WHERE id = ?`, app.ID).Scan(&status)
+	var rosterRows int64
+	f.database.Table("cow_driver_workforce").Where("cpo_id = ?", tenant.cpo.ID).Count(&rosterRows)
+	if (status == StatusApproved) != (rosterRows == 1) || rosterRows > 1 {
+		t.Fatalf("status %s with %d roster rows", status, rosterRows)
 	}
 }
 

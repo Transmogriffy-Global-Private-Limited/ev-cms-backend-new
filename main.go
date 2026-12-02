@@ -18,6 +18,7 @@ import (
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/customerauth"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/driverapplication"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/driverauth"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/driverduty"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/halops"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/integrations"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/invoice"
@@ -108,6 +109,7 @@ func run() error {
 	mailOutboxInstanceKey := processInstanceKey + ":mail-outbox"
 	invoiceWorkerInstanceKey := processInstanceKey + ":invoice-worker"
 	subscriptionLifecycleInstanceKey := processInstanceKey + ":subscription-lifecycle"
+	dutyLimitInstanceKey := processInstanceKey + ":" + driverduty.WorkerName
 	platformService := platformops.NewService(gormDB, cfg.Platform)
 	invoiceService, err := invoice.NewService(gormDB, cfg.Invoice, cfg.Mail.DisplayLocation)
 	if err != nil {
@@ -128,6 +130,7 @@ func run() error {
 		{Name: "mail-outbox", InstanceKey: mailOutboxInstanceKey, Required: true, Enabled: cfg.Mail.Enabled},
 		{Name: "invoice-worker", InstanceKey: invoiceWorkerInstanceKey, Required: true, Enabled: true},
 		{Name: "subscription-lifecycle", InstanceKey: subscriptionLifecycleInstanceKey, Required: true, Enabled: true},
+		{Name: driverduty.WorkerName, InstanceKey: dutyLimitInstanceKey, Required: true, Enabled: true},
 	})
 	halOperations.WithWorkerObserver(platformService, "hal-reconciler", halReconcilerInstanceKey)
 	operationalEvents.WithWorkerObserver(platformService, "operational-retention", operationalRetentionInstanceKey)
@@ -235,7 +238,9 @@ func run() error {
 	} else {
 		log.Printf("DRIVER_DOCUMENT_ENCRYPTION_KEY_B64 is not set; CoW Driver document uploads are disabled")
 	}
-	routes.RegisterDriverRoutes(httpRouter, driverAuthService, applicationService)
+	dutyService := driverduty.NewService(gormDB)
+	go dutyService.RunDutyLimits(ctx, 30*time.Second, platformService, dutyLimitInstanceKey)
+	routes.RegisterDriverRoutes(httpRouter, driverAuthService, applicationService, dutyService)
 	server := &http.Server{
 		Addr:              cfg.HTTPAddress,
 		Handler:           httpRouter,

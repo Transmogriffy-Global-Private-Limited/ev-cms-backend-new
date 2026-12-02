@@ -4583,3 +4583,7 @@ Prepared additive migration 000085 (`cow_driver_applications`, append-only `cow_
 ## 2026-12-02 - CoW Driver documents source package (Run 3A slice 3, not published/deployed)
 
 Prepared additive migration 000086 (`cow_driver_documents`), an encrypted local document store, 4 Driver operations (298 total), CPO staff document machinery (list, download with audit, verify, reject), submit and approve rules that require documents, and unit plus disposable PostgreSQL tests. New optional settings `DRIVER_DOCUMENT_ENCRYPTION_KEY_B64`, `DRIVER_DOCUMENT_ENCRYPTION_KEY_ID`, `DRIVER_DOCUMENT_STORAGE_ROOT`. Dummy files only in tests. See `contracts/api/cow-driver-applications.md`.
+
+## 2026-12-02 - CoW Driver roster and duty source package (Run 3A slice 4, not published/deployed)
+
+Prepared additive migration 000087 (`cow_driver_workforce`, `cow_driver_duty_sessions`, `cow_duty_policies`, backfill of already approved Drivers), activation inside the approve transaction, 4 Driver operations (302 total), the required `cow-duty-limit` worker, CPO staff roster, end-duty, suspend, reinstate and duty policy machinery, and unit plus disposable PostgreSQL tests. See `contracts/api/cow-driver-duty.md`.

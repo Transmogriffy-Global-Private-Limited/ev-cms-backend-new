@@ -1800,3 +1800,7 @@ Slice 2 is the Driver application lifecycle (`000085`), with no CPO invitations.
 ## 2026-12-02 - Driver slice 3: documents (owner)
 
 DL plus one of EPIC or Aadhaar, PAN optional; Aadhaar stores the last four digits only and the image must be masked; files encrypted on local disk; dummy files only until legal sign-off. Staff verify or reject each document; rejecting a document does not move the application, staff use request-changes. Next: GPS and battery entered by staff, then duty and mode processing.
+
+## 2026-12-02 - Driver slice 4: roster and duty (owner)
+
+Approving an application makes the Driver ACTIVE right away (no separate activate step). Max continuous duty defaults to 8 hours per CPO, editable 1 to 24 hours; no break limits. Staff can end a shift, suspend and reinstate. Next: GPS and battery entered by staff, then mode processing.

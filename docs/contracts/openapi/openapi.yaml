@@ -64,6 +64,8 @@ tags:
     description: CoW Driver login plane (CPO-scoped Driver accounts); requires the CPO CoW grant.
   - name: CoW Driver Application
     description: The authenticated Driver's own application (fill in, documents, submit, withdraw, history); requires the CPO CoW grant.
+  - name: CoW Driver Duty
+    description: The approved Driver's own work status and duty shifts (start, end, history); requires the CPO CoW grant.
 
 paths:
   /api/v1/app/addresses:
@@ -8575,6 +8577,104 @@ paths:
         "503":
           description: "`driver_documents_unavailable` — document storage is not configured on this server."
           content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+  /api/v1/driver/work:
+    get:
+      tags: [CoW Driver Duty]
+      operationId: getDriverWork
+      summary: Read whether the Driver may work, and the open shift
+      description: |
+        `work_status` is NOT_APPROVED (no approved application yet), ACTIVE or SUSPENDED. Approving the application
+        makes the Driver ACTIVE. `allowed_actions` is START_DUTY, END_DUTY or empty. `duty` is the open shift or
+        null; a shift past `auto_end_at` is never shown as open. Read only.
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CPOAppIDHeader"
+      responses:
+        "200":
+          description: Work status.
+          content: {application/json: {schema: {$ref: "#/components/schemas/DriverWork"}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403":
+          description: "`cow_driver_unavailable` — CoW disabled, CPO no longer ACTIVE or Driver account not ACTIVE; or `cpo_app_id_mismatch`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+  /api/v1/driver/duty/start:
+    post:
+      tags: [CoW Driver Duty]
+      operationId: startDriverDuty
+      summary: Start a duty shift
+      description: |
+        No request body. The shift ends by itself at `auto_end_at` = start + the CPO's max continuous duty at this
+        moment (default 480 minutes); a later policy change does not move it.
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CPOAppIDHeader"
+      responses:
+        "200":
+          description: Work status with the new shift.
+          content: {application/json: {schema: {$ref: "#/components/schemas/DriverWork"}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403":
+          description: "`cow_driver_unavailable` — CoW disabled, CPO no longer ACTIVE or Driver account not ACTIVE; or `cpo_app_id_mismatch`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "409":
+          description: "`driver_not_approved`, `driver_suspended` or `duty_already_active`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+  /api/v1/driver/duty/end:
+    post:
+      tags: [CoW Driver Duty]
+      operationId: endDriverDuty
+      summary: End the open duty shift
+      description: No request body. Ends the open shift with `end_reason` DRIVER.
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CPOAppIDHeader"
+      responses:
+        "200":
+          description: Work status after the shift ended.
+          content: {application/json: {schema: {$ref: "#/components/schemas/DriverWork"}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403":
+          description: "`cow_driver_unavailable` — CoW disabled, CPO no longer ACTIVE or Driver account not ACTIVE; or `cpo_app_id_mismatch`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "409":
+          description: "`duty_not_active` — no open shift (it may already have ended at `auto_end_at`)."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+  /api/v1/driver/duty/history:
+    get:
+      tags: [CoW Driver Duty]
+      operationId: listDriverDutyHistory
+      summary: List the Driver's shifts, newest first
+      description: Pass `next_cursor` back as `cursor` for the next page; it is null on the last page.
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CPOAppIDHeader"
+        - name: limit
+          in: query
+          required: false
+          schema: {type: integer, minimum: 1, maximum: 100, default: 25}
+        - name: cursor
+          in: query
+          required: false
+          schema: {type: string}
+      responses:
+        "200":
+          description: A page of shifts.
+          content: {application/json: {schema: {$ref: "#/components/schemas/DriverDutyPage"}}}
+        "400":
+          description: "`invalid_limit` or `invalid_cursor`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403":
+          description: "`cow_driver_unavailable` — CoW disabled, CPO no longer ACTIVE or Driver account not ACTIVE; or `cpo_app_id_mismatch`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "500": {$ref: "#/components/responses/InternalError"}
 
 components:
   headers:
@@ -14364,3 +14464,51 @@ components:
         missing_documents:
           type: array
           items: {type: string}
+    DriverDutyShift:
+      type: object
+      additionalProperties: false
+      required: [id, started_at, auto_end_at, minutes_on_duty]
+      properties:
+        id: {type: string, format: uuid}
+        started_at: {type: string, format: date-time}
+        auto_end_at: {type: string, format: date-time}
+        minutes_on_duty: {type: integer, minimum: 0}
+    DriverWork:
+      type: object
+      additionalProperties: false
+      required: [work_status, version, activated_at, suspended_at, suspension_reason, max_continuous_duty_minutes, duty, allowed_actions]
+      properties:
+        work_status: {type: string, enum: [NOT_APPROVED, ACTIVE, SUSPENDED]}
+        version: {type: integer, format: int64, nullable: true, description: Roster version; null before approval.}
+        activated_at: {type: string, format: date-time, nullable: true}
+        suspended_at: {type: string, format: date-time, nullable: true}
+        suspension_reason: {type: string, nullable: true}
+        max_continuous_duty_minutes: {type: integer, minimum: 60, maximum: 1440}
+        duty:
+          nullable: true
+          allOf:
+            - {$ref: "#/components/schemas/DriverDutyShift"}
+        allowed_actions:
+          type: array
+          items: {type: string, enum: [START_DUTY, END_DUTY]}
+    DriverDutySession:
+      type: object
+      additionalProperties: false
+      required: [id, started_at, auto_end_at, ended_at, end_reason, end_note, duration_minutes]
+      properties:
+        id: {type: string, format: uuid}
+        started_at: {type: string, format: date-time}
+        auto_end_at: {type: string, format: date-time}
+        ended_at: {type: string, format: date-time, nullable: true}
+        end_reason: {type: string, nullable: true, enum: [DRIVER, STAFF, MAX_DURATION, SUSPENDED, ACCOUNT_INACTIVE, COW_UNAVAILABLE]}
+        end_note: {type: string, nullable: true, description: Staff reason when CPO staff ended the shift.}
+        duration_minutes: {type: integer, minimum: 0}
+    DriverDutyPage:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/DriverDutySession"}
+        next_cursor: {type: string, nullable: true}

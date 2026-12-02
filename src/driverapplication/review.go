@@ -12,6 +12,7 @@ import (
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/auth"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cow"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cpopermissions"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/driverduty"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/models"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -312,6 +313,12 @@ func (service *Service) review(ctx context.Context, principal auth.Principal, ap
 		}
 		if err := writeAudit(tx, row, auditAction, &actor, details, now); err != nil {
 			return err
+		}
+		// Slice 4: approval puts the Driver on the roster as ACTIVE.
+		if to == StatusApproved {
+			if err := driverduty.ActivateTx(tx, cpoID, row.DriverID, row.ID, actor, now); err != nil {
+				return err
+			}
 		}
 		loaded, err := loadStaffRow(tx, cpoID, applicationID)
 		if err != nil {

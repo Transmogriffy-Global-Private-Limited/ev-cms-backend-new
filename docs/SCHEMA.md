@@ -555,3 +555,7 @@ Additive `cow_driver_applications` (versioned head row; FK `(cpo_id, driver_id)`
 ## 2026-12-02 CoW Driver documents candidate migration 000086
 
 Additive `cow_driver_documents`: one row per (application, doc_type) with FK `(cpo_id, application_id)` to `cow_driver_applications`; doc_type DRIVING_LICENCE, EPIC, AADHAAR, PAN; status UPLOADED, VERIFIED, REJECTED with reviewer and reason CHECKs; per-type number CHECK (Aadhaar: `aadhaar_last4` only, `document_number` must be NULL; licence needs `expiry_date`); front file required, back optional, each with content type (JPEG, PNG, PDF), size up to 5 MiB, SHA-256, storage key and the encryption key ID. File bytes live encrypted on disk, not in the database. DOWN refuses while any row exists.
+
+## 2026-12-02 CoW Driver duty candidate migration 000087
+
+Additive `cow_driver_workforce` (PK `(cpo_id, driver_id)`, FK to `cow_driver_accounts` and `(cpo_id, application_id)` to `cow_driver_applications`; status ACTIVE or SUSPENDED with suspension CHECK; version), `cow_driver_duty_sessions` (one open shift per Driver by partial unique index; `max_end_at` within 24 h of start; end reason and actor CHECKs) and `cow_duty_policies` (one row per CPO, 60 to 1440 minutes). UP backfills Drivers with an APPROVED application as ACTIVE. DOWN refuses once any shift or policy exists or a roster row changed.

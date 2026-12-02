@@ -1,0 +1,54 @@
+# CoW Driver roster and duty (Run 3A slice 4)
+
+Status: source candidate. Migration `000087_cow_driver_duty`. OpenAPI 298 -> 302 (4 Driver operations).
+Package: `src/driverduty`.
+
+## Rules (owner, 2026-12-02)
+
+- Approving a Driver application puts the Driver on the CPO's roster as ACTIVE in the same transaction. There is no separate activate step. Drivers whose application was already APPROVED before this migration are backfilled as ACTIVE.
+- An ACTIVE Driver starts and ends duty from the Driver app. No break limits.
+- Each shift has a latest end (`auto_end_at`) fixed at start: start + the CPO's max continuous duty (default 480 minutes, range 60 to 1440). A later policy change does not move a running shift.
+- A shift past `auto_end_at` is ended as MAX_DURATION by the `cow-duty-limit` worker (every 30 s, required in `/ready` worker checks) and, lazily, by every write that touches it. Reads never show it as open.
+- The worker also ends an open shift as ACCOUNT_INACTIVE when the Driver account is no longer ACTIVE, and COW_UNAVAILABLE when the CPO is no longer ACTIVE or CoW is switched off.
+- CPO staff can end a shift (STAFF), suspend a Driver (ends the open shift as SUSPENDED) and reinstate. A suspended Driver can still sign in and sees `suspension_reason`.
+- Platform SuperAdmin has no route in this slice.
+
+## Tables
+
+- `cow_driver_workforce`: one row per (cpo_id, driver_id), FK to the account and to the approving application. `status` ACTIVE or SUSPENDED, `version` (expected_version fence), activation and suspension actors, suspension reason (CHECK: present exactly when SUSPENDED).
+- `cow_driver_duty_sessions`: one row per shift. `started_at`, `max_end_at` (at most 24 h after start), `ended_at`, `end_reason` (DRIVER, STAFF, MAX_DURATION, SUSPENDED, ACCOUNT_INACTIVE, COW_UNAVAILABLE), `ended_by_user_id` (STAFF and SUSPENDED only), `end_note`. At most one open shift per Driver (partial unique index).
+- `cow_duty_policies`: one row per CPO once saved; `max_continuous_duty_minutes` 60 to 1440 and `version`.
+
+DOWN refuses while any shift or policy exists, or any roster row was changed after activation. Otherwise it drops the three tables.
+
+## Driver app operations (`/api/v1/driver`, strict Driver session + `X-CPO-App-ID`)
+
+| Method | Path | Result | Errors |
+| --- | --- | --- | --- |
+| GET | `/work` | `DriverWork` | 401, 403 `cow_driver_unavailable` |
+| POST | `/duty/start` (no body) | `DriverWork` | 409 `driver_not_approved`, `driver_suspended`, `duty_already_active` |
+| POST | `/duty/end` (no body) | `DriverWork` | 409 `duty_not_active` |
+| GET | `/duty/history?limit&cursor` | `DriverDutyPage`, newest first | 400 `invalid_limit`, `invalid_cursor` |
+
+`DriverWork.work_status` is NOT_APPROVED, ACTIVE or SUSPENDED; `allowed_actions` is START_DUTY, END_DUTY or empty.
+
+## CPO staff machinery (routes written by the CPO API team)
+
+All methods take an `auth.Principal`, recheck the CoW grant and the permission, and answer `404 driver_not_found` for a Driver of another CPO. Writes take `expected_version` (the roster `version`) and answer `409 driver_version_conflict` when it is stale.
+
+| Method | Permission | Notes |
+| --- | --- | --- |
+| `ListRoster(ctx, principal, RosterFilter)` | `cow.drivers.read` | filter `status` (ACTIVE, SUSPENDED), `on_duty`, `q` (email or name), `limit`, `cursor`; most recently changed first |
+| `GetRosterDriver(ctx, principal, driverID)` | `cow.drivers.read` | detail, open shift, 10 latest shifts, `allowed_actions` |
+| `ListDriverDuty(ctx, principal, driverID, limit, cursor)` | `cow.drivers.read` | shifts with `ended_by_user_id` |
+| `EndDriverDuty(ctx, principal, driverID, StaffActionRequest)` | `cow.drivers.manage` | `reason` required (3 to 1000 bytes), shown to the Driver as `end_note`; 409 `duty_not_active` |
+| `SuspendDriver(...)` | `cow.drivers.suspend` | `reason` required; ends the open shift; 409 `invalid_driver_transition` if already suspended |
+| `ReinstateDriver(...)` | `cow.drivers.suspend` | `reason` optional; 409 `invalid_driver_transition` if not suspended |
+| `GetDutyPolicy(ctx, principal)` | `cow.system.settings.read` | `is_default` true and `version` 0 until saved |
+| `UpdateDutyPolicy(ctx, principal, PolicyRequest)` | `cow.system.settings.manage` | `expected_version` 0 to create; 400 `invalid_duty_policy`; 409 `duty_policy_version_conflict` |
+
+Route helpers in the package: `DriverIDParam` (non-UUID answers `404 driver_not_found`), `ParseRosterFilter` (`status` repeatable or comma-separated, `on_duty`, `q`, `limit`, `cursor`; `400 invalid_on_duty` or `invalid_limit`), `ParseLimit`, `DecodeJSON` (one object, 32 KiB, no unknown fields; `400 invalid_request`) and `WriteError`, so errors keep the CMS envelope.
+
+## Audit actions
+
+`COW_DRIVER_ACTIVATED`, `COW_DRIVER_DUTY_STARTED`, `COW_DRIVER_DUTY_ENDED` (details carry `actor` DRIVER, CPO_STAFF or SYSTEM), `COW_DRIVER_SUSPENDED`, `COW_DRIVER_REINSTATED` on entity `cow_driver_workforce`; `COW_DUTY_POLICY_UPDATED` on `cow_duty_policy`.

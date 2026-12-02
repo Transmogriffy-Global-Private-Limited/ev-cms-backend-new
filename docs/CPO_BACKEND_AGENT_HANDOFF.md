@@ -841,3 +841,7 @@ No new CPO staff endpoint in this slice. Drivers authenticate on their own plane
 ## 2026-12-02 CoW Driver documents: CPO staff machinery ready, routes to be written
 
 `src/driverapplication` adds `ListDocuments`, `DocumentFile`, `VerifyDocument` and `RejectDocument` (staff `auth.Principal`; `cow.drivers.read` for list and download, `cow.drivers.review` for verify and reject, only while the application is UNDER_REVIEW). `GetApplication` now also returns `documents` and `missing_documents`; `Approve` refuses with `409 application_documents_unverified` until every required document is present and every uploaded one is VERIFIED. Use `driverapplication.WriteDocumentFile` to send a download. See `contracts/api/cow-driver-applications.md`.
+
+## 2026-12-02 CoW Driver roster and duty: CPO staff machinery ready, routes to be written
+
+`src/driverduty` adds `ListRoster`, `GetRosterDriver`, `ListDriverDuty` (`cow.drivers.read`), `EndDriverDuty` (`cow.drivers.manage`), `SuspendDriver` and `ReinstateDriver` (`cow.drivers.suspend`), `GetDutyPolicy` (`cow.system.settings.read`) and `UpdateDutyPolicy` (`cow.system.settings.manage`). Approving an application now also activates the Driver. Use `driverduty.WriteError` for errors. See `contracts/api/cow-driver-duty.md`.

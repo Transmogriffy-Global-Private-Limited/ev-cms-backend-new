@@ -3943,3 +3943,7 @@ Five Driver operations: GET/PUT `/api/v1/driver/application`, POST `/api/v1/driv
 ## 2026-12-02 - CoW Driver documents candidate operations
 
 Four Driver operations: GET `/api/v1/driver/application/documents`, PUT and DELETE `/api/v1/driver/application/documents/{doc_type}`, GET `/api/v1/driver/application/documents/{doc_type}/files/{side}`. No new CPO staff or Platform route in this slice.
+
+## 2026-12-02 - CoW Driver duty candidate operations
+
+Four Driver operations: GET `/api/v1/driver/work`, POST `/api/v1/driver/duty/start`, POST `/api/v1/driver/duty/end`, GET `/api/v1/driver/duty/history`. No new CPO staff or Platform route in this slice.
