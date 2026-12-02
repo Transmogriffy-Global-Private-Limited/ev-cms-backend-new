@@ -4575,3 +4575,7 @@ Prepared additive migration 000083, Plan offering and Subscription proposal sour
 ## 2026-12-02 - CoW Driver login plane source package (Run 3A slice 1, not published/deployed)
 
 Prepared additive migration 000084 (Driver accounts, signup/auth challenges, sessions, refresh tokens, three Driver OTP mail templates), new `src/driverauth`, `DRIVER` token scope on a distinct audience, 16 Driver operations (289 total), unit and disposable PostgreSQL tests. Customer and staff auth, HAL and charging untouched. See `contracts/api/cow-driver-authentication.md`.
+
+## 2026-12-02 - CoW Driver application lifecycle source package (Run 3A slice 2, not published/deployed)
+
+Prepared additive migration 000085 (`cow_driver_applications`, append-only `cow_driver_application_events`), new `src/driverapplication` (Driver routes + CPO staff service methods), 5 Driver operations (294 total), unit and disposable PostgreSQL tests. No invitations, no mail, no CPO HTTP routes (CPO API team). See `contracts/api/cow-driver-applications.md`.

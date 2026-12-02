@@ -48,7 +48,7 @@ VPS2 binary or its schema revision; verify active hosting independently.
 - API prefix: `/api/v1`
 - Interactive contract: `/docs/`
 - Raw OpenAPI: `/openapi.yaml`
-- Current source-tree backend contract: 289 HTTP operations across every persona
+- Current source-tree backend contract: 294 HTTP operations across every persona
 - SuperAdmin uses shared administrative authentication plus the documented
   `PLATFORM` endpoints. The source OpenAPI and current permission matrix are
   authoritative; historical SuperAdmin-only endpoint subtotals are not treated
@@ -1805,3 +1805,7 @@ On a C1-upgraded backend only, use GET/PUT `/api/v1/platform/plans/{plan_id}/add
 ## 2026-12-02 CoW Driver login plane
 
 No SuperAdmin screen changes. The 16 new operations are the Driver app's own `/api/v1/driver` plane; SuperAdmin keeps the existing CoW enable/disable switch, which now also gates Driver sign-in. Mail metrics do not count Driver OTP mail.
+
+## 2026-12-02 CoW Driver applications
+
+No SuperAdmin screen changes. The 5 new operations are the Driver app's own application routes. Turning CoW off also blocks Driver application changes and CPO review.

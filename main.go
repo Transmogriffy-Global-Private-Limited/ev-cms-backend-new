@@ -16,6 +16,7 @@ import (
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/config"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cpo"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/customerauth"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/driverapplication"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/driverauth"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/halops"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/integrations"
@@ -224,7 +225,7 @@ func run() error {
 		cfg.LogLevel == config.LogLevelDebug,
 		superadminService,
 	)
-	routes.RegisterDriverRoutes(httpRouter, driverAuthService)
+	routes.RegisterDriverRoutes(httpRouter, driverAuthService, driverapplication.NewService(gormDB))
 	server := &http.Server{
 		Addr:              cfg.HTTPAddress,
 		Handler:           httpRouter,

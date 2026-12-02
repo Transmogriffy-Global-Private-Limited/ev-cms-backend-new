@@ -19,6 +19,7 @@ import (
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/config"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cpo"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/customerauth"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/driverapplication"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/driverauth"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/integrations"
 	cmsmail "github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/mail"
@@ -366,7 +367,7 @@ func newCredentialRouteTestRouterWithLog(
 	if err != nil {
 		t.Fatalf("create driver auth service: %v", err)
 	}
-	RegisterDriverRoutes(router, driverAuthService)
+	RegisterDriverRoutes(router, driverAuthService, driverapplication.NewService(nil))
 	return router
 }
 

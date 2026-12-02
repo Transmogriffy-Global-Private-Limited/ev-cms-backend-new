@@ -62,6 +62,8 @@ tags:
     description: Authenticated OCPP HAL fact receiver. Not callable with a customer or staff bearer.
   - name: CoW Driver Authentication
     description: CoW Driver login plane (CPO-scoped Driver accounts); requires the CPO CoW grant.
+  - name: CoW Driver Application
+    description: The authenticated Driver's own application (fill in, submit, withdraw, history); requires the CPO CoW grant.
 
 paths:
   /api/v1/app/addresses:
@@ -8273,6 +8275,154 @@ paths:
           content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
         "500": {$ref: "#/components/responses/InternalError"}
 
+  /api/v1/driver/application:
+    get:
+      tags: [CoW Driver Application]
+      operationId: getDriverApplication
+      summary: Read the Driver's latest application
+      description: |
+        Returns the highest attempt. `allowed_actions` lists what the Driver may do
+        now; `missing_fields` lists the fields still needed before submission.
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CPOAppIDHeader"
+      responses:
+        "200":
+          description: Latest application.
+          content: {application/json: {schema: {$ref: "#/components/schemas/DriverApplication"}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403":
+          description: "`cow_driver_unavailable` — CoW disabled, CPO no longer ACTIVE or Driver account not ACTIVE; or `cpo_app_id_mismatch`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "404":
+          description: "`application_not_found` — the Driver has not started an application."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+    put:
+      tags: [CoW Driver Application]
+      operationId: saveDriverApplication
+      summary: Create or replace the Driver's application details
+      description: |
+        Full replacement (PUT): omitted or empty fields are cleared. With
+        `expected_version: 0` it creates a new DRAFT when the Driver has no open
+        application (none yet, or the latest is REJECTED or WITHDRAWN). Otherwise
+        `expected_version` must equal the current version and the application must
+        be DRAFT or ACTION_REQUIRED. Field formats are checked on every save;
+        completeness only on submit.
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CPOAppIDHeader"
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: "#/components/schemas/DriverApplicationSaveRequest"}}}
+      responses:
+        "200":
+          description: Saved application.
+          content: {application/json: {schema: {$ref: "#/components/schemas/DriverApplication"}}}
+        "400":
+          description: "`invalid_request`, `invalid_expected_version` or `invalid_application` (message names the field)."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403":
+          description: "`cow_driver_unavailable` — CoW disabled, CPO no longer ACTIVE or Driver account not ACTIVE; or `cpo_app_id_mismatch`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "409":
+          description: "`application_version_conflict` (re-read and retry) or `application_not_editable`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/driver/application/submit:
+    post:
+      tags: [CoW Driver Application]
+      operationId: submitDriverApplication
+      summary: Submit the application for review
+      description: DRAFT or ACTION_REQUIRED to SUBMITTED. Every field except address.line2 is required and the applicant must be at least 18.
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CPOAppIDHeader"
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: "#/components/schemas/DriverApplicationVersionRequest"}}}
+      responses:
+        "200":
+          description: Submitted application.
+          content: {application/json: {schema: {$ref: "#/components/schemas/DriverApplication"}}}
+        "400":
+          description: "`invalid_request`, `invalid_expected_version`, `application_incomplete` (message lists the fields) or `invalid_application`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403":
+          description: "`cow_driver_unavailable` — CoW disabled, CPO no longer ACTIVE or Driver account not ACTIVE; or `cpo_app_id_mismatch`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "404":
+          description: "`application_not_found`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "409":
+          description: "`application_version_conflict` or `invalid_application_transition`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/driver/application/withdraw:
+    post:
+      tags: [CoW Driver Application]
+      operationId: withdrawDriverApplication
+      summary: Withdraw the application
+      description: |
+        DRAFT, SUBMITTED or ACTION_REQUIRED to WITHDRAWN. Not allowed once a
+        reviewer has started (UNDER_REVIEW). The Driver may then start a new
+        application with `expected_version: 0`.
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CPOAppIDHeader"
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: "#/components/schemas/DriverApplicationReasonRequest"}}}
+      responses:
+        "200":
+          description: Withdrawn application.
+          content: {application/json: {schema: {$ref: "#/components/schemas/DriverApplication"}}}
+        "400":
+          description: "`invalid_request`, `invalid_expected_version` or `invalid_reason`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403":
+          description: "`cow_driver_unavailable` — CoW disabled, CPO no longer ACTIVE or Driver account not ACTIVE; or `cpo_app_id_mismatch`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "404":
+          description: "`application_not_found`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "409":
+          description: "`application_version_conflict` or `invalid_application_transition`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/driver/application/history:
+    get:
+      tags: [CoW Driver Application]
+      operationId: getDriverApplicationHistory
+      summary: Read the status history of the latest application
+      description: Oldest first. Staff identities are not disclosed; reviewer reasons are.
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CPOAppIDHeader"
+      responses:
+        "200":
+          description: Status history.
+          content: {application/json: {schema: {$ref: "#/components/schemas/DriverApplicationHistory"}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403":
+          description: "`cow_driver_unavailable` — CoW disabled, CPO no longer ACTIVE or Driver account not ACTIVE; or `cpo_app_id_mismatch`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "404":
+          description: "`application_not_found`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+
 components:
   headers:
     RequestID:
@@ -13902,3 +14052,107 @@ components:
         sessions:
           type: array
           items: {$ref: "#/components/schemas/DriverSession"}
+
+    DriverApplicationStatus:
+      type: string
+      enum: [DRAFT, SUBMITTED, UNDER_REVIEW, ACTION_REQUIRED, APPROVED, REJECTED, WITHDRAWN, ONBOARDING, ACTIVE]
+      description: ONBOARDING and ACTIVE are reserved for the onboarding slice and not produced yet.
+
+    DriverApplicationSaveRequest:
+      type: object
+      additionalProperties: false
+      required: [expected_version]
+      properties:
+        expected_version: {type: integer, format: int64, minimum: 0}
+        legal_name: {type: string, maxLength: 255}
+        date_of_birth: {type: string, format: date, description: "YYYY-MM-DD; applicant must be 18 to 100 (India date)."}
+        phone: {type: string, pattern: '^\+?[0-9]{7,15}$'}
+        address:
+          type: object
+          additionalProperties: false
+          properties:
+            line1: {type: string, maxLength: 255}
+            line2: {type: string, maxLength: 255}
+            city: {type: string, maxLength: 100}
+            state: {type: string, description: Indian state or union territory name as used by CPO addresses.}
+            pincode: {type: string, pattern: '^[1-9][0-9]{5}$'}
+        emergency_contact:
+          type: object
+          additionalProperties: false
+          properties:
+            name: {type: string, maxLength: 255}
+            phone: {type: string, pattern: '^\+?[0-9]{7,15}$'}
+        driving_experience_years: {type: integer, minimum: 0, maximum: 60}
+
+    DriverApplicationVersionRequest:
+      type: object
+      additionalProperties: false
+      required: [expected_version]
+      properties:
+        expected_version: {type: integer, format: int64, minimum: 0}
+
+    DriverApplicationReasonRequest:
+      type: object
+      additionalProperties: false
+      required: [expected_version]
+      properties:
+        expected_version: {type: integer, format: int64, minimum: 0}
+        reason: {type: string, minLength: 3, maxLength: 1000}
+
+    DriverApplication:
+      type: object
+      additionalProperties: false
+      required: [id, attempt_no, status, version, address, emergency_contact, missing_fields, created_at, updated_at, allowed_actions]
+      properties:
+        id: {type: string, format: uuid}
+        attempt_no: {type: integer, minimum: 1}
+        status: {$ref: "#/components/schemas/DriverApplicationStatus"}
+        version: {type: integer, format: int64, minimum: 1}
+        legal_name: {type: string, nullable: true}
+        date_of_birth: {type: string, format: date, nullable: true}
+        phone: {type: string, nullable: true}
+        address:
+          type: object
+          properties:
+            line1: {type: string, nullable: true}
+            line2: {type: string, nullable: true}
+            city: {type: string, nullable: true}
+            state: {type: string, nullable: true}
+            pincode: {type: string, nullable: true}
+        emergency_contact:
+          type: object
+          properties:
+            name: {type: string, nullable: true}
+            phone: {type: string, nullable: true}
+        driving_experience_years: {type: integer, nullable: true}
+        missing_fields: {type: array, items: {type: string}}
+        submitted_at: {type: string, format: date-time, nullable: true}
+        review_started_at: {type: string, format: date-time, nullable: true}
+        decided_at: {type: string, format: date-time, nullable: true}
+        decision_reason: {type: string, nullable: true, description: Reviewer reason for ACTION_REQUIRED or REJECTED (optional note on APPROVED).}
+        withdrawn_at: {type: string, format: date-time, nullable: true}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+        allowed_actions:
+          type: array
+          items: {type: string, enum: [SAVE, SUBMIT, WITHDRAW, START_NEW_APPLICATION]}
+
+    DriverApplicationHistory:
+      type: object
+      additionalProperties: false
+      required: [application_id, events]
+      properties:
+        application_id: {type: string, format: uuid}
+        events:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [version, to_status, actor_type, occurred_at]
+            properties:
+              version: {type: integer, format: int64}
+              from_status: {type: string, nullable: true}
+              to_status: {type: string}
+              actor_type: {type: string, enum: [DRIVER, CPO_STAFF]}
+              reason: {type: string, nullable: true}
+              occurred_at: {type: string, format: date-time}

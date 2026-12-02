@@ -11,6 +11,7 @@ import (
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/chargingtrace"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cpo"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/customerauth"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/driverapplication"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/driverauth"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/halops"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/integrations"
@@ -136,10 +137,16 @@ func New(
 	return router
 }
 
-// RegisterDriverRoutes mounts the CoW Driver login plane on an engine built by
-// New. It is separate so New's long-standing signature stays unchanged.
-func RegisterDriverRoutes(router *gin.Engine, driverAuthService *driverauth.Service) {
-	if router != nil && driverAuthService != nil {
-		driverauth.RegisterRoutes(router.Group("/api/v1/driver"), driverAuthService)
+// RegisterDriverRoutes mounts the CoW Driver plane (login and the Driver's own
+// application) on an engine built by New. It is separate so New's
+// long-standing signature stays unchanged.
+func RegisterDriverRoutes(router *gin.Engine, driverAuthService *driverauth.Service, applicationService *driverapplication.Service) {
+	if router == nil || driverAuthService == nil {
+		return
+	}
+	group := router.Group("/api/v1/driver")
+	driverauth.RegisterRoutes(group, driverAuthService)
+	if applicationService != nil {
+		driverapplication.RegisterDriverRoutes(group, driverAuthService, applicationService)
 	}
 }

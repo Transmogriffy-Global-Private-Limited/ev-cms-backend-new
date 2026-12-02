@@ -1792,3 +1792,7 @@ Install/review C1 source on exact clean baseline `bb44ad671f78`. Verify Go, rout
 ## 2026-12-02 - CoW Driver backend order (owner)
 
 Build the whole Driver side first, input then processing then output, then the Driver-CPO cross. Slice 1 is the Driver login plane (`000084`). Next: application lifecycle, documents (DL + EPIC or Aadhaar mandatory, PAN optional; dummy PDFs only until legal sign-off), GPS stream on duty and manual battery input, duty/mode processing with per-policy ADVISORY/ENFORCED flags (no break limits; max continuous duty 8 hours by default), outputs; then CPO invites, schedules, policies, minimal fleet, manual assignment, reviews, suspend/hold, boards and reports. No Git/VPS/DB action is implied by this plan entry.
+
+## 2026-12-02 - Driver slice 2 and the CPO API split (owner)
+
+Slice 2 is the Driver application lifecycle (`000085`), with no CPO invitations. From here on, CPO-actor (and sub-actor) HTTP APIs are written by the CPO API team; Driver slices ship the CPO staff machinery plus a handoff document. Next: documents (Run 3B).

@@ -2647,3 +2647,7 @@ The C1 package proposes migration `000083` and four new Platform-only APIs to re
 ## 2026-12-02 - CoW Driver login plane candidate source only
 
 Proposes migration `000084` and 16 new Driver operations (289 total if integrated). Last recorded VPS2 state is C1 at `000083` with 273 operations. Nothing here is deployed. See `contracts/api/cow-driver-authentication.md`.
+
+## 2026-12-02 - Driver login live; Driver applications candidate source only
+
+Slice 1 (`d4a686d`, migration `000084`, 289 operations) is on `main` and was deployed to VPS2 on 2026-12-02 (owner report). Slice 2 proposes migration `000085` and 5 Driver operations (294 total if integrated). Nothing in slice 2 is deployed. See `contracts/api/cow-driver-applications.md`.

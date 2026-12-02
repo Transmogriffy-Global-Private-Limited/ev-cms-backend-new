@@ -151,3 +151,7 @@ A non-authorizing CoW commercial child add-on foundation is present in the sourc
 ## CoW Driver login plane source candidate (2026-12-02)
 
 CPO-scoped CoW Driver accounts and sessions under `/api/v1/driver` (signup, login with email OTP, refresh, sessions, logout, password recovery), gated on an ACTIVE CPO with the CoW grant enabled. See `docs/contracts/api/cow-driver-authentication.md`. It grants no duty, dispatch or charging authority. This paragraph documents source content, not a VPS deployment.
+
+## CoW Driver applications source candidate (2026-12-02)
+
+Driver application lifecycle: the Driver's own application under `/api/v1/driver/application` (fill in, submit, withdraw, history) and CPO staff review machinery in `src/driverapplication` (list, detail, start review, request changes, approve, reject; `cow.drivers.read/review`). CPO staff HTTP routes are owned by the CPO API team. See `docs/contracts/api/cow-driver-applications.md`. This paragraph documents source content, not a VPS deployment.

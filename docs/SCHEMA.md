@@ -547,3 +547,7 @@ Additive `cow_plan_addon_offerings` and events; `cow_subscription_addon_proposal
 ## 2026-12-02 CoW Driver login plane candidate migration 000084
 
 Additive `cow_driver_accounts` (unique `(cpo_id, email)`), `cow_driver_signup_challenges`, `cow_driver_auth_challenges`, `cow_driver_auth_sessions`, `cow_driver_auth_refresh_tokens`; `chk_mail_outbox_template` widened by `DRIVER_SIGNUP_OTP`, `DRIVER_LOGIN_OTP`, `DRIVER_PASSWORD_RESET_OTP`. One open challenge per signup identity or Driver/purpose (partial unique indexes); closed signup challenges keep no password hash. No existing table changes. DOWN refuses while Driver data or Driver mail intents exist. See `contracts/api/cow-driver-authentication.md`.
+
+## 2026-12-02 CoW Driver applications candidate migration 000085
+
+Additive `cow_driver_applications` (versioned head row; FK `(cpo_id, driver_id)` to `cow_driver_accounts`; one open application per Driver via partial unique index on non-REJECTED/WITHDRAWN rows; unique `(cpo_id, driver_id, attempt_no)`; CHECKs for completeness after submission, reviewer on review statuses, decider on decisions, reason on ACTION_REQUIRED/REJECTED) and `cow_driver_application_events` (append-only via trigger, unique `(application_id, version)`, actor DRIVER xor CPO_STAFF). DOWN refuses while any row exists.

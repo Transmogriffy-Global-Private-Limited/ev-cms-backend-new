@@ -3935,3 +3935,7 @@ The C1 source package defines GET `/api/v1/platform/plans/{plan_id}/addons/cow`,
 ## 2026-12-02 - CoW Driver login plane candidate operations
 
 Sixteen Driver operations under `/api/v1/driver`: `/api/v1/driver/auth/signup`, `/signup/verify`, `/signup/resend`, `/api/v1/driver/auth/login`, `/login/verify`, `/login/resend`, `/api/v1/driver/auth/refresh`, `/password/forgot`, `/password/reset/resend`, `/password/reset`, `/password/change`, GET `/api/v1/driver/me`, GET `/api/v1/driver/auth/sessions`, DELETE `/api/v1/driver/auth/sessions/{session_id}`, POST `/api/v1/driver/auth/logout`, POST `/api/v1/driver/auth/logout-all`. All need `X-CPO-App-ID` and the CPO CoW grant except the three termination routes. See `contracts/api/cow-driver-authentication.md` and the canonical OpenAPI.
+
+## 2026-12-02 - CoW Driver applications candidate operations
+
+Five Driver operations: GET/PUT `/api/v1/driver/application`, POST `/api/v1/driver/application/submit`, POST `/api/v1/driver/application/withdraw`, GET `/api/v1/driver/application/history`. No new CPO staff or Platform route in this slice.

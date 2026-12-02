@@ -49,7 +49,8 @@ $requiredFiles = @(
     'docs/plans/cpo-admin-network-configuration.md',
     'docs/plans/manual-platform-subscriptions.md',
     'docs/contracts/api/manual-subscriptions.md',
-    'docs/contracts/api/cow-driver-authentication.md'
+    'docs/contracts/api/cow-driver-authentication.md',
+    'docs/contracts/api/cow-driver-applications.md'
 )
 
 $missing = @(
@@ -222,7 +223,9 @@ $requiredCoWPaths = @(
     '/api/v1/driver/auth/login:',
     '/api/v1/driver/auth/refresh:',
     '/api/v1/driver/me:',
-    '/api/v1/driver/auth/logout:'
+    '/api/v1/driver/auth/logout:',
+    '/api/v1/driver/application:',
+    '/api/v1/driver/application/submit:'
 )
 foreach ($path in $requiredCoWPaths) {
     if (-not $openAPI.Contains($path)) { throw "Missing CoW OpenAPI path: $path" }
@@ -240,8 +243,8 @@ foreach ($route in $retiredRoutes) {
 }
 
 $operationCount = ([regex]::Matches($openAPI, '(?m)^\s{6}operationId:\s+')).Count
-if ($operationCount -ne 289) {
-	throw "OpenAPI contains $operationCount operations; expected 289."
+if ($operationCount -ne 294) {
+	throw "OpenAPI contains $operationCount operations; expected 294."
 }
 # The SuperAdmin handoff must not silently retain an outdated operation count.
 $feOperationMatch = [regex]::Match($superadminFEHandoff,

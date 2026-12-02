@@ -116,3 +116,8 @@ checks do not prove live SMTP or future HAL behavior.
 
 - API and invariants: [CoW Driver authentication](contracts/api/cow-driver-authentication.md)
 - Work ledger: [WI-20261202](work/active/WI-20261202-cow-driver-auth-run3a-slice1.md)
+
+## CoW Driver applications (Run 3A slice 2, source candidate, not deployed)
+
+- API, state graph and CPO staff service methods: [CoW Driver applications](contracts/api/cow-driver-applications.md)
+- Work ledger: [WI-20261202 slice 2](work/active/WI-20261202-cow-driver-applications-run3a-slice2.md)
