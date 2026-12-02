@@ -1,5 +1,14 @@
 # AI Changelog
 
+## 2026-12-01 - VPS2 deployed CoW C1 commercial foundation and Issue clock fix; Run 2B confirmed live
+
+- **Deployed source**: `main` `27187fd9d868b5d6d9c3c74553178b4ddcb19714`, fast-forwarded from `bb44ad6`. It contains C1 (`fa19844`: migration `000083`, four Platform-only CoW add-on routes) and the `Service.Issue` fix that reads the clock once when `starts_at` is omitted. The existing `/root/ev-cms-backend-new`, `evcmsnew-dev.service`, `builds/evcmsnew` and PostgreSQL 19 `devevcmsnewdb` were reused; no new database, service or listener was created. Service active since 2026-12-01 17:33:05 IST with zero restarts (checked 2026-12-02 09:36 IST).
+- **Run 2B was already live**: before this release the VPS2 ledger's latest record was `000082_cow_vehicle_compatibility.up.sql`, so the 2026-11-27 Run 2B release had been applied. The "VPS2 pending" statements in the 2026-11-27 entry are superseded. This release applied only `000083_cow_commercial_foundation.up.sql`.
+- Before cutover, VPS2 `go vet` and full `go test -p 1 -count=1` passed on Linux, where the Issue clock bug had reproduced. Hot and stopped-state `pg_dump` backups and the previous executable were kept under `/root/evcmsnew-backups/pre-cow-c1-27187fd-<UTC stamp>/` and copied off-VPS with matching SHA-256.
+- Postflight: running, installed and prebuilt executable SHA-256 matched; ledger latest `000083`; the four C1 tables and four guard triggers were present; public liveness, readiness, Swagger and OpenAPI passed with **273** live operations, including the four C1 operations; both new Platform route groups returned 401 without credentials; required workers were healthy and fresh. Subscription aggregate: ACTIVE 1, CANCELLED 1, EXPIRED 2, TRIAL 1.
+- Journal: six database-connection lines on 2026-12-02 06:36-06:37 IST came from two PostgreSQL restarts triggered by `unattended-upgrade` (libicu74 and other library updates). The backend reconnected without restarting. No other matching error lines.
+- **Not covered**: an authenticated SuperAdmin Issue without `starts_at` on VPS2, authenticated C1 endpoint workflows, SMTP delivery and physical HAL/charger effects. Release detail: [development VPS hosting](guides/operations/dev-hosting.md).
+
 ## 2026-11-27 - CoW Run 2B local source and focused PostgreSQL 17 acceptance; VPS2 pending
 
 - **Verified by owner on Windows:** exact 16-path CoW Run 2B candidate at base `4ba588c8324bddc3a2f06405eae0eb075d403422` passed Go 1.25.3 full tests (`-p 1 -count=1`), vet, build, PowerShell documentation verifier, Gin/OpenAPI route-parity test and `git diff --check`. The submitted output ended `RUN2B_SOURCE_GATES=PASS`.
