@@ -328,12 +328,12 @@ func TestCPOStaffDutyRoutesWithPostgreSQL(t *testing.T) {
 	if code != http.StatusOK || updatedPolicy["is_default"] != false || int(updatedPolicy["version"].(float64)) != 1 || int(updatedPolicy["max_continuous_duty_minutes"].(float64)) != 600 {
 		t.Fatalf("POST /duty-policy create = %d %v", code, updatedPolicy)
 	}
+	code, updatedPolicy2 := call(http.MethodPost, "/api/v1/cpo/cow/duty-policy", app, ownerToken, map[string]any{"max_continuous_duty_minutes": 660})
+	if code != http.StatusOK || int(updatedPolicy2["version"].(float64)) != 2 || int(updatedPolicy2["max_continuous_duty_minutes"].(float64)) != 660 {
+		t.Fatalf("POST /duty-policy second call v2 = %d %v", code, updatedPolicy2)
+	}
 	if code, body := call(http.MethodPut, "/api/v1/cpo/cow/duty-policy", app, ownerToken, map[string]any{"expected_version": 0, "max_continuous_duty_minutes": 720}); code != http.StatusConflict || errorCode(body) != "duty_policy_version_conflict" {
 		t.Fatalf("PUT /duty-policy stale version = %d %v, want 409 duty_policy_version_conflict", code, body)
-	}
-	code, updatedPolicy2 := call(http.MethodPut, "/api/v1/cpo/cow/duty-policy", app, ownerToken, map[string]any{"max_continuous_duty_minutes": 720})
-	if code != http.StatusOK || int(updatedPolicy2["version"].(float64)) != 2 || int(updatedPolicy2["max_continuous_duty_minutes"].(float64)) != 720 {
-		t.Fatalf("PUT /duty-policy update v2 = %d %v", code, updatedPolicy2)
 	}
 	code, updatedPolicy3 := call(http.MethodPut, "/api/v1/cpo/cow/duty-policy", app, ownerToken, map[string]any{"max_continuous_duty_minutes": 540})
 	if code != http.StatusOK || int(updatedPolicy3["version"].(float64)) != 3 || int(updatedPolicy3["max_continuous_duty_minutes"].(float64)) != 540 {

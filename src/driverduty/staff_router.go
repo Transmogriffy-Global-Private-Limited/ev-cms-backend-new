@@ -135,27 +135,7 @@ func RegisterCPORoutes(group *gin.RouterGroup, authService *auth.Service, servic
 		ExpectedVersion          *int64 `json:"expected_version"`
 		MaxContinuousDutyMinutes *int   `json:"max_continuous_duty_minutes"`
 	}
-	settingsManage.POST("/duty-policy", func(ctx *gin.Context) {
-		principal, ok := auth.CurrentPrincipal(ctx)
-		if !ok {
-			writeError(ctx, errForbidden)
-			return
-		}
-		var body dutyPolicyBody
-		if !DecodeJSON(ctx, &body) {
-			return
-		}
-		expected := body.ExpectedVersion
-		if expected == nil {
-			expected = ptr(int64(0))
-		}
-		policy, err := service.UpdateDutyPolicy(ctx.Request.Context(), principal, PolicyRequest{
-			ExpectedVersion:          expected,
-			MaxContinuousDutyMinutes: body.MaxContinuousDutyMinutes,
-		})
-		respond(ctx, policy, err)
-	})
-	settingsManage.PUT("/duty-policy", func(ctx *gin.Context) {
+	saveDutyPolicy := func(ctx *gin.Context) {
 		principal, ok := auth.CurrentPrincipal(ctx)
 		if !ok {
 			writeError(ctx, errForbidden)
@@ -183,5 +163,7 @@ func RegisterCPORoutes(group *gin.RouterGroup, authService *auth.Service, servic
 			MaxContinuousDutyMinutes: body.MaxContinuousDutyMinutes,
 		})
 		respond(ctx, policy, err)
-	})
+	}
+	settingsManage.POST("/duty-policy", saveDutyPolicy)
+	settingsManage.PUT("/duty-policy", saveDutyPolicy)
 }
