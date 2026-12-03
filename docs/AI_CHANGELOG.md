@@ -1,5 +1,12 @@
 # AI Changelog
 
+## 2026-12-03 - CoW Driver roster and duty: CPO staff HTTP routes
+
+- Added `src/driverduty/staff_router.go` (`RegisterCPORoutes`) exposing the 8 CPO-side CoW Driver roster, duty, and duty-policy endpoints under `/api/v1/cpo/cow` using the existing `dutyService` from `main.go` and `src/routes/routes.go`.
+- Enforced `NoStore`, `authService.Authenticate()`, `auth.RequireCPOAppID()`, and per-route `cow.RequirePermission` (`cow.drivers.read`, `cow.drivers.manage`, `cow.drivers.suspend`, `cow.system.settings.read`, `cow.system.settings.manage`) delegating directly to `src/driverduty/staff.go` with `DriverIDParam`, `ParseRosterFilter`, `ParseLimit`, and `DecodeJSON`.
+- Updated `docs/contracts/openapi/openapi.yaml` (302 -> 310 operations, tag `CPO Operations - CoW Drivers`, `security: [{BearerAuth: [], CPOAppID: []}]`), `docs/contracts/api/cow-driver-duty.md` (`CPO HTTP routes`), `scripts/verify-docs.ps1`, `docs/SUPERADMIN_FRONTEND_HANDOFF.md`, and `docs/PROJECT_STATE.md`.
+- Added HTTP route integration coverage in `src/driverduty/staff_router_integration_test.go`.
+
 ## 2026-12-01 - VPS2 deployed CoW C1 commercial foundation and Issue clock fix; Run 2B confirmed live
 
 - **Deployed source**: `main` `27187fd9d868b5d6d9c3c74553178b4ddcb19714`, fast-forwarded from `bb44ad6`. It contains C1 (`fa19844`: migration `000083`, four Platform-only CoW add-on routes) and the `Service.Issue` fix that reads the clock once when `starts_at` is omitted. The existing `/root/ev-cms-backend-new`, `evcmsnew-dev.service`, `builds/evcmsnew` and PostgreSQL 19 `devevcmsnewdb` were reused; no new database, service or listener was created. Service active since 2026-12-01 17:33:05 IST with zero restarts (checked 2026-12-02 09:36 IST).

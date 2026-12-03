@@ -154,3 +154,12 @@ func RegisterDriverRoutes(router *gin.Engine, driverAuthService *driverauth.Serv
 		driverduty.RegisterDriverRoutes(group, driverAuthService, dutyService)
 	}
 }
+
+// RegisterCPODutyRoutes mounts the CPO-side CoW Driver roster, duty, and
+// duty-policy routes under /api/v1/cpo/cow.
+func RegisterCPODutyRoutes(router *gin.Engine, authService *auth.Service, dutyService *driverduty.Service) {
+	if router == nil || authService == nil || dutyService == nil {
+		return
+	}
+	driverduty.RegisterCPORoutes(router.Group("/api/v1/cpo/cow"), authService, dutyService)
+}

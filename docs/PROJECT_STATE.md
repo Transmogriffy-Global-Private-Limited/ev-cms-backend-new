@@ -2658,4 +2658,4 @@ Slice 2 (`2c8b387`, migration `000085`, 294 operations) is on `main` and was dep
 
 ## 2026-12-02 - Driver documents live; Driver duty candidate source only
 
-Slice 3 (`39b9ee7`, migration `000086`, 298 operations) is on `main` and was deployed to VPS2 on 2026-12-02 (owner report). Slice 4 proposes migration `000087`, 4 Driver operations (302 total if integrated) and a new required worker `cow-duty-limit`. Nothing in slice 4 is deployed. See `contracts/api/cow-driver-duty.md`.
+Slice 3 (`39b9ee7`, migration `000086`, 298 operations) is on `main` and was deployed to VPS2 on 2026-12-02 (owner report). Slice 4 (`139827c`, migration `000087`, 302 operations) is on `main` and live on VPS2. The CPO-side CoW Driver roster, duty, and duty-policy HTTP routes add 8 CPO operations (310 total) in `src/driverduty/staff_router.go` mounted under `/api/v1/cpo/cow`. See `contracts/api/cow-driver-duty.md`.

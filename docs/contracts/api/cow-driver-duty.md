@@ -1,6 +1,6 @@
 # CoW Driver roster and duty (Run 3A slice 4)
 
-Status: source candidate. Migration `000087_cow_driver_duty`. OpenAPI 298 -> 302 (4 Driver operations).
+Status: source candidate. Migration `000087_cow_driver_duty`. OpenAPI 298 -> 302 (4 Driver operations) -> 310 (+8 CPO operations).
 Package: `src/driverduty`.
 
 ## Rules (owner, 2026-12-02)
@@ -48,6 +48,21 @@ All methods take an `auth.Principal`, recheck the CoW grant and the permission, 
 | `UpdateDutyPolicy(ctx, principal, PolicyRequest)` | `cow.system.settings.manage` | `expected_version` 0 to create; 400 `invalid_duty_policy`; 409 `duty_policy_version_conflict` |
 
 Route helpers in the package: `DriverIDParam` (non-UUID answers `404 driver_not_found`), `ParseRosterFilter` (`status` repeatable or comma-separated, `on_duty`, `q`, `limit`, `cursor`; `400 invalid_on_duty` or `invalid_limit`), `ParseLimit`, `DecodeJSON` (one object, 32 KiB, no unknown fields; `400 invalid_request`) and `WriteError`, so errors keep the CMS envelope.
+
+## CPO HTTP routes (`/api/v1/cpo/cow`, CPO staff bearer + `X-CPO-App-ID` + `cow.*` permission + CoW grant)
+
+Mounted via `driverduty.RegisterCPORoutes` in `src/driverduty/staff_router.go`:
+
+| Method & Path | Permission | Service Method | Request / Query | Result |
+| --- | --- | --- | --- | --- |
+| `GET /api/v1/cpo/cow/drivers` | `cow.drivers.read` | `ListRoster` | `status` (repeatable/CSV), `on_duty`, `q`, `limit`, `cursor` | 200 `RosterPage` |
+| `GET /api/v1/cpo/cow/drivers/{driver_id}` | `cow.drivers.read` | `GetRosterDriver` | `driver_id` UUID (`404 driver_not_found` if invalid/missing) | 200 `StaffDriverDetail` |
+| `GET /api/v1/cpo/cow/drivers/{driver_id}/duty` | `cow.drivers.read` | `ListDriverDuty` | `limit`, `cursor` | 200 `StaffDutyPage` |
+| `POST /api/v1/cpo/cow/drivers/{driver_id}/end-duty` | `cow.drivers.manage` | `EndDriverDuty` | `{expected_version, reason}` (both required) | 200 `StaffDriverDetail` |
+| `POST /api/v1/cpo/cow/drivers/{driver_id}/suspend` | `cow.drivers.suspend` | `SuspendDriver` | `{expected_version, reason}` (both required) | 200 `StaffDriverDetail` |
+| `POST /api/v1/cpo/cow/drivers/{driver_id}/reinstate` | `cow.drivers.suspend` | `ReinstateDriver` | `{expected_version, reason?}` | 200 `StaffDriverDetail` |
+| `GET /api/v1/cpo/cow/duty-policy` | `cow.system.settings.read` | `GetDutyPolicy` | - | 200 `PolicyView` |
+| `PUT /api/v1/cpo/cow/duty-policy` | `cow.system.settings.manage` | `UpdateDutyPolicy` | `{expected_version, max_continuous_duty_minutes}` | 200 `PolicyView` |
 
 ## Audit actions
 

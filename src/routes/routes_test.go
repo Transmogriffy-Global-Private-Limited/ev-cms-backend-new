@@ -110,6 +110,14 @@ func TestCredentialRoutesAreRegisteredAndProtected(t *testing.T) {
 		{http.MethodPost, "/api/v1/platform/cpos/00000000-0000-0000-0000-000000000001/subscription/cancel"},
 		{http.MethodGet, "/api/v1/platform/cpos/00000000-0000-0000-0000-000000000001/subscription/history"},
 		{http.MethodGet, "/api/v1/cpo/integrations"},
+		{http.MethodGet, "/api/v1/cpo/cow/drivers"},
+		{http.MethodGet, "/api/v1/cpo/cow/drivers/00000000-0000-0000-0000-000000000001"},
+		{http.MethodGet, "/api/v1/cpo/cow/drivers/00000000-0000-0000-0000-000000000001/duty"},
+		{http.MethodPost, "/api/v1/cpo/cow/drivers/00000000-0000-0000-0000-000000000001/end-duty"},
+		{http.MethodPost, "/api/v1/cpo/cow/drivers/00000000-0000-0000-0000-000000000001/suspend"},
+		{http.MethodPost, "/api/v1/cpo/cow/drivers/00000000-0000-0000-0000-000000000001/reinstate"},
+		{http.MethodGet, "/api/v1/cpo/cow/duty-policy"},
+		{http.MethodPut, "/api/v1/cpo/cow/duty-policy"},
 		{http.MethodGet, "/api/v1/cpo/integrations/RAZORPAY"},
 		{http.MethodPut, "/api/v1/cpo/integrations/RAZORPAY"},
 		{http.MethodDelete, "/api/v1/cpo/integrations/RAZORPAY"},
@@ -368,7 +376,9 @@ func newCredentialRouteTestRouterWithLog(
 	if err != nil {
 		t.Fatalf("create driver auth service: %v", err)
 	}
-	RegisterDriverRoutes(router, driverAuthService, driverapplication.NewService(nil), driverduty.NewService(nil))
+	dutyService := driverduty.NewService(nil)
+	RegisterDriverRoutes(router, driverAuthService, driverapplication.NewService(nil), dutyService)
+	RegisterCPODutyRoutes(router, authService, dutyService)
 	return router
 }
 
