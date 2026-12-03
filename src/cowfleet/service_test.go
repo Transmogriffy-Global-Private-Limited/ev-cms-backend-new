@@ -240,6 +240,9 @@ func TestHTTPHelpers(t *testing.T) {
 	if rec := run("/", ``, func(c *gin.Context) { c.Params = gin.Params{{Key: "unit_id", Value: "nope"}}; UnitIDParam(c) }); rec.Code != 404 || errorCode(rec) != "unit_not_found" {
 		t.Fatal("bad unit id")
 	}
+	if rec := run("/", ``, func(c *gin.Context) { c.Params = gin.Params{{Key: "driver_id", Value: "nope"}}; DriverIDParam(c) }); rec.Code != 404 || errorCode(rec) != "driver_not_found" {
+		t.Fatal("bad unit id")
+	}
 	if rec := run("/?zone_id=bad", ``, func(c *gin.Context) { ParseUnitFilter(c) }); errorCode(rec) != "invalid_zone_id" {
 		t.Fatal("bad zone_id filter")
 	}

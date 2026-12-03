@@ -1812,3 +1812,7 @@ Zones are circles (center + radius) with their own GST profile from the CPO's GS
 ## 2026-12-03 - CoW slice 6: Unit position and battery (owner)
 
 CPO staff type in each Unit's position and battery (source MANUAL_OPERATOR) as append-only readings; latest view with 30-minute staleness, below-20% low battery and the assigned-Zone check; fleet board. The Driver app stream (DRIVER_APP) writes the same table later. Next: Driver-to-Unit assignment, then Zone pricing.
+
+## 2026-12-03 - CoW slice 7: Driver-to-Unit assignment (owner)
+
+CPO staff assign one ACTIVE Driver to one ACTIVE Unit; the Driver app reads its Unit and sends that Unit's position and battery (DRIVER_APP) only while on duty. Next: Zone pricing.

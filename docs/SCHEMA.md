@@ -567,3 +567,7 @@ Additive `cow_driver_workforce` (PK `(cpo_id, driver_id)`, FK to `cow_driver_acc
 ## 2026-12-03 CoW Unit position and battery candidate migration 000089
 
 Additive `cow_unit_telemetry` (append-only readings of a CoW Unit): `source` MANUAL_OPERATOR (with `recorded_by_user_id`) or DRIVER_APP (with `recorded_by_driver_id`, FK `(cpo_id, recorded_by_driver_id)` to `cow_driver_accounts`); `observed_at` and `recorded_at` (`observed_at <= recorded_at + 2 minutes`); optional position (`latitude`, `longitude`, `accuracy_meters`, all-or-none, not `0,0`) with the covering Zone (`zone_id`, `zone_version`, FKs to `cow_zones` and `cow_zone_versions`); optional battery (`battery_percent` 0 to 100, `battery_kwh` 0 to `battery_capacity_kwh`, all-or-none); at least one of the two; optional `note`. FK `(cpo_id, unit_id)` to `cow_units`. Indexes for history and for latest position / latest battery. No existing table changes. DOWN refuses once any reading exists.
+
+## 2026-12-03 CoW Driver-to-Unit assignment candidate migration 000090
+
+Additive `cow_unit_driver_assignments`: `unit_id` (FK `(cpo_id, unit_id)` to `cow_units`), `driver_id` (FK `(cpo_id, driver_id)` to `cow_driver_workforce`), `assigned_at`, `assigned_by_user_id`, optional `note`; ended rows carry `ended_at`, `end_reason` (`UNASSIGNED` with `ended_by_user_id`, `UNIT_RETIRED`, `DRIVER_SUSPENDED`) and optional `end_note`. Partial unique indexes keep one live (`ended_at IS NULL`) row per Unit and per Driver. DOWN refuses once any row exists.

@@ -69,6 +69,12 @@ func VehicleIDParam(ctx *gin.Context) (uuid.UUID, bool) {
 
 func UnitIDParam(ctx *gin.Context) (uuid.UUID, bool) { return idParam(ctx, "unit_id", errUnitNotFound) }
 
+// DriverIDParam reads the :driver_id path parameter; a value that is not a
+// UUID answers 404 driver_not_found.
+func DriverIDParam(ctx *gin.Context) (uuid.UUID, bool) {
+	return idParam(ctx, "driver_id", errAssignDriverNotFound)
+}
+
 func idParam(ctx *gin.Context, name string, notFound error) (uuid.UUID, bool) {
 	id, err := uuid.Parse(ctx.Param(name))
 	if err != nil || id == uuid.Nil {

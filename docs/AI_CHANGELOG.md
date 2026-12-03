@@ -4606,3 +4606,7 @@ Prepared additive migration 000088 (`chargers.deployment_mode` FIXED/MOBILE with
 ## 2026-12-03 - CoW Unit position and battery source package (CoW slice 6, not published/deployed)
 
 Prepared additive migration 000089 (`cow_unit_telemetry`: append-only readings with source MANUAL_OPERATOR or DRIVER_APP, position with accuracy and the covering Zone version, battery percent + kWh + capacity snapshot, CHECKs and a guarded DOWN), CPO staff machinery in `src/cowfleet/telemetry.go` (`RecordUnitTelemetry`, `GetUnitTelemetry`, `ListUnitTelemetryHistory`, `ListFleetTelemetry`), two route parse helpers, and unit plus disposable PostgreSQL tests. OpenAPI stays at 333 operations. See `contracts/api/cow-unit-telemetry.md`.
+
+## 2026-12-03 - CoW Driver-to-Unit assignment source package (CoW slice 7, not published/deployed)
+
+Prepared additive migration 000090 (`cow_unit_driver_assignments`: one live assignment per Unit and per Driver, ended as UNASSIGNED, UNIT_RETIRED or DRIVER_SUSPENDED, guarded DOWN), CPO staff machinery in `src/cowfleet/assignments.go` (`AssignUnitDriver`, `UnassignUnitDriver`, `GetUnitDriver`, `ListUnitDriverHistory`, `ListDriverUnitHistory`), retire and suspend ending the assignment, and two Driver app routes (`GET /api/v1/driver/unit`, `POST /api/v1/driver/unit/telemetry`, assigned and on duty only). OpenAPI 335 operations.

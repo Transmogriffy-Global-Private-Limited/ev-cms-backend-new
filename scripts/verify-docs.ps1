@@ -245,8 +245,8 @@ foreach ($route in $retiredRoutes) {
 }
 
 $operationCount = ([regex]::Matches($openAPI, '(?m)^\s{6}operationId:\s+')).Count
-if ($operationCount -ne 333) {
-	throw "OpenAPI contains $operationCount operations; expected 333."
+if ($operationCount -ne 335) {
+	throw "OpenAPI contains $operationCount operations; expected 335."
 }
 # The SuperAdmin handoff must not silently retain an outdated operation count.
 $feOperationMatch = [regex]::Match($superadminFEHandoff,

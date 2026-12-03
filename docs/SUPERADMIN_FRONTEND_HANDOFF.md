@@ -48,7 +48,7 @@ VPS2 binary or its schema revision; verify active hosting independently.
 - API prefix: `/api/v1`
 - Interactive contract: `/docs/`
 - Raw OpenAPI: `/openapi.yaml`
-- Current source-tree backend contract: 333 HTTP operations across every persona
+- Current source-tree backend contract: 335 HTTP operations across every persona
 - SuperAdmin uses shared administrative authentication plus the documented
   `PLATFORM` endpoints. The source OpenAPI and current permission matrix are
   authoritative; historical SuperAdmin-only endpoint subtotals are not treated
@@ -1825,3 +1825,7 @@ No SuperAdmin screen changes and no new operations. CPO charger hub assignment c
 ## 2026-12-03 CoW Unit position and battery
 
 No SuperAdmin screen changes and no new operations. Platform SuperAdmin does not see CoW Unit position or battery readings.
+
+## 2026-12-03 CoW Driver-to-Unit assignment
+
+No SuperAdmin screen changes. The two new operations are Driver app routes. Platform SuperAdmin does not see Driver-to-Unit assignments.

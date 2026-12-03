@@ -2667,3 +2667,7 @@ Main `4424963` (slice 4 plus the CPO API team's 8 CPO duty routes, 310 operation
 ## 2026-12-03 - CPO fleet routes live; CoW Unit position and battery candidate source only
 
 Main `626e2bd` (slice 5 plus the CPO API team's 23 fleet and Zone routes, 333 operations, migration head `000088`) was deployed to VPS2 on 2026-12-03 (owner report). Slice 6 proposes migration `000089` and CPO staff machinery for Unit position and battery readings with no new routes (333 operations). Nothing in slice 6 is deployed. See `contracts/api/cow-unit-telemetry.md`.
+
+## 2026-12-03 - Slice 6 live; CoW Driver-to-Unit assignment candidate source only
+
+Main `a287ab2` (slice 6, migration head `000089`, 333 operations) is on GitHub (owner). Slice 7 proposes migration `000090` (Driver-to-Unit assignments), CPO staff machinery, and two Driver app operations (335). Nothing in slice 7 is deployed. See `contracts/api/cow-unit-driver-assignment.md`.

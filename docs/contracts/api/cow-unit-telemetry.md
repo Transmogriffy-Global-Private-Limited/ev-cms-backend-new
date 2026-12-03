@@ -5,7 +5,7 @@ Package: `src/cowfleet` (`telemetry.go`). No existing table or route changes.
 
 ## Rules (owner, 2026-12-02 and 2026-12-03)
 
-- CPO staff type in a Unit's position and battery level by hand: source `MANUAL_OPERATOR`. The Driver app stream (source `DRIVER_APP`, recorded by a Driver account) is a later slice and writes the same table; the schema already accepts it, nothing writes it yet.
+- CPO staff type in a Unit's position and battery level by hand: source `MANUAL_OPERATOR`. The Driver app (source `DRIVER_APP`, recorded by a Driver account) writes the same table through `POST /api/v1/driver/unit/telemetry` since slice 7: only for the Driver's assigned Unit, only on duty; see `cow-unit-driver-assignment.md`.
 - One **reading** = a position (latitude + longitude, optional accuracy in meters), a battery level, or both, plus an optional note (1 to 500 bytes). Readings are append-only: never edited or deleted. A correction is a newer reading.
 - **Position**: latitude -90 to 90, longitude -180 to 180, rounded to 8 decimals, sent together; exactly `0,0` is refused as a typing mistake. `accuracy_meters` above 0 and at most 100000 (1 decimal), only with a position.
 - **Battery**: send `battery_percent` (0 to 100) **or** `battery_kwh` (0 to the Unit's battery capacity), not both; both rounded to 2 decimals. The other value is derived from the Unit's capacity, and the capacity at that moment is stored with the reading, so a later capacity change does not rewrite history.
@@ -14,7 +14,7 @@ Package: `src/cowfleet` (`telemetry.go`). No existing table or route changes.
 - **Zone at the point**: when a position is recorded, the ACTIVE Zone covering it (smallest radius, then nearest center, then lowest id: the slice 5 rule) is stored with its version. Points outside every ACTIVE Zone store no Zone. The latest view also compares the latest position with the Unit's **assigned** Zone as it is now: `inside_assigned_zone` and `assigned_zone_distance_km` (straight line to the center). No maps provider.
 - **Stale**: a latest position or battery older than 30 minutes (`stale: true`). **Low battery**: latest battery below 20% (`low: true`). `needs_update` is true when the position or battery is missing or stale. Both thresholds are fixed constants in this slice (`StaleAfter`, `LowBatteryPercent`) and are returned in every latest view (`stale_after_seconds`, `low_battery_percent`).
 - ACTIVE and MAINTENANCE Units accept readings; RETIRED Units do not (`409 unit_retired`) but their history and latest view stay readable.
-- Not in this slice: Driver app stream, alerts or notifications on stale/low battery, per-CPO thresholds, customer or Driver reads, Driver-to-Unit assignment (next slice).
+- Not in this slice: Driver app stream (added in slice 7), alerts or notifications on stale/low battery, per-CPO thresholds, customer or Driver reads, Driver-to-Unit assignment (next slice).
 
 ## Table (migration 000089)
 
