@@ -163,3 +163,7 @@ Driver application documents (DL plus EPIC or Aadhaar, PAN optional) under `/api
 ## CoW Driver duty source candidate (2026-12-02)
 
 Approving a Driver application now makes the Driver ACTIVE on the CPO's roster. Drivers start and end duty under `/api/v1/driver/work` and `/api/v1/driver/duty`; shifts end by themselves at the CPO's max continuous duty (default 8 hours) through the new required `cow-duty-limit` worker. CPO staff roster, suspend, reinstate, end-duty and duty policy machinery live in `src/driverduty`. See `docs/contracts/api/cow-driver-duty.md`. This paragraph documents source content, not a VPS deployment.
+
+## CoW fleet and Zones source candidate (2026-12-03)
+
+CoW Zones (center + radius circles with their own GST profile, versioned), service vehicles (vans) and Units (one van + one mobile charger + battery capacity, assignable to a Zone in FIXED or ROAMING mode) as CPO staff machinery in `src/cowfleet`. A charger put in a Unit becomes MOBILE and can no longer get a hub or be customer-visible. No new HTTP routes in this slice; the CPO API team adds them. See `docs/contracts/api/cow-fleet-zones.md`. This paragraph documents source content, not a VPS deployment.

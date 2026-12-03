@@ -4733,6 +4733,9 @@ func (service *Service) UpdateCharger(
 			if err := tx.First(&hub, "id = ? AND cpo_id = ?", *request.HubID, cpoID).Error; err != nil {
 				return mapHubNotFound(err)
 			}
+			if err := rejectMobileChargers(tx, cpoID, []uuid.UUID{record.ID}); err != nil {
+				return err
+			}
 			updates["hub_id"] = *request.HubID
 			record.HubID = request.HubID
 			changedFields["hub_id"] = *request.HubID
@@ -5284,10 +5287,42 @@ func mapHubNotFound(err error) error {
 	return fmt.Errorf("load hub: %w", err)
 }
 
+// chargerMobileError is returned when a hub or customer visibility change
+// touches a CoW MOBILE charger (one that is part of a live CoW Unit).
+func chargerMobileError() error {
+	return &auth.APIError{
+		Status:  http.StatusConflict,
+		Code:    "charger_mobile",
+		Message: "This charger is part of a CoW unit; it cannot be assigned to a hub or shown to customers.",
+	}
+}
+
+// rejectMobileChargers refuses hub assignment and customer visibility for CoW
+// MOBILE chargers. chk_chargers_mobile_unassigned is the database backstop.
+func rejectMobileChargers(tx *gorm.DB, cpoID uuid.UUID, chargerIDs []uuid.UUID) error {
+	if len(chargerIDs) == 0 {
+		return nil
+	}
+	var mobile int64
+	if err := tx.Model(&models.Charger{}).
+		Where("cpo_id = ? AND id IN ? AND deployment_mode = 'MOBILE'", cpoID, chargerIDs).
+		Count(&mobile).Error; err != nil {
+		return fmt.Errorf("check charger deployment mode: %w", err)
+	}
+	if mobile > 0 {
+		return chargerMobileError()
+	}
+	return nil
+}
+
 func mapChargerWriteError(err error, operation string) error {
 	var postgresError *pgconn.PgError
 	if errors.As(err, &postgresError) {
 		switch postgresError.Code {
+		case "23514":
+			if postgresError.ConstraintName == "chk_chargers_mobile_unassigned" {
+				return chargerMobileError()
+			}
 		case "23505":
 			// Prefer a precise message when the DB backstop fires on the
 			// CPO-scoped serial number constraint. Fall back to the generic
@@ -5767,6 +5802,9 @@ func (service *Service) CreateHub(
 		}
 
 		if len(request.ChargerIDs) > 0 {
+			if err := rejectMobileChargers(tx, cpoID, request.ChargerIDs); err != nil {
+				return err
+			}
 			if err := tx.Model(&models.Charger{}).
 				Where("id IN ?", request.ChargerIDs).
 				Updates(map[string]any{
@@ -6460,6 +6498,9 @@ func (service *Service) AssignChargerToHub(
 
 		if charger.HubID != nil && *charger.HubID == hubID {
 			return nil
+		}
+		if err := rejectMobileChargers(tx, cpoID, []uuid.UUID{charger.ID}); err != nil {
+			return err
 		}
 
 		previousHubID := charger.HubID

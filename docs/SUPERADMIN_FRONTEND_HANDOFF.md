@@ -1817,3 +1817,7 @@ No SuperAdmin screen changes. The 4 new operations are the Driver app's own docu
 ## 2026-12-02 CoW Driver duty
 
 No SuperAdmin screen changes. The 4 new operations are the Driver app's own work and duty routes. The worker list on the readiness screen gains `cow-duty-limit`.
+
+## 2026-12-03 CoW fleet and Zones
+
+No SuperAdmin screen changes and no new operations. CPO charger hub assignment can now answer `409 charger_mobile` for a charger inside a CoW Unit.

@@ -131,3 +131,8 @@ checks do not prove live SMTP or future HAL behavior.
 
 - Rules, tables, Driver API and CPO staff methods: [CoW Driver duty](contracts/api/cow-driver-duty.md)
 - Work ledger: [WI-20261202 slice 4](work/active/WI-20261202-cow-driver-duty-run3a-slice4.md)
+
+## CoW fleet and Zones (CoW slice 5, source candidate, not deployed)
+
+- Rules, tables, CPO staff methods and proposed routes: [CoW fleet and Zones](contracts/api/cow-fleet-zones.md)
+- Work ledger: [WI-20261203 slice 5](work/active/WI-20261203-cow-fleet-zones-slice5.md)

@@ -4594,3 +4594,7 @@ Prepared additive migration 000086 (`cow_driver_documents`), an encrypted local 
 ## 2026-12-02 - CoW Driver roster and duty source package (Run 3A slice 4, not published/deployed)
 
 Prepared additive migration 000087 (`cow_driver_workforce`, `cow_driver_duty_sessions`, `cow_duty_policies`, backfill of already approved Drivers), activation inside the approve transaction, 4 Driver operations (302 total), the required `cow-duty-limit` worker, CPO staff roster, end-duty, suspend, reinstate and duty policy machinery, and unit plus disposable PostgreSQL tests. See `contracts/api/cow-driver-duty.md`.
+
+## 2026-12-03 - CoW fleet and Zones source package (CoW slice 5, not published/deployed)
+
+Prepared additive migration 000088 (`chargers.deployment_mode` FIXED/MOBILE with a no-hub CHECK, `cow_zones`, `cow_zone_versions`, `cow_service_vehicles`, `cow_units`, `cow_unit_history`), CPO staff machinery in `src/cowfleet` (Zones with GST state check and smallest-Zone lookup, vans, Units with charger pairing and Zone assignment, full history), a `charger_mobile` guard on the three existing hub-assignment paths in `src/cpo`, and unit plus disposable PostgreSQL tests. OpenAPI stays at 310 operations (three 409 descriptions extended). See `contracts/api/cow-fleet-zones.md`.

@@ -1804,3 +1804,7 @@ DL plus one of EPIC or Aadhaar, PAN optional; Aadhaar stores the last four digit
 ## 2026-12-02 - Driver slice 4: roster and duty (owner)
 
 Approving an application makes the Driver ACTIVE right away (no separate activate step). Max continuous duty defaults to 8 hours per CPO, editable 1 to 24 hours; no break limits. Staff can end a shift, suspend and reinstate. Next: GPS and battery entered by staff, then mode processing.
+
+## 2026-12-03 - CoW slice 5: fleet and Zones (owner)
+
+Zones are circles (center + radius) with their own GST profile from the CPO's GST profiles (same state), versioned; overlaps allowed, smallest covering Zone wins; no maps. A Unit is one van + one mobile charger + battery capacity; the charger becomes MOBILE (no hub, not customer-visible) and the HAL is unchanged. CPO staff assign a Unit to one Zone in FIXED or ROAMING mode. Next: Driver-to-Unit assignment and Unit claim at duty start, then staff-entered GPS and battery (source MANUAL_OPERATOR), then Zone pricing.

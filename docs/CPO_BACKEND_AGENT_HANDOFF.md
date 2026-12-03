@@ -845,3 +845,7 @@ No new CPO staff endpoint in this slice. Drivers authenticate on their own plane
 ## 2026-12-02 CoW Driver roster and duty: CPO staff machinery ready, routes to be written
 
 `src/driverduty` adds `ListRoster`, `GetRosterDriver`, `ListDriverDuty` (`cow.drivers.read`), `EndDriverDuty` (`cow.drivers.manage`), `SuspendDriver` and `ReinstateDriver` (`cow.drivers.suspend`), `GetDutyPolicy` (`cow.system.settings.read`) and `UpdateDutyPolicy` (`cow.system.settings.manage`). Approving an application now also activates the Driver. Use `driverduty.WriteError` for errors. See `contracts/api/cow-driver-duty.md`.
+
+## 2026-12-03 CoW fleet and Zones: CPO staff machinery ready, routes to be written
+
+`src/cowfleet` adds Zone methods (`ListZones`, `GetZone`, `ListZoneVersions`, `LookupZone` on `cow.system.settings.read`; `CreateZone`, `UpdateZone`, `SetZoneStatus` on `cow.system.settings.manage`), van methods (`ListVehicles`, `GetVehicle` on `cow.fleet.read`; `CreateVehicle`, `UpdateVehicle`, `RetireVehicle` on `cow.fleet.manage`; `SetVehicleStatus` on `cow.fleet.maintenance`) and Unit methods (`ListPairableChargers`, `ListUnits`, `GetUnit`, `ListUnitHistory` on `cow.fleet.read`; `CreateUnit`, `UpdateUnit`, `RetireUnit` on `cow.fleet.manage`; `SetUnitStatus` on `cow.fleet.maintenance`; `AssignUnitZone`, `UnassignUnitZone` on `cow.fleet.assign`). Use `cowfleet.WriteError` for errors. Existing hub assignment answers `409 charger_mobile` for a charger in a live Unit. See `contracts/api/cow-fleet-zones.md`.

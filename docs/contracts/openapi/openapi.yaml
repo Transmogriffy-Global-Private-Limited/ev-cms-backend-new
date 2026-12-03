@@ -5509,7 +5509,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
         "409":
-          description: Charger or connector uniqueness/reference conflict.
+          description: "Charger or connector uniqueness/reference conflict, or `charger_mobile` when a `hub_id` is set on a CoW MOBILE charger (one in a live CoW Unit)."
           content:
             application/json:
               schema:
@@ -5721,7 +5721,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
         "409":
-          description: "`hub_conflict`, `charger_already_in_hub`, or `hub_tariff_root_required` when customer_visible=true is requested during creation."
+          description: "`hub_conflict`, `charger_already_in_hub`, `hub_tariff_root_required` when customer_visible=true is requested during creation, or `charger_mobile` when a listed charger is a CoW MOBILE charger."
           content:
             application/json:
               schema:
@@ -6014,7 +6014,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
         "409":
-          description: "Tariff topology conflict prevents the requested reassignment."
+          description: "Tariff topology conflict prevents the requested reassignment, or `charger_mobile`: the charger is a CoW MOBILE charger (in a live CoW Unit) and cannot have a hub."
           content:
             application/json:
               schema:

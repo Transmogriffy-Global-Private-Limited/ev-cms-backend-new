@@ -3947,3 +3947,7 @@ Four Driver operations: GET `/api/v1/driver/application/documents`, PUT and DELE
 ## 2026-12-02 - CoW Driver duty candidate operations
 
 Four Driver operations: GET `/api/v1/driver/work`, POST `/api/v1/driver/duty/start`, POST `/api/v1/driver/duty/end`, GET `/api/v1/driver/duty/history`. No new CPO staff or Platform route in this slice.
+
+## 2026-12-03 - CoW fleet and Zones candidate (no new operations)
+
+No new operation. `PATCH /api/v1/cpo/chargers/{charger_id}` (with `hub_id`), `POST /api/v1/cpo/hubs` (with `charger_ids`) and `POST /api/v1/cpo/hubs/{hub_id}/chargers` answer `409 charger_mobile` when the charger is a CoW MOBILE charger (in a live CoW Unit). CPO staff fleet and Zone routes are proposed in `cow-fleet-zones.md` for the CPO API team.
