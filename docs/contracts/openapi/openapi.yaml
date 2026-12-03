@@ -11136,4 +11136,4546 @@ components:
           description: Current balance less the CPO buffer, clamped to zero; it does not itself override the CPO minimum-start requirement.
         minimum_recharge_amount:
           type: string
-... [truncated for diff preview]
+          pattern: "^[0-9]+(?:\\.[0-9]{1,2})?$"
+          description: Amount needed to reach the CPO minimum balance, or zero when the balance already meets it. It does not add the CPO buffer.
+        wallet_min_balance:
+          type: integer
+          minimum: 0
+          description: Current CPO whole-currency threshold for starting a new charging session.
+        wallet_buffer_min_balance:
+          type: integer
+          minimum: 0
+          description: Current CPO whole-currency amount excluded from a new session's usable balance.
+        currency: {type: string, pattern: "^[A-Z]{3}$"}
+        updated_at: {type: string, format: date-time}
+
+    CustomerRechargeOrderRequest:
+      type: object
+      additionalProperties: false
+      required: [amount]
+      properties:
+        amount:
+          type: string
+          pattern: "^[0-9]+(?:\\.[0-9]{1,2})?$"
+          description: Positive INR amount with at most two decimal places.
+
+    CustomerRechargeVerifyRequest:
+      type: object
+      additionalProperties: false
+      required: [razorpay_order_id, razorpay_payment_id, razorpay_signature]
+      properties:
+        razorpay_order_id: {type: string, minLength: 1, maxLength: 100}
+        razorpay_payment_id: {type: string, minLength: 1, maxLength: 100}
+        razorpay_signature: {type: string, minLength: 1, maxLength: 128}
+
+    CustomerRechargeOrderResponse:
+      type: object
+      additionalProperties: false
+      required: [recharge_order_id, provider, provider_order_id, amount, amount_minor, currency, status, created_at]
+      properties:
+        recharge_order_id: {type: string, format: uuid}
+        provider: {type: string, enum: [RAZORPAY]}
+        provider_order_id: {type: string, minLength: 1, maxLength: 100}
+        amount: {type: string, pattern: "^[0-9]+\\.[0-9]{2}$"}
+        amount_minor: {type: integer, format: int64, minimum: 1}
+        currency: {type: string, enum: [INR]}
+        provider_key_id: {type: string, maxLength: 100, description: Public Razorpay key ID; present on order creation.}
+        status: {type: string, enum: [PAYMENT_PENDING, PAID]}
+        created_at: {type: string, format: date-time}
+
+    CustomerFavoritesResponse:
+      type: object
+      additionalProperties: false
+      required: [hubs, chargers, has_more_hubs, has_more_chargers]
+      properties:
+        hubs:
+          type: array
+          items:
+            $ref: "#/components/schemas/CustomerHubSummary"
+        chargers:
+          type: array
+          items:
+            $ref: "#/components/schemas/CustomerCharger"
+        next_hub_before: {type: string, format: date-time}
+        next_hub_before_id: {type: string, format: uuid}
+        has_more_hubs: {type: boolean}
+        next_charger_before: {type: string, format: date-time}
+        next_charger_before_id: {type: string, format: uuid}
+        has_more_chargers: {type: boolean}
+
+    CustomerPriceResponse:
+      type: object
+      additionalProperties: false
+      required: [status, effective_at]
+      properties:
+        status:
+          type: string
+          enum: [AVAILABLE, UNAVAILABLE]
+        effective_at: {type: string, format: date-time}
+        currency: {type: string, pattern: "^[A-Z]{3}$"}
+        price_per_unit:
+          type: string
+          pattern: "^[0-9]+(?:\\.[0-9]{1,4})?$"
+          description: Exact decimal price for the separately declared price_type and units; present only when available.
+        tariff_type:
+          type: string
+          enum: [fixed]
+        price_type:
+          type: string
+          enum: [sessions, time, energy]
+        units:
+          type: string
+          enum: [minutes, kwh]
+          description: Present for energy and time tariffs; omitted for a fixed per-session tariff.
+        gst:
+          type: object
+          additionalProperties: false
+          required: [sgst_rate, cgst_rate, igst_rate]
+          properties:
+            sgst_rate: {type: string}
+            cgst_rate: {type: string}
+            igst_rate: {type: string}
+        unavailable_reason:
+          type: string
+          enum: [no_eligible_tariff, hub_gst_unavailable, unsupported_tariff_pricing]
+          description: Present only when status is UNAVAILABLE.
+
+    PlatformLoginRequest:
+      type: object
+      additionalProperties: false
+      required: [email, password, scope]
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 320
+        password:
+          type: string
+          minLength: 1
+          maxLength: 128
+          writeOnly: true
+        scope:
+          type: string
+          enum: [PLATFORM]
+
+    CPOLoginRequest:
+      type: object
+      additionalProperties: false
+      required: [email, password, scope]
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 320
+        password:
+          type: string
+          minLength: 1
+          maxLength: 128
+          writeOnly: true
+        scope:
+          type: string
+          enum: [CPO]
+
+    ChallengeVerificationRequest:
+      type: object
+      additionalProperties: false
+      required: [challenge_id, code]
+      properties:
+        challenge_id:
+          type: string
+          format: uuid
+        code:
+          type: string
+          pattern: "^[0-9]{6}$"
+          writeOnly: true
+
+    ChallengeResendRequest:
+      type: object
+      additionalProperties: false
+      required: [challenge_id]
+      properties:
+        challenge_id:
+          type: string
+          format: uuid
+
+    ChallengeResponse:
+      type: object
+      additionalProperties: false
+      required: [challenge_id, expires_at, resend_available_at]
+      properties:
+        challenge_id:
+          type: string
+          format: uuid
+        expires_at:
+          type: string
+          format: date-time
+        resend_available_at:
+          type: string
+          format: date-time
+
+    RefreshRequest:
+      type: object
+      additionalProperties: false
+      required: [refresh_token]
+      properties:
+        refresh_token:
+          type: string
+          minLength: 1
+          maxLength: 256
+          writeOnly: true
+
+    ForgotPasswordRequest:
+      type: object
+      additionalProperties: false
+      required: [email]
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 320
+
+    ResetPasswordRequest:
+      type: object
+      additionalProperties: false
+      required: [challenge_id, code, new_password]
+      properties:
+        challenge_id:
+          type: string
+          format: uuid
+        code:
+          type: string
+          pattern: "^[0-9]{6}$"
+          writeOnly: true
+        new_password:
+          type: string
+          minLength: 10
+          maxLength: 128
+          writeOnly: true
+
+    ChangePasswordRequest:
+      type: object
+      additionalProperties: false
+      required: [current_password, new_password]
+      properties:
+        current_password:
+          type: string
+          minLength: 1
+          maxLength: 128
+          writeOnly: true
+        new_password:
+          type: string
+          minLength: 10
+          maxLength: 128
+          writeOnly: true
+
+    TokenResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - access_token
+        - access_token_expires_at
+        - refresh_token
+        - session_expires_at
+        - token_type
+        - must_change_password
+      properties:
+        access_token:
+          type: string
+          description: Compact signed-then-encrypted JWT.
+        access_token_expires_at:
+          type: string
+          format: date-time
+        refresh_token:
+          type: string
+          description: Opaque one-time token. Store securely and replace after refresh.
+        session_expires_at:
+          type: string
+          format: date-time
+        token_type:
+          type: string
+          enum: [Bearer]
+        cpo_app_id:
+          type: string
+          description: Present only for CPO scope.
+        cpo_app_id_mode:
+          $ref: "#/components/schemas/CPOAppIDMode"
+        must_change_password:
+          type: boolean
+
+    User:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - email
+        - full_name
+        - is_verified
+        - mfa_enabled
+        - must_change_password
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        full_name:
+          type: string
+        is_verified:
+          type: boolean
+        mfa_enabled:
+          type: boolean
+        must_change_password:
+          type: boolean
+        last_login_at:
+          type: string
+          format: date-time
+
+    MeResponse:
+      type: object
+      additionalProperties: false
+      required: [user, scope]
+      properties:
+        user:
+          $ref: "#/components/schemas/User"
+        scope:
+          $ref: "#/components/schemas/AuthScope"
+        cpo_id:
+          type: string
+          format: uuid
+        role:
+          $ref: "#/components/schemas/CPORole"
+        cpo_app_id:
+          type: string
+        cpo_app_id_mode:
+          $ref: "#/components/schemas/CPOAppIDMode"
+
+    Session:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - scope
+        - user_agent
+        - created_at
+        - last_seen_at
+        - expires_at
+        - is_current
+      properties:
+        id:
+          type: string
+          format: uuid
+        scope:
+          $ref: "#/components/schemas/AuthScope"
+        cpo_id:
+          type: string
+          format: uuid
+        role:
+          $ref: "#/components/schemas/CPORole"
+        ip_address:
+          type: string
+        user_agent:
+          type: string
+          maxLength: 500
+        created_at:
+          type: string
+          format: date-time
+        last_seen_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+        is_current:
+          type: boolean
+
+    SessionListResponse:
+      type: object
+      additionalProperties: false
+      required: [sessions]
+      properties:
+        sessions:
+          type: array
+          items:
+            $ref: "#/components/schemas/Session"
+
+    MessageResponse:
+      type: object
+      additionalProperties: false
+      required: [message]
+      properties:
+        message:
+          type: string
+
+    CreateCPORequest:
+      type: object
+      additionalProperties: false
+      required:
+        - slug
+        - business_name
+        - company_type
+        - gstin
+        - address
+        - city
+        - state
+        - pincode
+        - admin
+      properties:
+        slug:
+          type: string
+          maxLength: 80
+          pattern: "^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$"
+          description: Trimmed/lowercased by the server and globally unique; words separated by single hyphens.
+        business_name:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: Required display/legal business name. The server collapses whitespace and rejects control-only or punctuation-only values.
+        company_type:
+          type: string
+          enum: [INDIVIDUAL, COMPANY]
+        gstin:
+          type: string
+          pattern: "^(0[1-9]|[12][0-9]|3[0-8])[A-Za-z]{5}[0-9]{4}[A-Za-z][1-9A-Za-z][Zz][0-9A-Za-z]$"
+          description: Required and globally unique after uppercasing. The server also verifies the GSTIN checksum and requires its state code to match `state`.
+        address:
+          type: string
+          minLength: 1
+          maxLength: 5000
+        city:
+          type: string
+          minLength: 1
+          maxLength: 100
+        state:
+          type: string
+          minLength: 1
+          maxLength: 100
+        pincode:
+          type: string
+          pattern: "^[1-9][0-9]{5}$"
+          description: Six-digit Indian PIN code.
+        admin:
+          $ref: "#/components/schemas/InitialAdminRequest"
+
+    InitialAdminRequest:
+      type: object
+      additionalProperties: false
+      required: [email, full_name]
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 320
+        full_name:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: Required human name; whitespace is collapsed and the value must contain a letter.
+
+    SetCPOAppIDRequest:
+      type: object
+      additionalProperties: false
+      required: [app_id]
+      properties:
+        app_id:
+          type: string
+          minLength: 16
+          maxLength: 100
+          pattern: "^[A-Za-z0-9_-]{16,100}$"
+          description: Lowercased by the server; must not start with cpo_dummy_.
+
+    UpdateCPOProfileRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - business_name
+        - company_type
+        - gstin
+        - address
+        - city
+        - state
+        - pincode
+      properties:
+        business_name:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: Required display/legal business name. The server collapses whitespace and rejects control-only or punctuation-only values.
+        company_type:
+          type: string
+          enum: [INDIVIDUAL, COMPANY]
+        gstin:
+          type: string
+          pattern: "^(0[1-9]|[12][0-9]|3[0-8])[A-Za-z]{5}[0-9]{4}[A-Za-z][1-9A-Za-z][Zz][0-9A-Za-z]$"
+          description: Required and globally unique after uppercasing. The server also verifies the GSTIN checksum and requires its state code to match `state`.
+        address:
+          type: string
+          minLength: 1
+          maxLength: 5000
+        city:
+          type: string
+          minLength: 1
+          maxLength: 100
+        state:
+          type: string
+          minLength: 1
+          maxLength: 100
+        pincode:
+          type: string
+          pattern: "^[1-9][0-9]{5}$"
+          description: Six-digit Indian PIN code.
+
+    ReasonRequest:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          minLength: 3
+          maxLength: 500
+          description: Trimmed human reason retained in privileged audit evidence.
+
+    SetPrimaryAdminRequest:
+      type: object
+      additionalProperties: false
+      required: [email, full_name, reason]
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 320
+        full_name:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: Required human name; whitespace is collapsed and the value must contain a letter. Used only when a new global identity must be created.
+        reason:
+          type: string
+          minLength: 3
+          maxLength: 500
+
+    CPO:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - slug
+        - business_name
+        - company_type
+        - gstin
+        - address
+        - city
+        - state
+        - pincode
+        - status
+        - status_reason
+        - status_changed_at
+        - app_id
+        - app_id_mode
+        - app_id_updated_at
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        slug:
+          type: string
+        business_name:
+          type: string
+        company_type:
+          type: string
+          enum: [INDIVIDUAL, COMPANY]
+        gstin:
+          type: string
+          pattern: "^[0-9A-Z]{15}$"
+        address:
+          type: string
+          minLength: 1
+          maxLength: 5000
+        city:
+          type: string
+          minLength: 1
+          maxLength: 100
+        state:
+          type: string
+          minLength: 1
+          maxLength: 100
+        pincode:
+          type: string
+          minLength: 1
+          maxLength: 10
+        status:
+          type: string
+          enum: [PENDING, ACTIVE, SUSPENDED]
+        status_reason:
+          type: string
+          minLength: 3
+          maxLength: 500
+        status_changed_at:
+          type: string
+          format: date-time
+        status_changed_by_user_id:
+          type: string
+          format: uuid
+        app_id:
+          type: string
+        app_id_mode:
+          $ref: "#/components/schemas/CPOAppIDMode"
+        app_id_updated_at:
+          type: string
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    InitialAdmin:
+      type: object
+      additionalProperties: false
+      required: [user_id, email, full_name, role, identity_created]
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        full_name:
+          type: string
+        role:
+          type: string
+          enum: [ADMIN]
+        identity_created:
+          type: boolean
+          description: True when the CMS created a new global identity.
+
+    CreateCPOResponse:
+      type: object
+      additionalProperties: false
+      required: [cpo, admin]
+      properties:
+        cpo:
+          $ref: "#/components/schemas/CPO"
+        admin:
+          $ref: "#/components/schemas/InitialAdmin"
+
+    CPOSubscriptionPlanView:
+      type: object
+      additionalProperties: false
+      required: [name, description, currency, price_minor, billing_interval, interval_count, trial_days]
+      properties:
+        name:
+          type: string
+          description: The name of the subscription plan.
+          example: Pro Plan
+        description:
+          type: string
+          description: A description of the subscription plan.
+          example: Full-featured plan for large CPOs.
+        currency:
+          type: string
+          description: The currency of the plan price.
+          example: INR
+        price_minor:
+          type: integer
+          format: int64
+          description: The price of the plan in the smallest currency unit (e.g., paise for INR).
+          example: 1000000
+        billing_interval:
+          type: string
+          enum: [MONTHLY, YEARLY]
+          description: The interval at which the subscription is billed.
+          example: MONTHLY
+        interval_count:
+          type: integer
+          minimum: 1
+          description: The number of intervals between subscription billings.
+          example: 1
+        trial_days:
+          type: integer
+          minimum: 0
+          description: The number of trial days for the plan.
+          example: 0
+
+    CPOSubscriptionOverview:
+      type: object
+      additionalProperties: false
+      required: [state]
+      properties:
+        state: {type: string, enum: [NEVER_ISSUED, CURRENT, TERMINAL]}
+        latest: {$ref: "#/components/schemas/CPOSubscriptionView"}
+    CPOSubscriptionView:
+      type: object
+      additionalProperties: false
+      required: [id, status, starts_at, current_period_starts_at, current_period_ends_at, cancel_at_period_end, plan]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: The ID of the CPO subscription.
+        status:
+          type: string
+          enum: [TRIAL, ACTIVE, PAUSED, PAST_DUE]
+          description: The status of the subscription.
+          example: ACTIVE
+        starts_at:
+          type: string
+          format: date-time
+          description: The time the subscription started.
+        trial_ends_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: The time the trial period ends.
+        current_period_starts_at:
+          type: string
+          format: date-time
+          description: The start of the current billing period.
+        current_period_ends_at:
+          type: string
+          format: date-time
+          description: The end of the current billing period.
+        cancel_at_period_end:
+          type: boolean
+          description: Whether the subscription will be cancelled at the end of the current period.
+        cancelled_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: The time the subscription was cancelled.
+        ended_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: The time the subscription ended.
+        plan:
+          $ref: '#/components/schemas/CPOSubscriptionPlanView'
+
+    CPOCustomer:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - cpo_id
+        - email
+        - full_name
+        - status
+        - is_verified
+        - usergroup_assigned
+        - total_usage_kwh
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        cpo_id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        full_name:
+          type: string
+        phone:
+          type: string
+          nullable: true
+        status:
+          type: string
+          enum: [ACTIVE, BLOCKED]
+        is_verified:
+          type: boolean
+        usergroup_assigned:
+          type: boolean
+          description: Whether the customer currently belongs to a user group.
+        total_usage_kwh:
+          $ref: "#/components/schemas/ExactDecimal"
+        session_count:
+          type: integer
+          format: int64
+        wallet_balance:
+          $ref: "#/components/schemas/ExactDecimal"
+        usage_wallet_transactions:
+          type: array
+          description: |
+            Session-bound ("usage") wallet transactions for this customer,
+            newest first. Only transactions with a `session_id` are returned;
+            recharge/top-up transactions are intentionally excluded. Present
+            only on the single-customer detail endpoint.
+          items:
+            $ref: "#/components/schemas/WalletTransactionView"
+        last_login_at:
+          type: string
+          format: date-time
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    CPOCustomerListResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - customers
+        - has_more
+      properties:
+        customers:
+          type: array
+          items:
+            $ref: "#/components/schemas/CPOCustomer"
+        next_before:
+          type: string
+          format: date-time
+        next_before_id:
+          type: string
+          format: uuid
+        has_more:
+          type: boolean
+          
+    CustomerVisitCountView:
+      type: object
+      additionalProperties: false
+      required:
+        - customer_id
+        - full_name
+        - email
+        - total_sessions
+        - total_usage_kwh
+      properties:
+        customer_id:
+          type: string
+          format: uuid
+        full_name:
+          type: string
+        email:
+          type: string
+          format: email
+        phone:
+          type: string
+          nullable: true
+        total_sessions:
+          type: integer
+          format: int64
+          description: Total number of charging sessions.
+        total_usage_kwh:
+          type: string
+          pattern: "^[0-9]+(?:\\.[0-9]{1,3})?$"
+          description: Total energy consumed in kWh.
+        last_session_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: Timestamp of the customer's most recent session.
+
+    CustomerVisitCountListResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - customers
+        - has_more
+      properties:
+        customers:
+          type: array
+          items:
+            $ref: "#/components/schemas/CustomerVisitCountView"
+        next_before:
+          type: string
+          format: date-time
+          nullable: true
+        next_before_id:
+          type: string
+          format: uuid
+          nullable: true
+        has_more:
+          type: boolean
+
+    CPOListResponse:
+      type: object
+      additionalProperties: false
+      required: [cpos, has_more]
+      properties:
+        cpos:
+          type: array
+          maxItems: 200
+          items:
+            $ref: "#/components/schemas/CPO"
+        next_before:
+          type: string
+          format: date-time
+        next_before_id:
+          type: string
+          format: uuid
+        has_more:
+          type: boolean
+
+    CPOSlugAvailability:
+      type: object
+      additionalProperties: false
+      required: [slug, available]
+      properties:
+        slug:
+          type: string
+          maxLength: 80
+          pattern: "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+          description: Normalized candidate used for the availability lookup.
+        available:
+          type: boolean
+          description: Snapshot result; creation can still conflict concurrently.
+
+    OnboardingDelivery:
+      type: object
+      additionalProperties: false
+      required:
+        - job_id
+        - template
+        - status
+        - attempts
+        - created_at
+        - updated_at
+      properties:
+        job_id:
+          type: string
+          format: uuid
+        template:
+          type: string
+          enum:
+            - CPO_STAFF_NEW_IDENTITY
+            - CPO_STAFF_EXISTING_IDENTITY
+            - CPO_ONBOARDING_RESENT
+        status:
+          type: string
+          enum: [PENDING, PROCESSING, SENT, FAILED]
+        attempts:
+          type: integer
+          minimum: 0
+        sent_at:
+          type: string
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    PrimaryAdmin:
+      type: object
+      additionalProperties: false
+      required:
+        - user_id
+        - email
+        - full_name
+        - role
+        - membership_status
+        - identity_active
+        - identity_verified
+        - must_change_password
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        full_name:
+          type: string
+        role:
+          type: string
+          enum: [ADMIN]
+        membership_status:
+          type: string
+          enum: [ACTIVE, SUSPENDED, REVOKED]
+        identity_active:
+          type: boolean
+        identity_verified:
+          type: boolean
+        must_change_password:
+          type: boolean
+        last_login_at:
+          type: string
+          format: date-time
+        latest_onboarding_delivery:
+          $ref: "#/components/schemas/OnboardingDelivery"
+
+    SessionRevocationResponse:
+      type: object
+      additionalProperties: false
+      required: [revoked_sessions, revoked_refresh_tokens]
+      properties:
+        revoked_sessions:
+          type: integer
+          format: int64
+          minimum: 0
+        revoked_refresh_tokens:
+          type: integer
+          format: int64
+          minimum: 0
+
+    RazorpayCredentialsRequest:
+      type: object
+      additionalProperties: false
+      required: [key_id, key_secret]
+      properties:
+        key_id:
+          type: string
+          minLength: 8
+          maxLength: 100
+          writeOnly: true
+        key_secret:
+          type: string
+          minLength: 16
+          maxLength: 255
+          writeOnly: true
+        webhook_secret:
+          type: string
+          maxLength: 255
+          writeOnly: true
+
+    Integration:
+      type: object
+      additionalProperties: false
+      required:
+        - provider
+        - display_hint
+        - is_active
+        - configured_at
+        - updated_at
+      properties:
+        provider:
+          type: string
+          enum: [RAZORPAY]
+        display_hint:
+          type: string
+          description: Masked key-ID suffix, never a secret.
+          example: "****5678"
+        is_active:
+          type: boolean
+        configured_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    IntegrationListResponse:
+      type: object
+      additionalProperties: false
+      required: [integrations]
+      properties:
+        integrations:
+          type: array
+          items:
+            $ref: "#/components/schemas/Integration"
+
+    PlatformEvent:
+      type: object
+      additionalProperties: false
+      required: [id, type, resource_type, data, occurred_at]
+      properties:
+        id:
+          type: integer
+          format: int64
+          minimum: 1
+        type:
+          type: string
+          maxLength: 150
+          example: platform.cpo.activated
+        actor_user_id:
+          type: string
+          format: uuid
+        resource_type:
+          type: string
+          maxLength: 100
+          example: CPO
+        resource_id:
+          type: string
+          maxLength: 255
+        data:
+          type: object
+          additionalProperties: true
+          description: Safe event-specific metadata with no credential material.
+        occurred_at:
+          type: string
+          format: date-time
+
+    PlatformEventPage:
+      type: object
+      additionalProperties: false
+      required: [events, next_cursor, has_more]
+      properties:
+        events:
+          type: array
+          maxItems: 500
+          items:
+            $ref: "#/components/schemas/PlatformEvent"
+        next_cursor:
+          type: integer
+          format: int64
+          minimum: 0
+        has_more:
+          type: boolean
+
+    OperationalEvent:
+      type: object
+      additionalProperties: false
+      required: [id, cpo_id, type, resource_type, resource_id, data, occurred_at]
+      properties:
+        id: {type: integer, format: int64, minimum: 1}
+        cpo_id: {type: string, format: uuid}
+        customer_id: {type: string, format: uuid}
+        type: {type: string, maxLength: 150, example: charger.live_state_changed}
+        resource_type: {type: string, maxLength: 100, example: CHARGER}
+        resource_id: {type: string, maxLength: 255}
+        data: {type: object, additionalProperties: true, description: Safe event metadata without credentials or raw HAL payloads.}
+        occurred_at: {type: string, format: date-time}
+
+    ChargingTraceEvent:
+      type: object
+      additionalProperties: false
+      required: [id, trace_id, source, target, category, protocol, phase, summary, occurred_at, recorded_at, data]
+      properties:
+        id: {type: string, format: uuid}
+        trace_id: {type: string, format: uuid}
+        source: {type: string, enum: [APP, CMS, HAL, CHARGER]}
+        target: {type: string, enum: [APP, CMS, HAL, CHARGER]}
+        category: {type: string}
+        protocol: {type: string}
+        phase: {type: string, enum: [PRE_START, STARTING, CHARGING, STOPPING, POST_STOP]}
+        summary: {type: string}
+        occurred_at: {type: string, format: date-time}
+        recorded_at: {type: string, format: date-time}
+        state_before: {type: string}
+        state_after: {type: string}
+        correlation_id: {type: string, description: Opaque command/request or OCPP correlation where available; never credential material.}
+        data: {type: object, additionalProperties: true, description: Sanitized diagnostic metadata only.}
+    ChargingTraceResponse:
+      type: object
+      additionalProperties: false
+      required: [trace_id, events, sources_present, replay_cursor]
+      properties:
+        trace_id: {type: string, format: uuid}
+        cms_start_intent_id: {type: string, format: uuid}
+        session_id: {type: string, format: uuid}
+        cms_command_id: {type: string, format: uuid}
+        hal_transaction_id: {type: string, format: uuid}
+        ocpp_transaction_id: {type: integer, format: int64}
+        charger_ocpp_identity: {type: string, maxLength: 255}
+        ocpp_connector_number: {type: integer, minimum: 1}
+        events: {type: array, maxItems: 100, items: {$ref: "#/components/schemas/ChargingTraceEvent"}}
+        sources_present: {type: array, items: {type: string, enum: [APP, CMS, HAL, CHARGER]}, description: Evidence actors currently persisted by CMS; absence does not represent runtime health.}
+        replay_cursor: {type: integer, format: int64, minimum: 0, description: Latest CMS ingestion sequence included by this static response; use it as the SSE after cursor.}
+        next_occurred_at: {type: string, format: date-time}
+        next_event_id: {type: string, format: uuid}
+    HALTraceEventEnvelope:
+      type: object
+      additionalProperties: false
+      required: [schema_version, trace_id, event_id, cpo_id, charger_ocpp_identity, ocpp_connector_number, source, target, category, protocol, phase, summary, occurred_at, data, immutable_content_sha256]
+      properties:
+        schema_version: {type: integer, enum: [1]}
+        trace_id: {type: string, format: uuid}
+        event_id: {type: string, format: uuid}
+        cpo_id: {type: string, format: uuid}
+        cms_start_intent_id: {type: string, format: uuid, nullable: true}
+        cms_charging_session_id: {type: string, format: uuid, nullable: true}
+        cms_command_id: {type: string, format: uuid, nullable: true}
+        hal_transaction_id: {type: string, format: uuid, nullable: true}
+        ocpp_transaction_id: {type: integer, format: int64, nullable: true}
+        charger_ocpp_identity: {type: string, maxLength: 255}
+        ocpp_connector_number: {type: integer, minimum: 1}
+        source: {type: string, enum: [APP, CMS, HAL, CHARGER]}
+        target: {type: string, enum: [APP, CMS, HAL, CHARGER]}
+        category: {type: string, maxLength: 48}
+        protocol: {type: string, maxLength: 24}
+        phase: {type: string, maxLength: 24}
+        summary: {type: string, maxLength: 200}
+        occurred_at: {type: string, format: date-time}
+        state_before: {type: string, maxLength: 64}
+        state_after: {type: string, maxLength: 64}
+        correlation_id: {type: string, maxLength: 128}
+        data: {type: object, additionalProperties: true}
+        immutable_content_sha256: {type: string, pattern: "^[a-f0-9]{64}$"}
+
+    OperationalEventPage:
+      type: object
+      additionalProperties: false
+      required: [events, next_cursor, has_more]
+      properties:
+        events:
+          type: array
+          maxItems: 500
+          items: {$ref: "#/components/schemas/OperationalEvent"}
+        next_cursor: {type: integer, format: int64, minimum: 0}
+        has_more: {type: boolean}
+
+    LiveChargingSessionView:
+      type: object
+      additionalProperties: false
+      required: [session_id, ocpp_transaction_id, status, started_at, duration_seconds, customer, charger, connector, price_per_unit, sgst_percent, cgst_percent, igst_percent, created_at, customer_name, charger_id, charger_name, connector_id, connector_number, meter_freshness, soc_freshness, projected_amount, currency]
+      properties:
+        session_id: {type: string, format: uuid}
+        ocpp_transaction_id: {type: integer, format: int64}
+        status: {type: string, enum: [ACTIVE, STOP_PENDING, RECONCILIATION_REQUIRED]}
+        started_at: {type: string, format: date-time}
+        duration_seconds: {type: integer, format: int64, minimum: 0, description: Elapsed whole seconds from started_at to the response as_of timestamp.}
+        customer:
+          $ref: "#/components/schemas/ChargingSessionCustomerView"
+          description: Same CPO-visible customer context as a normal charging-session response.
+        charger:
+          $ref: "#/components/schemas/ChargingSessionChargerView"
+          description: Same persisted charger identity and static metadata as a normal charging-session response.
+        connector:
+          $ref: "#/components/schemas/ChargingSessionConnectorView"
+          description: Same persisted connector identity and static metadata as a normal charging-session response.
+        initial_soc_percent: {type: string, nullable: true, description: "First actual charger-observed session SoC, when known."}
+        price_per_unit:
+          $ref: "#/components/schemas/ExactDecimal"
+          description: Frozen session-time tariff price per billable unit; current tariff data is only a legacy fallback when the snapshot is unusable.
+        unit: {type: string, enum: [kwh, minutes], nullable: true, description: Frozen tariff billing unit when applicable.}
+        start_criteria: {type: string, enum: [AUTO, ENERGY, TIME, MONEY], nullable: true, description: "Customer-selected stop-limit dimension, independent of tariff billing dimension."}
+        requested_limit_value:
+          $ref: "#/components/schemas/ExactDecimal"
+          nullable: true
+          description: Customer-requested value for start_criteria when a durable start intent exists.
+        sgst_percent:
+          $ref: "#/components/schemas/ExactDecimal"
+          description: Frozen session-time SGST rate; current hub GST is legacy fallback only.
+        cgst_percent:
+          $ref: "#/components/schemas/ExactDecimal"
+          description: Frozen session-time CGST rate; current hub GST is legacy fallback only.
+        igst_percent:
+          $ref: "#/components/schemas/ExactDecimal"
+          description: Frozen session-time IGST rate; current hub GST is legacy fallback only.
+        created_at: {type: string, format: date-time, description: CMS materialization timestamp for this session.}
+        customer_name: {type: string, description: Backward-compatible alias of customer.name.}
+        charger_id: {type: string, description: Backward-compatible alias of charger.charger_id.}
+        charger_name: {type: string, description: Backward-compatible alias of charger.name.}
+        hub_name: {type: string, nullable: true}
+        connector_id: {type: string, format: uuid, description: Backward-compatible alias of connector.id.}
+        connector_number: {type: integer, minimum: 1, description: Backward-compatible alias of connector.number.}
+        latest_meter_wh: {type: integer, format: int64}
+        consumed_wh: {type: integer, format: int64, minimum: 0}
+        projected_amount:
+          $ref: "#/components/schemas/ExactDecimal"
+          description: Current accrued charge projected from the immutable session tariff and tax snapshots; not final settlement.
+        currency:
+          type: string
+          pattern: "^[A-Z]{3}$"
+        meter_observed_at: {type: string, format: date-time}
+        meter_freshness: {type: string, enum: [FRESH, STALE, UNKNOWN]}
+        soc_percent: {type: string, pattern: "^[0-9]+(?:\\.[0-9]{1,3})?$", description: Optional actual OCPP-observed state of charge; never estimated.}
+        soc_observed_at: {type: string, format: date-time}
+        soc_freshness: {type: string, enum: [FRESH, STALE, UNKNOWN]}
+
+    LiveChargingSessionListResponse:
+      type: object
+      additionalProperties: false
+      required: [sessions, has_more, as_of]
+      properties:
+        sessions:
+          type: array
+          maxItems: 200
+          items: {$ref: "#/components/schemas/LiveChargingSessionView"}
+        next_after_started_at: {type: string, format: date-time}
+        next_after_id: {type: string, format: uuid}
+        has_more: {type: boolean}
+        as_of: {type: string, format: date-time, description: CMS time at which this snapshot was assembled.}
+
+    AuditRecord:
+      type: object
+      additionalProperties: false
+      required: [id, action, entity, details, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        cpo_id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+          description: Actor identity when retained.
+        action:
+          type: string
+          maxLength: 100
+        entity:
+          type: string
+          maxLength: 100
+        entity_id:
+          type: string
+          format: uuid
+        details:
+          type: object
+          additionalProperties: true
+          description: Sanitized structured metadata; never secret material.
+        created_at:
+          type: string
+          format: date-time
+
+    AuditPage:
+      type: object
+      additionalProperties: false
+      required: [records, has_more]
+      properties:
+        records:
+          type: array
+          maxItems: 500
+          items:
+            $ref: "#/components/schemas/AuditRecord"
+        next_before:
+          type: string
+          format: date-time
+        next_before_id:
+          type: string
+          format: uuid
+        has_more:
+          type: boolean
+
+    Worker:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - name
+        - instance_key
+        - status
+        - required
+        - started_at
+        - last_heartbeat_at
+        - metadata
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          maxLength: 100
+          example: mail-outbox
+        instance_key:
+          type: string
+          maxLength: 255
+          description: Current ephemeral process-instance identifier, not a credential. A restart replaces this value for the logical worker.
+        status:
+          type: string
+          enum: [HEALTHY, DEGRADED, STALE, DISABLED]
+        required:
+          type: boolean
+        started_at:
+          type: string
+          format: date-time
+        last_heartbeat_at:
+          type: string
+          format: date-time
+        last_job_completed_at:
+          type: string
+          format: date-time
+        metadata:
+          type: object
+          additionalProperties: true
+
+    WorkerListResponse:
+      type: object
+      additionalProperties: false
+      required: [workers]
+      properties:
+        workers:
+          type: array
+          items:
+            $ref: "#/components/schemas/Worker"
+
+    UpdateCPOAdminProfileRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        full_name:
+          type: string
+          minLength: 1
+          maxLength: 255
+        phone:
+          type: string
+          maxLength: 32
+          description: Blank clears the stored phone value.
+      example:
+        full_name: CPO Administrator
+        phone: "+919876543210"
+
+    CPOAdminProfile:
+      type: object
+      additionalProperties: false
+      required:
+        [user_id, cpo_id, email, full_name, role, is_verified, created_at, updated_at]
+      properties:
+        user_id: {type: string, format: uuid}
+        cpo_id: {type: string, format: uuid}
+        email: {type: string, format: email}
+        full_name: {type: string}
+        phone: {type: string, maxLength: 32}
+        role:
+          type: string
+          enum: [ADMIN]
+        is_verified: {type: boolean}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+
+    CPOUser:
+      type: object
+      additionalProperties: false
+      required: [id, cpo_id, email, full_name, is_active, is_verified, role, membership_status, created_at, updated_at]
+      properties:
+        id: {type: string, format: uuid}
+        cpo_id: {type: string, format: uuid}
+        email: {type: string, format: email}
+        full_name: {type: string}
+        phone: {type: string, maxLength: 32}
+        is_active: {type: boolean}
+        is_verified: {type: boolean}
+        role:
+          type: string
+          enum: [OWNER, ADMIN, OPERATOR, VIEWER]
+          description: Persisted membership role; only ADMIN is currently callable.
+        membership_status:
+          type: string
+          enum: [ACTIVE, SUSPENDED, REVOKED]
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+
+    PermissionDefinition:
+      type: object
+      additionalProperties: false
+      required: [key, module, name, description]
+      properties:
+        key: {type: string}
+        module: {type: string}
+        name: {type: string}
+        description: {type: string}
+    CustomerSupportMessage:
+      type: object
+      additionalProperties: false
+      required: [id, author_scope, body, created_at]
+      properties:
+        id: {type: string, format: uuid}
+        author_scope: {type: string, enum: [CUSTOMER, CPO]}
+        body: {type: string}
+        created_at: {type: string, format: date-time}
+    CustomerSupportEvent:
+      type: object
+      additionalProperties: false
+      required: [id, event_type, actor_scope, created_at]
+      properties:
+        id: {type: string, format: uuid}
+        event_type: {type: string, enum: [CREATED, MESSAGE_ADDED, STATUS_CHANGED]}
+        actor_scope: {type: string, enum: [CUSTOMER, CPO]}
+        previous_status: {allOf: [{$ref: "#/components/schemas/SupportTicketStatus"}], nullable: true}
+        next_status: {allOf: [{$ref: "#/components/schemas/SupportTicketStatus"}], nullable: true}
+        created_at: {type: string, format: date-time}
+    CustomerSupportTicket:
+      type: object
+      additionalProperties: false
+      required: [id, cpo_id, customer_id, subject, status, created_at, updated_at, messages, events]
+      properties:
+        id: {type: string, format: uuid}
+        cpo_id: {type: string, format: uuid}
+        customer_id: {type: string, format: uuid}
+        subject: {type: string}
+        status: {$ref: "#/components/schemas/SupportTicketStatus"}
+        closed_at: {type: string, format: date-time, nullable: true}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+        messages: {type: array, items: {$ref: "#/components/schemas/CustomerSupportMessage"}}
+        events: {type: array, items: {$ref: "#/components/schemas/CustomerSupportEvent"}}
+    CustomerSupportTicketPage:
+      type: object
+      additionalProperties: false
+      required: [tickets, has_more]
+      properties:
+        tickets: {type: array, items: {$ref: "#/components/schemas/CustomerSupportTicketSummary"}}
+        next_before: {type: string, format: date-time, nullable: true}
+        next_before_id: {type: string, format: uuid, nullable: true}
+        has_more: {type: boolean}
+    CustomerSupportCustomer:
+      type: object
+      additionalProperties: false
+      required: [id, full_name, email]
+      properties:
+        id: {type: string, format: uuid}
+        full_name: {type: string}
+        email: {type: string, format: email}
+    CustomerSupportTicketSummary:
+      type: object
+      additionalProperties: false
+      required: [id, customer_id, subject, status, created_at, updated_at]
+      properties:
+        id: {type: string, format: uuid}
+        customer_id: {type: string, format: uuid}
+        subject: {type: string}
+        status: {$ref: "#/components/schemas/SupportTicketStatus"}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+    CPOCustomerSupportTicket:
+      type: object
+      additionalProperties: false
+      required: [id, cpo_id, customer_id, customer, subject, status, created_at, updated_at, messages, events]
+      properties:
+        id: {type: string, format: uuid}
+        cpo_id: {type: string, format: uuid}
+        customer_id: {type: string, format: uuid}
+        customer: {$ref: "#/components/schemas/CustomerSupportCustomer"}
+        subject: {type: string}
+        status: {$ref: "#/components/schemas/SupportTicketStatus"}
+        closed_at: {type: string, format: date-time, nullable: true}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+        messages: {type: array, items: {$ref: "#/components/schemas/CPOCustomerSupportMessage"}}
+        events: {type: array, items: {$ref: "#/components/schemas/CPOCustomerSupportEvent"}}
+    CPOCustomerSupportTicketPage:
+      type: object
+      additionalProperties: false
+      required: [tickets, has_more]
+      properties:
+        tickets:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, customer_id, customer, subject, status, created_at, updated_at]
+            properties:
+              id: {type: string, format: uuid}
+              customer_id: {type: string, format: uuid}
+              customer: {$ref: "#/components/schemas/CustomerSupportCustomer"}
+              subject: {type: string}
+              status: {$ref: "#/components/schemas/SupportTicketStatus"}
+              created_at: {type: string, format: date-time}
+              updated_at: {type: string, format: date-time}
+        next_before: {type: string, format: date-time, nullable: true}
+        next_before_id: {type: string, format: uuid, nullable: true}
+        has_more: {type: boolean}
+    CPOCustomerSupportMessage:
+      type: object
+      additionalProperties: false
+      required: [id, author_scope, body, created_at]
+      properties:
+        id: {type: string, format: uuid}
+        author_scope: {type: string, enum: [CUSTOMER, CPO]}
+        author_user_id: {type: string, format: uuid, nullable: true, description: Present only for a CPO-authored message.}
+        body: {type: string}
+        created_at: {type: string, format: date-time}
+    CPOCustomerSupportEvent:
+      type: object
+      additionalProperties: false
+      required: [id, event_type, actor_scope, created_at]
+      properties:
+        id: {type: string, format: uuid}
+        event_type: {type: string, enum: [CREATED, MESSAGE_ADDED, STATUS_CHANGED]}
+        actor_scope: {type: string, enum: [CUSTOMER, CPO]}
+        actor_user_id: {type: string, format: uuid, nullable: true, description: Present only for a CPO actor.}
+        previous_status: {allOf: [{$ref: "#/components/schemas/SupportTicketStatus"}], nullable: true}
+        next_status: {allOf: [{$ref: "#/components/schemas/SupportTicketStatus"}], nullable: true}
+        reason: {type: string, maxLength: 500, nullable: true, description: CPO lifecycle note; it is never exposed to the User App.}
+        created_at: {type: string, format: date-time}
+    SupportTicketMessage:
+      type: object
+      additionalProperties: false
+      required: [id, ticket_id, author_user_id, author_scope, body, created_at]
+      properties:
+        id: {type: string, format: uuid}
+        ticket_id: {type: string, format: uuid}
+        author_user_id: {type: string, format: uuid}
+        author_scope: {type: string, enum: [CPO, PLATFORM]}
+        body: {type: string}
+        created_at: {type: string, format: date-time}
+    SupportTicket:
+      type: object
+      additionalProperties: false
+      required: [id, cpo_id, subject, status, created_by_user_id, created_at, updated_at]
+      properties:
+        id: {type: string, format: uuid}
+        cpo_id: {type: string, format: uuid}
+        subject: {type: string}
+        status: {$ref: "#/components/schemas/SupportTicketStatus"}
+        created_by_user_id: {type: string, format: uuid}
+        closed_at: {type: string, format: date-time, nullable: true}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+    SupportTicketStatus:
+      type: string
+      enum: [OPEN, IN_PROGRESS, RESOLVED, CLOSED]
+      description: A ticket is OPEN, actively handled (IN_PROGRESS), RESOLVED, or administratively CLOSED.
+    SupportTicketEvent:
+      type: object
+      additionalProperties: false
+      required: [id, ticket_id, event_type, actor_scope, created_at]
+      properties:
+        id: {type: string, format: uuid}
+        ticket_id: {type: string, format: uuid}
+        event_type: {type: string, enum: [CREATED, MESSAGE_ADDED, STATUS_CHANGED]}
+        actor_scope: {type: string, enum: [CPO, PLATFORM]}
+        actor_user_id: {type: string, format: uuid, nullable: true}
+        previous_status: {allOf: [{$ref: "#/components/schemas/SupportTicketStatus"}], nullable: true}
+        next_status: {allOf: [{$ref: "#/components/schemas/SupportTicketStatus"}], nullable: true}
+        reason: {type: string, maxLength: 500, nullable: true}
+        created_at: {type: string, format: date-time}
+    SupportTicketDetail:
+      type: object
+      additionalProperties: false
+      required: [id, cpo_id, subject, status, created_by_user_id, created_at, updated_at, messages, events]
+      properties:
+        id: {type: string, format: uuid}
+        cpo_id: {type: string, format: uuid}
+        subject: {type: string}
+        status: {$ref: "#/components/schemas/SupportTicketStatus"}
+        created_by_user_id: {type: string, format: uuid}
+        closed_at: {type: string, format: date-time, nullable: true}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+        messages: {type: array, items: {$ref: "#/components/schemas/SupportTicketMessage"}}
+        events: {type: array, items: {$ref: "#/components/schemas/SupportTicketEvent"}}
+    SupportTicketSummary:
+      type: object
+      additionalProperties: false
+      required: [id, cpo_id, cpo_name, subject, status, created_at, updated_at, message_count]
+      properties:
+        id: {type: string, format: uuid}
+        cpo_id: {type: string, format: uuid}
+        cpo_name: {type: string}
+        subject: {type: string}
+        status: {$ref: "#/components/schemas/SupportTicketStatus"}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+        message_count: {type: integer, format: int64, minimum: 0}
+        last_message_at: {type: string, format: date-time, nullable: true}
+        last_message_scope: {type: string, enum: [CPO, PLATFORM], nullable: true}
+    SupportTicketListPage:
+      type: object
+      additionalProperties: false
+      required: [tickets, has_more]
+      properties:
+        tickets: {type: array, items: {$ref: "#/components/schemas/SupportTicketSummary"}}
+        next_before: {type: string, format: date-time, nullable: true}
+        next_before_id: {type: string, format: uuid, nullable: true}
+        has_more: {type: boolean}
+    CreateSupportTicketRequest:
+      type: object
+      required: [subject, body]
+      properties:
+        subject: {type: string, minLength: 1, maxLength: 200, description: Trimmed text; whitespace-only input is invalid.}
+        body: {type: string, minLength: 1, maxLength: 10000, description: Trimmed text; whitespace-only input is invalid.}
+    SupportReplyRequest:
+      type: object
+      required: [body, idempotency_key]
+      properties:
+        body: {type: string, minLength: 1, maxLength: 10000, description: Trimmed text; whitespace-only input is invalid.}
+        idempotency_key: {type: string, minLength: 1, maxLength: 120, description: Required client-generated key. Reusing it for the same ticket returns the existing result without adding another message.}
+    SupportTicketStatusRequest:
+      type: object
+      required: [status]
+      properties:
+        status: {$ref: "#/components/schemas/SupportTicketStatus"}
+        reason: {type: string, maxLength: 500, description: Optional operator note retained in immutable lifecycle history.}
+    PermissionCatalogResponse:
+      type: object
+      additionalProperties: false
+      required: [permissions]
+      properties:
+        permissions: {type: array, items: {$ref: "#/components/schemas/PermissionDefinition"}}
+    CPOAccessMe:
+      type: object
+      additionalProperties: false
+      required: [membership_id, role, membership_status, is_primary_admin, role_defaults, allow, deny, effective]
+      properties:
+        membership_id: {type: string, format: uuid}
+        role: {type: string, enum: [OWNER, ADMIN, OPERATOR, VIEWER]}
+        membership_status: {type: string, enum: [ACTIVE, SUSPENDED, REVOKED]}
+        is_primary_admin: {type: boolean}
+        role_defaults: {type: array, items: {type: string}}
+        allow: {type: array, items: {type: string}}
+        deny: {type: array, items: {type: string}}
+        effective: {type: array, items: {type: string}}
+    MembershipPermissionOverride:
+      type: object
+      additionalProperties: false
+      required: [permission, effect]
+      properties:
+        permission: {type: string}
+        effect: {type: string, enum: [ALLOW, DENY]}
+    Staff:
+      type: object
+      additionalProperties: false
+      required: [membership_id, user, is_primary_admin, membership_status, role_defaults, overrides, effective_permissions]
+      properties:
+        membership_id: {type: string, format: uuid}
+        user: {$ref: "#/components/schemas/CPOUser"}
+        is_primary_admin: {type: boolean}
+        membership_status: {type: string, enum: [ACTIVE, SUSPENDED, REVOKED]}
+        role_defaults: {type: array, items: {type: string}}
+        overrides: {type: array, items: {$ref: "#/components/schemas/MembershipPermissionOverride"}}
+        effective_permissions: {type: array, items: {type: string}}
+    StaffListResponse:
+      type: object
+      additionalProperties: false
+      required: [staff]
+      properties:
+        staff: {type: array, items: {$ref: "#/components/schemas/Staff"}}
+    CreateStaffRequest:
+      type: object
+      additionalProperties: false
+      required: [email, full_name, role]
+      properties:
+        email: {type: string, format: email}
+        full_name: {type: string, minLength: 1, maxLength: 255, description: Required human name; whitespace is collapsed and the value must contain a letter.}
+        role: {type: string, enum: [ADMIN, OPERATOR, VIEWER]}
+        overrides: {type: array, items: {$ref: "#/components/schemas/MembershipPermissionOverride"}}
+    UpdateStaffRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        role: {type: string, enum: [ADMIN, OPERATOR, VIEWER]}
+        overrides: {type: array, items: {$ref: "#/components/schemas/MembershipPermissionOverride"}}
+
+    CPOOrganization:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - slug
+        - business_name
+        - company_type
+        - gstin
+        - address
+        - city
+        - state
+        - pincode
+        - status
+        - status_changed_at
+        - app_id
+        - app_id_mode
+        - app_id_updated_at
+        - created_at
+        - updated_at
+      properties:
+        id: {type: string, format: uuid}
+        slug: {type: string}
+        business_name: {type: string}
+        company_type:
+          type: string
+          enum: [INDIVIDUAL, COMPANY]
+        gstin:
+          type: string
+          pattern: "^(0[1-9]|[12][0-9]|3[0-8])[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$"
+        address: {type: string, minLength: 1, maxLength: 5000}
+        city: {type: string, minLength: 1, maxLength: 100}
+        state: {type: string, minLength: 1, maxLength: 100}
+        pincode: {type: string, pattern: "^[1-9][0-9]{5}$"}
+        status:
+          type: string
+          enum: [PENDING, ACTIVE, SUSPENDED]
+        status_changed_at: {type: string, format: date-time}
+        app_id:
+          type: string
+          description: Current non-secret application identifier required in CPO request headers.
+        app_id_mode:
+          $ref: "#/components/schemas/CPOAppIDMode"
+        app_id_updated_at: {type: string, format: date-time}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+
+    DecimalInput:
+      description: |
+        Exact base-10 decimal. JSON strings are recommended so clients do not
+        introduce binary floating-point rounding; JSON numbers are also accepted.
+      oneOf:
+        - type: string
+          pattern: "^-?[0-9]+(?:\\.[0-9]+)?$"
+        - type: number
+
+    ExactDecimal:
+      type: string
+      pattern: "^-?[0-9]+(?:\\.[0-9]+)?$"
+      description: Exact base-10 decimal serialized as a JSON string.
+
+    CreateConnectorRequest:
+      type: object
+      additionalProperties: false
+      required: [connector_number, connector_type, connector_total_capacity]
+      properties:
+        connector_number:
+          type: integer
+          minimum: 1
+        connector_type:
+          type: string
+          minLength: 1
+          maxLength: 50
+          example: CCS2
+        connector_total_capacity:
+          type: number
+          minimum: 0
+          default: 0
+
+    CreateChargerRequest:
+      type: object
+      additionalProperties: false
+      required: [serial_number, connectors, charger_name, charger_host_name, charger_host_phone_no, charger_type, segment, sub_segment, charger_use_type, number_of_connectors, parking, protocol, twenty_four_seven_open_status]
+      properties:
+        hub_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: Optional same-CPO hub. Omit to create an independent, unassigned charger.
+        vendor:
+          type: string
+          minLength: 1
+          maxLength: 100
+        model:
+          type: string
+          minLength: 1
+          maxLength: 100
+        serial_number:
+          type: string
+          minLength: 1
+          maxLength: 100
+        max_power_kw:
+          type: number
+          minimum: 0
+          default: 0
+        charger_name:
+          type: string
+          maxLength: 255
+        charger_host_name:
+          type: string
+          maxLength: 255
+        charger_host_phone_no:
+          type: string
+          maxLength: 20
+        charger_type:
+          type: string
+          maxLength: 100
+        segment:
+          type: string
+          maxLength: 100
+        sub_segment:
+          type: string
+          maxLength: 100
+        charger_use_type:
+          type: string
+          maxLength: 100
+        number_of_connectors:
+          type: integer
+          minimum: 1
+        parking:
+          type: string
+          maxLength: 100
+        protocol:
+          type: string
+          maxLength: 50
+        twenty_four_seven_open_status:
+          type: boolean
+        connectors:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/CreateConnectorRequest"
+      example:
+        vendor: Delta
+        model: DC Wallbox
+        serial_number: SN-001
+        max_power_kw: 25
+        charger_name: "My Charger"
+        charger_host_name: "Host Name"
+        charger_host_phone_no: "1234567890"
+        charger_type: "DC"
+        segment: "Public"
+        sub_segment: "Highway"
+        charger_use_type: "Commercial"
+        number_of_connectors: 1
+        parking: "Paid"
+        protocol: "OCPP 1.6J"
+        twenty_four_seven_open_status: true
+        connectors:
+          - connector_number: 1
+            connector_type: CCS2
+            connector_total_capacity: 22.5
+
+    UpdateConnectorRequest:
+      type: object
+      additionalProperties: false
+      required: [id]
+      minProperties: 2
+      properties:
+        id:
+          type: string
+          format: uuid
+        connector_number:
+          type: integer
+          minimum: 1
+        connector_type:
+          type: string
+          minLength: 1
+          maxLength: 50
+        connector_total_capacity:
+          type: number
+          minimum: 0
+    UpdateChargerRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        hub_id:
+          type: string
+          format: uuid
+          description: Assigns or reassigns the charger to this same-CPO hub. Explicit unassignment is not supported.
+        vendor:
+          type: string
+          minLength: 1
+          maxLength: 100
+        model:
+          type: string
+          minLength: 1
+          maxLength: 100
+        serial_number:
+          type: string
+          minLength: 1
+          maxLength: 100
+        max_power_kw:
+          type: number
+          minimum: 0
+        charger_name:
+          type: string
+          maxLength: 255
+        charger_host_name:
+          type: string
+          maxLength: 255
+        charger_host_phone_no:
+          type: string
+          maxLength: 20
+        charger_type:
+          type: string
+          maxLength: 100
+        segment:
+          type: string
+          maxLength: 100
+        sub_segment:
+          type: string
+          maxLength: 100
+        charger_use_type:
+          type: string
+          maxLength: 100
+        number_of_connectors:
+          type: integer
+          minimum: 1
+        parking:
+          type: string
+          maxLength: 100
+        protocol:
+          type: string
+          maxLength: 50
+        twenty_four_seven_open_status:
+          type: boolean
+        connectors:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/UpdateConnectorRequest"
+
+    UpdateChargerStatusRequest:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status:
+          $ref: "#/components/schemas/ChargerStatus"
+        ocpp_identity:
+          type: string
+          maxLength: 255
+          description: Optional. If provided, it will be validated against the charger's OCPP identity.
+
+    ChargerStatusResponse:
+      type: object
+      additionalProperties: false
+      required: [charger_id, ocpp_identity, status]
+      properties:
+        charger_id:
+          type: string
+          format: uuid
+        ocpp_identity:
+          type: string
+          maxLength: 255
+        status:
+          $ref: "#/components/schemas/ChargerStatus"
+          
+    UpdateHubCustomerVisibilityRequest:
+      type: object
+      additionalProperties: false
+      required: [customer_visible]
+      properties:
+        customer_visible:
+          type: boolean
+          description: Publish or unpublish this hub from customer network discovery.
+
+    UpdateChargerCustomerVisibilityRequest:
+      type: object
+      additionalProperties: false
+      required: [customer_visible]
+      properties:
+        customer_visible:
+          type: boolean
+          description: Publish or unpublish this charger from customer network discovery.
+
+
+    Connector:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - cpo_id
+        - charger_id
+        - connector_number
+        - connector_type
+        - connector_total_capacity
+        - status
+        - created_at
+        - updated_at
+      properties:
+        id: {type: string, format: uuid}
+        cpo_id: {type: string, format: uuid}
+        charger_id: {type: string, format: uuid}
+        connector_number: {type: integer, minimum: 1}
+        connector_type: {type: string, maxLength: 50}
+        connector_total_capacity:
+          type: number
+          minimum: 0
+        status:
+          $ref: "#/components/schemas/ChargerStatus"
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+
+    Charger:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - cpo_id
+        - charger_id
+        - ocpp_identity
+        - serial_number
+        - max_power_kw
+        - status
+        - ocpp_version
+        - connectors
+        - created_at
+        - updated_at
+        - charger_name
+        - charger_host_name
+        - charger_host_phone_no
+        - charger_type
+        - segment
+        - sub_segment
+        - charger_use_type
+        - number_of_connectors
+        - parking
+        - protocol
+        - twenty_four_seven_open_status
+        - charger_connection_url_ws
+        - charger_connection_url_wss
+        - assigned
+        - rating_count
+      properties:
+        id: {type: string, format: uuid}
+        cpo_id: {type: string, format: uuid}
+        hub_id:
+          type: string
+          format: uuid
+          description: Absent for an independent charger that has not been assigned to a hub.
+        hub_name:
+          type: string
+          maxLength: 255
+        charger_id:
+          type: string
+          pattern: "^[a-z0-9]{6}$"
+          description: Server-generated public six-character charger identity. New chargers use this same value as ocpp_identity.
+        ocpp_identity:
+          type: string
+          maxLength: 255
+          description: CMS mapping value; for newly created chargers it equals charger_id, is not proof of a live HAL connection, and older rows retain their stored compatibility value.
+        vendor: {type: string, maxLength: 100, nullable: true}
+        model: {type: string, maxLength: 100, nullable: true}
+        serial_number: {type: string, maxLength: 100}
+        max_power_kw: {type: number, minimum: 0}
+        charger_name:
+          type: string
+          maxLength: 255
+        charger_host_name:
+          type: string
+          maxLength: 255
+        charger_host_phone_no:
+          type: string
+          maxLength: 20
+        charger_type:
+          type: string
+          maxLength: 100
+        segment:
+          type: string
+          maxLength: 100
+        sub_segment:
+          type: string
+          maxLength: 100
+        charger_image:
+          type: string
+          description: Path to the charger image.
+        charger_use_type:
+          type: string
+          maxLength: 100
+        number_of_connectors:
+          type: integer
+          minimum: 1
+        parking:
+          type: string
+          maxLength: 100
+        protocol:
+          type: string
+          maxLength: 50
+        twenty_four_seven_open_status:
+          type: boolean
+        charger_connection_url_ws:
+          type: string
+          format: uri
+          description: OCPP WebSocket endpoint derived from the configured non-TLS charger host and the stored OCPP identity without prefix rewriting.
+        charger_connection_url_wss:
+          type: string
+          format: uri
+          description: OCPP secure-WebSocket endpoint derived from the configured charger host and the stored OCPP identity without prefix rewriting.
+        assigned:
+          type: boolean
+          description: Whether the charger is assigned to a hub.
+        average_rating: {type: number, minimum: 1, maximum: 5, multipleOf: 0.01, nullable: true, description: Mean overall_rating over session-owned ratings only.}
+        rating_count: {type: integer, format: int64, minimum: 0, description: Count of session-owned ratings contributing to average_rating.}
+        email:
+          type: string
+          format: email
+          description: Authenticated CPO administrator email; omitted only when unavailable.
+        live:
+          $ref: "#/components/schemas/ChargerLiveDetail"
+          description: Optional committed CMS HAL projection. Absent when no live projection is available; this read never calls HAL.
+        status:
+          $ref: "#/components/schemas/ChargerStatus"
+        ocpp_version: {type: string, maxLength: 20}
+        last_seen_at:
+          type: string
+          format: date-time
+          nullable: true
+        connectors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Connector"
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+
+    ChargerResponse:
+      $ref: "#/components/schemas/Charger"
+
+    ChargerListResponse:
+      type: object
+      additionalProperties: false
+      required: [chargers, has_more]
+      properties:
+        chargers:
+          type: array
+          items:
+            $ref: "#/components/schemas/Charger"
+        next_before:
+          type: string
+          format: date-time
+        next_before_id:
+          type: string
+          format: uuid
+        has_more:
+          type: boolean
+
+    CreateHubRequest:
+      type: object
+      additionalProperties: false
+      required: [name, address, state, latitude, longitude]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 255}
+        address: {type: string, minLength: 1, maxLength: 5000}
+        state: {type: string, minLength: 1, maxLength: 100}
+        latitude: {type: number, minimum: -90, maximum: 90}
+        longitude: {type: number, minimum: -180, maximum: 180}
+        open_24_hours: {type: boolean, default: true}
+        sanction_load:
+          type: number
+          minimum: 0
+          description: Site sanctioned electrical capacity in kW. Defaults to 0 when not recorded.
+        customer_visible:
+          type: boolean
+          default: false
+          description: Must be false or omitted during creation. Create the Hub, add its enabled unbounded Hub-root tariff, then set this to true through Hub update or the visibility route.
+        charger_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: Optional list of charger UUIDs to assign to this hub.
+      example:
+        name: Park Street Hub
+        address: 12 Park Street, Kolkata
+        state: West Bengal
+        latitude: 22.5524
+        longitude: 88.3521
+        open_24_hours: true
+        charger_ids:
+          - "c821a013-5041-42f7-80c8-aa153cf9d455"
+          - "d48b5329-2399-4448-9354-f252b952cd7a"
+
+    UpdateHubRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        name: {type: string, minLength: 1, maxLength: 255}
+        address: {type: string, minLength: 1, maxLength: 5000}
+        state: {type: string, minLength: 1, maxLength: 100}
+        latitude: {type: number, minimum: -90, maximum: 90}
+        longitude: {type: number, minimum: -180, maximum: 180}
+        open_24_hours: {type: boolean}
+        sanction_load:
+          type: number
+          minimum: 0
+          description: Site sanctioned electrical capacity in kW.
+        customer_visible:
+          type: boolean
+          description: Publish or unpublish this hub from customer network discovery.
+
+    Hub:
+      type: object
+      additionalProperties: false
+      required:
+        [id, cpo_id, name, address, state, latitude, longitude, open_24_hours, sanction_load, customer_visible, created_at, updated_at]
+      properties:
+        id: {type: string, format: uuid}
+        cpo_id: {type: string, format: uuid}
+        name: {type: string}
+        address: {type: string}
+        state: {type: string}
+        latitude: {type: number}
+        longitude: {type: number}
+        open_24_hours: {type: boolean}
+        sanction_load:
+          type: number
+          minimum: 0
+          description: Site sanctioned electrical capacity in kW; 0 means not recorded.
+        customer_visible:
+          type: boolean
+          description: Whether this hub is published to customer network discovery.
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+
+    HubResponse:
+      type: object
+      additionalProperties: false
+      required:
+        [id, cpo_id, name, address, state, latitude, longitude, open_24_hours, sanction_load, customer_visible, chargers, created_at, updated_at]
+      properties:
+        id: {type: string, format: uuid}
+        cpo_id: {type: string, format: uuid}
+        name: {type: string}
+        address: {type: string}
+        state: {type: string}
+        latitude: {type: number}
+        longitude: {type: number}
+        open_24_hours: {type: boolean}
+        sanction_load:
+          type: number
+          minimum: 0
+          description: Site sanctioned electrical capacity in kW; 0 means not recorded.
+        customer_visible:
+          type: boolean
+          description: Whether this hub is published to customer network discovery.
+        chargers:
+          $ref: "#/components/schemas/ChargerListResponse"
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+
+    HubListResponse:
+      type: object
+      additionalProperties: false
+      required: [hubs, has_more]
+      properties:
+        hubs:
+          type: array
+          items:
+            $ref: "#/components/schemas/Hub"
+        next_before: {type: string, format: date-time}
+        next_before_id: {type: string, format: uuid}
+        has_more: {type: boolean}
+
+    CreateGSTRequest:
+      type: object
+      additionalProperties: false
+      required: [name, state, sgst_rate, cgst_rate, igst_rate]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 100}
+        state: {type: string, minLength: 1, maxLength: 100}
+        sgst_rate:
+          allOf:
+            - $ref: "#/components/schemas/DecimalInput"
+          description: Exact percentage from 0 through 100.
+        cgst_rate:
+          allOf:
+            - $ref: "#/components/schemas/DecimalInput"
+          description: Exact percentage from 0 through 100.
+        igst_rate:
+          allOf:
+            - $ref: "#/components/schemas/DecimalInput"
+          description: Exact percentage from 0 through 100.
+        is_active: {type: boolean, default: true}
+      example:
+        name: Standard GST
+        state: "West Bengal"
+        sgst_rate: "9.00"
+        cgst_rate: "9.00"
+        igst_rate: "18.00"
+        is_active: true
+
+    UpdateGSTRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        name: {type: string, minLength: 1, maxLength: 100}
+        state: {type: string, minLength: 1, maxLength: 100}
+        sgst_rate: {$ref: "#/components/schemas/DecimalInput", nullable: true}
+        cgst_rate: {$ref: "#/components/schemas/DecimalInput", nullable: true}
+        igst_rate: {$ref: "#/components/schemas/DecimalInput", nullable: true}
+        is_active: {type: boolean}
+
+    GST:
+      type: object
+      additionalProperties: false
+      required:
+        [id, cpo_id, name, state, is_active, created_at, updated_at]
+      properties:
+        id: {type: string, format: uuid}
+        cpo_id: {type: string, format: uuid}
+        name: {type: string}
+        state: {type: string}
+        sgst_rate: {$ref: "#/components/schemas/ExactDecimal", nullable: true}
+        cgst_rate: {$ref: "#/components/schemas/ExactDecimal", nullable: true}
+        igst_rate: {$ref: "#/components/schemas/ExactDecimal", nullable: true}
+        is_active: {type: boolean}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+
+    GSTListResponse:
+      type: object
+      additionalProperties: false
+      required: [gsts, has_more]
+      properties:
+        gsts:
+          type: array
+          items:
+            $ref: "#/components/schemas/GST"
+        next_before: {type: string, format: date-time}
+        next_before_id: {type: string, format: uuid}
+        has_more: {type: boolean}
+
+    CreateTariffRequest:
+      type: object
+      additionalProperties: false
+      required: [price_per_unit, tariff_type, price_type]
+      description: Commercial fields only. The nested route determines the one immutable tariff target; GST is configured on the hub, never on a tariff. Supported combinations are fixed energy/kWh, fixed time/minutes, and fixed sessions with units omitted. Non-zero idle fees are unsupported until an authoritative idle interval exists.
+      properties:
+        price_per_unit:
+          $ref: "#/components/schemas/DecimalInput"
+        idle_fee_per_min:
+          $ref: "#/components/schemas/DecimalInput"
+          description: Must be zero for an active tariff. Retained for durable snapshots and inactive legacy records; it is never billed.
+        currency:
+          type: string
+          pattern: "^[A-Za-z]{3}$"
+          default: INR
+        is_active: {type: boolean, default: true}
+        start_date:
+          type: string
+          format: date-time
+          description: Omit with end_date for an unbounded root, or provide without end_date for an open-ended fallback. With end_date, it is the inclusive beginning of a bounded override.
+        end_date:
+          type: string
+          format: date-time
+          description: Optional exclusive end of a bounded override. It requires start_date and must be later than it.
+        tariff_type:
+          type: string
+          enum: [fixed]
+          description: Required tariff charging model; currently fixed.
+        price_type:
+          type: string
+          enum: [sessions, time, energy]
+          description: Required billable basis.
+        units:
+          type: string
+          enum: [minutes, kwh]
+          description: Required as kwh for energy and minutes for time; omit for sessions.
+      example:
+        price_per_unit: "16.9100"
+        idle_fee_per_min: "0.0000"
+        currency: INR
+        is_active: true
+        tariff_type: fixed
+        price_type: energy
+        units: kwh
+
+    UpdateTariffRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: Updates commercial fields only. A tariff's target remains the nested route target for its lifetime. Omitted fields remain unchanged. For units, start_date, and end_date, explicit null clears the stored value. The resulting tariff must use a supported fixed price_type/units combination and a root, open-ended fallback, or complete bounded schedule; enabled rows must form the target's valid temporal hierarchy.
+      properties:
+        price_per_unit: {$ref: "#/components/schemas/DecimalInput"}
+        idle_fee_per_min:
+          allOf: [{$ref: "#/components/schemas/DecimalInput"}]
+          description: The resulting active tariff must retain a zero idle fee because idle billing is not supported.
+        currency:
+          type: string
+          pattern: "^[A-Za-z]{3}$"
+        is_active: {type: boolean}
+        start_date:
+          type: string
+          format: date-time
+          nullable: true
+          description: Omit to retain the current value; send null with end_date null to make an unbounded root. A supplied value with no end_date is an open-ended fallback; with end_date it begins a bounded override.
+        end_date:
+          type: string
+          format: date-time
+          nullable: true
+          description: Omit to retain the current value; send null with start_date null to make an unbounded root. A supplied value requires start_date and is the exclusive end of a bounded override.
+        tariff_type:
+          type: string
+          enum: [fixed]
+        price_type:
+          type: string
+          enum: [sessions, time, energy]
+        units:
+          type: string
+          enum: [minutes, kwh]
+          nullable: true
+          description: Omit to retain the current value. Send null when changing to sessions; otherwise energy requires kwh and time requires minutes.
+
+    Tariff:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - cpo_id
+        - assigned_to
+        - price_per_unit
+        - idle_fee_per_min
+        - currency
+        - is_active
+        - created_at
+        - updated_at
+      properties:
+        id: {type: string, format: uuid}
+        cpo_id: {type: string, format: uuid}
+        assigned_to:
+          type: string
+          enum: [hub, charger, usergroup]
+          description: Identifies the one non-null target relationship.
+        hub_id:
+          type: string
+          format: uuid
+          nullable: true
+        charger_id:
+          type: string
+          format: uuid
+          nullable: true
+        user_group_id:
+          type: string
+          format: uuid
+          nullable: true
+        price_per_unit: {$ref: "#/components/schemas/ExactDecimal"}
+        idle_fee_per_min: {$ref: "#/components/schemas/ExactDecimal"}
+        currency:
+          type: string
+          pattern: "^[A-Z]{3}$"
+        is_active: {type: boolean}
+        start_date: {type: string, format: date-time}
+        end_date: {type: string, format: date-time}
+        tariff_type:
+          type: string
+          enum: [fixed]
+        price_type:
+          type: string
+          enum: [sessions, time, energy]
+        units:
+          type: string
+          enum: [minutes, kwh]
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+
+    TariffListResponse:
+      type: object
+      additionalProperties: false
+      required: [tariffs, has_more]
+      properties:
+        tariffs:
+          type: array
+          items:
+            $ref: "#/components/schemas/Tariff"
+        next_before:
+          type: string
+          format: date-time
+        next_before_id:
+          type: string
+          format: uuid
+        has_more:
+          type: boolean
+
+    CreateUserGroupRequest:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 100}
+        description: {type: string, maxLength: 500}
+        is_active: {type: boolean, default: true}
+      example:
+        name: VIP Customers
+        description: Special pricing for VIPs
+        is_active: true
+
+    UpdateUserGroupRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        name: {type: string, minLength: 1, maxLength: 100}
+        description: {type: string, maxLength: 500}
+        is_active: {type: boolean}
+
+    AddMemberToUserGroupRequest:
+      type: object
+      additionalProperties: false
+      required: [customer_id]
+      properties:
+        customer_id:
+          type: string
+          format: uuid
+
+    UserGroup:
+      type: object
+      additionalProperties: false
+      required: [id, cpo_id, name, is_active, created_at, updated_at]
+      properties:
+        id: {type: string, format: uuid}
+        cpo_id: {type: string, format: uuid}
+        name: {type: string}
+        description: {type: string}
+        is_active: {type: boolean}
+        members:
+          type: array
+          description: Customers currently assigned to this user group when returned by the detail endpoint.
+          items:
+            $ref: "#/components/schemas/CPOCustomer"
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+
+    UserGroupListResponse:
+      type: object
+      additionalProperties: false
+      required: [user_groups, has_more]
+      properties:
+        user_groups:
+          type: array
+          items:
+            $ref: "#/components/schemas/UserGroup"
+        next_before:
+          type: string
+          format: date-time
+        next_before_id:
+          type: string
+          format: uuid
+        has_more:
+          type: boolean
+
+    CreateChargerMultipartRequest:
+      type: object
+      properties:
+        data:
+          description: JSON payload containing charger details.
+          allOf:
+            - $ref: "#/components/schemas/CreateChargerRequest"
+        charger_image:
+          type: string
+          format: binary
+          description: Charger image file (e.g., JPEG, PNG).
+      required: [data]
+
+    UpdateChargerMultipartRequest:
+      type: object
+      properties:
+        data:
+          description: JSON payload containing charger details.
+          allOf:
+            - $ref: "#/components/schemas/UpdateChargerRequest"
+        charger_image:
+          type: string
+          format: binary
+          description: Optional charger image file (e.g., JPEG, PNG).
+
+    ChargerStatus:
+      type: string
+      enum:
+        - ACTIVE
+        - INACTIVE
+        - SUSPENDED
+        - UNDERMAINTENANCE
+        - DECOMMISSIONED
+
+    AuthScope:
+      type: string
+      enum: [PLATFORM, CPO, CUSTOMER]
+
+    CPORole:
+      type: string
+      enum: [ADMIN]
+      description: |
+        Only ADMIN is callable in the current API. Other persisted membership
+        enum values are dormant until a future staff-management contract.
+
+    CPOAppIDMode:
+      type: string
+      enum: [DUMMY, LIVE]
+
+    ChargingStartRequest:
+      type: object
+      additionalProperties: false
+      required: [charger_id, connector_id]
+      properties:
+        charger_id: {type: string, pattern: "^[a-z0-9]{6}$"}
+        connector_id: {type: string, format: uuid}
+        limit: {$ref: "#/components/schemas/ChargingLimitRequest"}
+
+    ChargingLimitRequest:
+      type: object
+      additionalProperties: false
+      required: [type]
+      properties:
+        type: {type: string, enum: [ENERGY, TIME, MONEY]}
+        energy_kwh: {type: string, pattern: "^[0-9]+(?:\\.[0-9]{1,3})?$"}
+        duration_minutes: {type: integer, format: int64, minimum: 1}
+        amount: {type: string, pattern: "^[0-9]+(?:\\.[0-9]{1,2})?$"}
+      description: Exactly one value matching type is required. The tariff remains the billing basis.
+
+    ChargingLimitView:
+      type: object
+      additionalProperties: false
+      required: [type, energy_limit_wh, energy_limit_source, max_duration_seconds, duration_limit_source]
+      properties:
+        type: {type: string, enum: [AUTO, ENERGY, TIME, MONEY]}
+        requested_value: {type: string}
+        requested_unit: {type: string, enum: [kwh, minutes, currency]}
+        energy_limit_wh: {type: integer, format: int64, minimum: 0}
+        energy_limit_source: {type: string, enum: [NONE, CUSTOMER_ENERGY, CUSTOMER_TIME, CUSTOMER_MONEY, WALLET], description: "Provenance of the effective energy boundary; NONE only when energy_limit_wh is zero."}
+        max_duration_seconds: {type: integer, format: int64, minimum: 0}
+        duration_limit_source: {type: string, enum: [NONE, CUSTOMER_ENERGY, CUSTOMER_TIME, CUSTOMER_MONEY, WALLET], description: "Provenance of the effective duration boundary; NONE only when max_duration_seconds is zero."}
+
+    ChargingStartResponse:
+      type: object
+      additionalProperties: false
+      required: [start_intent_id, status, limit]
+      properties:
+        start_intent_id: {type: string, format: uuid}
+        status:
+          type: string
+          enum: [REQUESTED, ACCEPTED_FOR_DELIVERY, PROTOCOL_ACKNOWLEDGED, ACTUALLY_STARTED, REJECTED, EXPIRED, RECONCILIATION_REQUIRED]
+        session_id: {type: string, format: uuid}
+        limit: {$ref: "#/components/schemas/ChargingLimitView"}
+
+    ChargingStopRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        reason: {type: string, maxLength: 200}
+
+    ChargingSessionResponse:
+      type: object
+      additionalProperties: false
+      required: [id, start_intent_id, state, start_progress, meter_freshness, soc_freshness, connection_state, connector_freshness, started_at, meter_start_wh, currency, settlement_status, charger, connector, pricing, limit, tax]
+      properties:
+        id: {type: string, format: uuid}
+        start_intent_id: {type: string, format: uuid}
+        state: {type: string, enum: [START_PENDING, ACTIVE, STOP_PENDING, RECONCILIATION_REQUIRED, COMPLETED, FAILED]}
+        start_progress: {type: string, enum: [REQUESTED, ACCEPTED_FOR_DELIVERY, PROTOCOL_ACKNOWLEDGED, ACTUALLY_STARTED, REJECTED, EXPIRED, RECONCILIATION_REQUIRED]}
+        stop_progress: {type: string}
+        latest_meter_wh: {type: integer, format: int64}
+        consumed_wh: {type: integer, format: int64, minimum: 0}
+        meter_observed_at: {type: string, format: date-time}
+        meter_freshness: {type: string, enum: [FRESH, STALE, UNKNOWN]}
+        soc_percent: {type: string, pattern: "^[0-9]+(?:\\.[0-9]{1,3})?$", description: "Optional actual charger-observed OCPP state of charge percentage; never estimated or defaulted."}
+        soc_observed_at: {type: string, format: date-time, description: "Timestamp of the latest accepted SoC observation, never refreshed by energy-only meter facts."}
+        soc_freshness: {type: string, enum: [FRESH, STALE, UNKNOWN], description: "SoC freshness is evaluated independently from meter_freshness using the MeterValues stale horizon."}
+        connection_state: {type: string, enum: [ONLINE, OFFLINE, UNKNOWN]}
+        connection_observed_at: {type: string, format: date-time}
+        connector_ocpp_status: {type: string}
+        connector_observed_at: {type: string, format: date-time}
+        connector_freshness: {type: string, enum: [FRESH, STALE, UNKNOWN]}
+        completed_at: {type: string, format: date-time}
+        started_at: {type: string, format: date-time}
+        meter_start_wh: {type: integer, format: int64}
+        meter_stop_wh: {type: integer, format: int64}
+        total_kwh: {type: string, pattern: "^[0-9]+(?:\\.[0-9]{1,3})?$", description: Present only after a completed session has final persisted energy.}
+        total_amount: {type: string, pattern: "^[0-9]+(?:\\.[0-9]{1,2})?$", description: Present only after a completed session has final persisted settlement.}
+        currency: {type: string, pattern: "^[A-Z]{3}$"}
+        settlement_status: {type: string}
+        stop_reason: {type: string, description: Legacy compatibility projection of the charger-reported OCPP stop reason when available.}
+        stop: {$ref: "#/components/schemas/ChargingSessionStop"}
+        charger: {$ref: "#/components/schemas/ChargingSessionCharger"}
+        connector: {$ref: "#/components/schemas/ChargingSessionConnector"}
+        pricing: {$ref: "#/components/schemas/ChargingSessionPricing"}
+        limit: {$ref: "#/components/schemas/ChargingLimitView"}
+        tax: {$ref: "#/components/schemas/ChargingSessionTax"}
+        financial: {$ref: "#/components/schemas/ChargingSessionFinancial"}
+        invoice: {$ref: "#/components/schemas/ChargingSessionInvoiceSummary"}
+
+    CustomerLiveChargingSessionListResponse:
+      type: object
+      additionalProperties: false
+      required: [sessions, as_of]
+      properties:
+        sessions:
+          type: array
+          description: Complete replaceable collection of this authenticated customer's currently operational materialized sessions. Each unfinished session has projected_amount calculated from its immutable tariff and tax snapshots at this response's common as_of time.
+          items: {$ref: "#/components/schemas/ChargingSessionResponse"}
+        as_of:
+          type: string
+          format: date-time
+          description: One CMS timestamp shared by all time-derived projected amounts in this collection frame.
+
+    ChargingSessionHistoryResponse:
+      type: object
+      additionalProperties: false
+      required: [sessions, has_more]
+      properties:
+        sessions:
+          type: array
+          items: {$ref: "#/components/schemas/ChargingSessionHistoryItem"}
+        next_before: {type: string, format: date-time}
+        next_before_id: {type: string, format: uuid}
+        has_more: {type: boolean}
+
+    CustomerSessionRatingRequest:
+      type: object
+      additionalProperties: false
+      required: [overall_rating]
+      properties:
+        overall_rating: {type: integer, minimum: 1, maximum: 5}
+        station_rating: {type: integer, minimum: 1, maximum: 5, nullable: true}
+        charger_rating: {type: integer, minimum: 1, maximum: 5, nullable: true}
+        reason: {type: string, maxLength: 1000, nullable: true, description: "Untrusted plain text. Blank or whitespace-only values are stored as absent; render as text, never HTML."}
+
+    CustomerSessionRating:
+      type: object
+      additionalProperties: false
+      required: [id, session_id, overall_rating, created_at, updated_at]
+      properties:
+        id: {type: string, format: uuid}
+        session_id: {type: string, format: uuid}
+        overall_rating: {type: integer, minimum: 1, maximum: 5}
+        station_rating: {type: integer, minimum: 1, maximum: 5, nullable: true}
+        charger_rating: {type: integer, minimum: 1, maximum: 5, nullable: true}
+        reason: {type: string, nullable: true}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+
+    ChargingSessionHistoryItem:
+      type: object
+      additionalProperties: false
+      required: [id, state, started_at, currency, settlement_status, charger, connector]
+      properties:
+        id: {type: string, format: uuid}
+        state: {type: string, enum: [START_PENDING, ACTIVE, STOP_PENDING, RECONCILIATION_REQUIRED, COMPLETED, FAILED]}
+        started_at: {type: string, format: date-time}
+        completed_at: {type: string, format: date-time}
+        consumed_wh: {type: integer, format: int64, minimum: 0}
+        total_kwh: {type: string, pattern: "^[0-9]+(?:\\.[0-9]{1,3})?$", description: Present only after a completed session has final persisted energy.}
+        total_amount: {type: string, pattern: "^[0-9]+(?:\\.[0-9]{1,2})?$", description: Present only after a completed session has final persisted settlement.}
+        currency: {type: string, pattern: "^[A-Z]{3}$"}
+        settlement_status: {type: string}
+        stop: {$ref: "#/components/schemas/ChargingSessionStop"}
+        initial_soc_percent: {type: string, pattern: "^[0-9]+(?:\\.[0-9]{1,3})?$", description: First actual SoC observed during the session; absent if no SoC was reported.}
+        final_soc_percent: {type: string, pattern: "^[0-9]+(?:\\.[0-9]{1,3})?$", description: "Last observed SoC, not necessarily a stop-time observation."}
+        soc_observed_at: {type: string, format: date-time, description: Timestamp of final_soc_percent.}
+        charger: {$ref: "#/components/schemas/ChargingSessionCharger"}
+        connector: {$ref: "#/components/schemas/ChargingSessionConnector"}
+        invoice: {$ref: "#/components/schemas/ChargingSessionInvoiceSummary"}
+
+    CustomerRatingHistoryItem:
+      type: object
+      additionalProperties: false
+      required: [rating, session]
+      properties:
+        rating: {$ref: "#/components/schemas/CustomerSessionRating"}
+        session: {$ref: "#/components/schemas/ChargingSessionHistoryItem"}
+
+    CustomerRatingHistoryResponse:
+      type: object
+      additionalProperties: false
+      required: [ratings, has_more]
+      properties:
+        ratings: {type: array, items: {$ref: "#/components/schemas/CustomerRatingHistoryItem"}}
+        next_before: {type: string, format: date-time}
+        next_before_id: {type: string, format: uuid}
+        next_cursor_value: {type: string}
+        next_cursor_id: {type: string, format: uuid}
+        has_more: {type: boolean}
+
+    ChargingSessionInvoiceSummary:
+      type: object
+      additionalProperties: false
+      required: [state]
+      description: Customer-safe invoice artifact lifecycle. It is separate from settlement and never exposes delivery state, a filesystem path, or an issuance snapshot.
+      properties:
+        state: {type: string, enum: [NOT_AVAILABLE, PENDING, READY, FAILED]}
+        invoice_id: {type: string, format: uuid, nullable: true}
+        invoice_number: {type: string, nullable: true, example: "INV/26-27/000001"}
+        issued_at: {type: string, format: date-time, nullable: true}
+        ready_at: {type: string, format: date-time, nullable: true}
+        download_available: {type: boolean, description: True only for an integrity-ready artifact.}
+
+    CPOChargingSessionInvoiceSummary:
+      type: object
+      additionalProperties: false
+      required: [state]
+      description: CPO-safe invoice artifact and email-delivery lifecycle. It never exposes a filesystem path or issuance snapshot.
+      properties:
+        state: {type: string, enum: [NOT_AVAILABLE, PENDING, READY, FAILED]}
+        invoice_id: {type: string, format: uuid, nullable: true}
+        invoice_number: {type: string, nullable: true, example: "INV/26-27/000001"}
+        issued_at: {type: string, format: date-time, nullable: true}
+        ready_at: {type: string, format: date-time, nullable: true}
+        download_available: {type: boolean, description: True only for an integrity-ready artifact.}
+        delivery_status: {type: string, enum: [PENDING, SENDING, SENT, FAILED, AMBIGUOUS], nullable: true, description: CPO-only email-delivery state. AMBIGUOUS is never automatically replayed.}
+
+    RecoverInvoiceDeliveryRequest:
+      type: object
+      additionalProperties: false
+      required: [confirm_duplicate_delivery]
+      properties:
+        confirm_duplicate_delivery: {type: boolean, description: Must be true to acknowledge that a prior SMTP outcome may already have delivered the email.}
+
+    InvoiceDeliveryRecovery:
+      type: object
+      additionalProperties: false
+      required: [invoice_id, delivery_status, queued]
+      properties:
+        invoice_id: {type: string, format: uuid}
+        previous_status: {type: string, enum: [PENDING, SENDING, SENT, FAILED, AMBIGUOUS], nullable: true}
+        delivery_status: {type: string, enum: [PENDING]}
+        queued: {type: boolean, description: True when this call queued a new worker attempt; false when one was already pending.}
+
+    ChargingSessionStop:
+      type: object
+      additionalProperties: false
+      description: Authoritative stop provenance. A requested reason explains why CMS/HAL requested a stop; ocpp_reason is the charger-reported OCPP StopTransaction.reason. Remote reports delivery mechanism, not the business reason. Missing requested fields are valid for charger-originated stops.
+      properties:
+        requested_initiator: {type: string, nullable: true, description: "Actor or automatic limit policy that requested a stop, when a stop request existed."}
+        requested_reason: {type: string, nullable: true, description: "Machine-readable reason the stop was requested, when known."}
+        ocpp_reason: {type: string, nullable: true, description: Charger-reported OCPP StopTransaction.reason; Remote alone does not identify the business reason.}
+
+    ChargingSessionCharger:
+      type: object
+      additionalProperties: false
+      required: [id, charger_id, name]
+      properties:
+        id: {type: string, format: uuid}
+        charger_id: {type: string, pattern: "^[a-z0-9]{6}$"}
+        name: {type: string}
+        hub: {$ref: "#/components/schemas/ChargingSessionHub"}
+
+    ChargingSessionHub:
+      type: object
+      additionalProperties: false
+      required: [id, name, address]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        address: {type: string}
+
+    ChargingSessionConnector:
+      type: object
+      additionalProperties: false
+      required: [id, number, type]
+      properties:
+        id: {type: string, format: uuid}
+        number: {type: integer, minimum: 1}
+        type: {type: string}
+
+    ChargingSessionPricing:
+      type: object
+      additionalProperties: false
+      required: [currency]
+      properties:
+        price_per_unit: {type: string, pattern: "^[0-9]+(?:\\.[0-9]+)?$", description: "Present for corrected snapshots together with tariff_type, price_type, and applicable units."}
+        legacy_price_per_kwh: {type: string, pattern: "^[0-9]+(?:\\.[0-9]+)?$", description: Present only for pre-correction snapshots that explicitly stored a per-kWh amount.}
+        tariff_type: {type: string, enum: [fixed]}
+        price_type: {type: string, enum: [sessions, time, energy]}
+        units:
+          type: string
+          enum: [minutes, kwh, watt/hour]
+          description: watt/hour is retained only for a historical snapshot written before the kWh correction and preserves its original per-Wh meaning.
+        idle_fee_per_minute:
+          type: string
+          pattern: "^[0-9]+(?:\\.[0-9]+)?$"
+          description: Historical audit value only; idle fees are not supported or billed.
+        currency: {type: string, pattern: "^[A-Z]{3}$"}
+
+    ChargingSessionTax:
+      type: object
+      additionalProperties: false
+      properties:
+        sgst_rate: {type: string, pattern: "^[0-9]+(?:\\.[0-9]+)?$"}
+        cgst_rate: {type: string, pattern: "^[0-9]+(?:\\.[0-9]+)?$"}
+        igst_rate: {type: string, pattern: "^[0-9]+(?:\\.[0-9]+)?$"}
+
+    ChargingSessionFinancial:
+      type: object
+      additionalProperties: false
+      required: [wallet_transaction_id, payment_id, amount, currency, payment_method, payment_status]
+      properties:
+        wallet_transaction_id: {type: string, format: uuid}
+        payment_id: {type: string, format: uuid}
+        amount: {type: string, pattern: "^[0-9]+(?:\\.[0-9]{1,2})?$"}
+        currency: {type: string, pattern: "^[A-Z]{3}$"}
+        payment_method: {type: string}
+        payment_status: {type: string, enum: [PENDING, COMPLETED, FAILED, REVERSED]}
+
+    HALFactEnvelope:
+      type: object
+      additionalProperties: false
+      required: [fact_id, fact_type, schema_version, occurred_at, producer, immutable_content_sha256, payload]
+      properties:
+        fact_id: {type: string, format: uuid}
+        fact_type: {type: string, enum: [charger.connection.updated, connector.status.updated, command.updated, transaction.started, transaction.meter, transaction.completed]}
+        schema_version: {type: integer, enum: [1]}
+        occurred_at: {type: string, format: date-time}
+        producer: {type: string, enum: [ocpp-hal-go-new]}
+        immutable_content_sha256: {type: string, pattern: "^[a-f0-9]{64}$"}
+        payload: {type: object, additionalProperties: true}
+
+    CpoSettings:
+      type: object
+      additionalProperties: false
+      required: [wallet_min_balance, wallet_buffer_min_balance]
+      properties:
+        invoice_logo:
+          type: string
+          nullable: true
+        invoice_note:
+          type: string
+          nullable: true
+        wallet_min_balance:
+          type: integer
+          minimum: 0
+          description: Whole-currency balance required before a new charging session may start.
+        wallet_buffer_min_balance:
+          type: integer
+          minimum: 0
+          description: Whole-currency amount withheld from affordability for each new charging session.
+
+    GetCpoSettingsResponse:
+      $ref: "#/components/schemas/CpoSettings"
+
+    CreateOrUpdateCpoSettingsMultipartRequest:
+      type: object
+      properties:
+        invoice_note:
+          type: string
+          description: Optional note printed on invoices.
+        invoice_logo:
+          type: string
+          format: binary
+          description: Invoice logo file (e.g., JPEG, PNG).
+        wallet_min_balance:
+          type: integer
+          minimum: 0
+          description: Optional non-negative whole-currency admission threshold.
+        wallet_buffer_min_balance:
+          type: integer
+          minimum: 0
+          description: Optional non-negative whole-currency amount removed from usable balance at each start.
+
+    FleetOperationsResponse:
+      type: object
+      required: [fleet]
+      properties:
+        fleet:
+          type: object
+          required: [cpo_id, total_chargers, online_chargers, offline_chargers, unknown_chargers, available_connectors, charging_connectors, faulted_connectors, active_sessions]
+          properties:
+            cpo_id: {type: string, format: uuid}
+            total_chargers: {type: integer, format: int64}
+            online_chargers: {type: integer, format: int64}
+            offline_chargers: {type: integer, format: int64}
+            unknown_chargers: {type: integer, format: int64}
+            available_connectors: {type: integer, format: int64}
+            charging_connectors: {type: integer, format: int64}
+            faulted_connectors: {type: integer, format: int64}
+            active_sessions: {type: integer, format: int64}
+
+    OperationalChargerResponse:
+      type: object
+      required: [charger, live]
+      properties:
+        charger: {$ref: "#/components/schemas/ChargerResponse"}
+        live:
+          type: object
+          required: [charger, connectors]
+          properties:
+            charger:
+              type: object
+              required: [charger_id, cpo_id, connection_state, connection_freshness]
+              properties:
+                charger_id: {type: string, format: uuid}
+                cpo_id: {type: string, format: uuid}
+                connection_state: {type: string, enum: [ONLINE, OFFLINE, UNKNOWN]}
+                connection_freshness: {type: string, enum: [FRESH, STALE, UNKNOWN]}
+                connection_observed_at: {type: string, format: date-time, nullable: true}
+                connection_sequence: {type: integer, format: int64, nullable: true}
+                connection_generation: {type: integer, format: int64, nullable: true}
+            connectors:
+              type: array
+              items:
+                type: object
+                required: [connector_id, charger_id, cpo_id, availability, freshness, parent_connection_state]
+                properties:
+                  connector_id: {type: string, format: uuid}
+                  charger_id: {type: string, format: uuid}
+                  cpo_id: {type: string, format: uuid}
+                  last_ocpp_status: {type: string, nullable: true}
+                  availability: {type: string, enum: [AVAILABLE, CHARGING, FAULTED, UNAVAILABLE, UNKNOWN]}
+                  freshness: {type: string, enum: [FRESH, STALE, UNKNOWN]}
+                  observed_at: {type: string, format: date-time, nullable: true}
+                  status_sequence: {type: integer, format: int64, nullable: true}
+                  parent_connection_state: {type: string, enum: [ONLINE, OFFLINE, UNKNOWN]}
+
+    ChargerLiveDetail:
+      type: object
+      additionalProperties: false
+      required: [charger, connectors]
+      properties:
+        charger:
+          type: object
+          additionalProperties: false
+          required: [charger_id, cpo_id, connection_state, connection_freshness]
+          properties:
+            charger_id: {type: string, format: uuid}
+            cpo_id: {type: string, format: uuid}
+            connection_state: {type: string, enum: [ONLINE, OFFLINE, UNKNOWN]}
+            connection_freshness: {type: string, enum: [FRESH, STALE, UNKNOWN]}
+            connection_observed_at: {type: string, format: date-time, nullable: true}
+            connection_sequence: {type: integer, format: int64, nullable: true}
+            connection_generation: {type: integer, format: int64, nullable: true}
+        connectors:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [connector_id, charger_id, cpo_id, availability, freshness, parent_connection_state]
+            properties:
+              connector_id: {type: string, format: uuid}
+              charger_id: {type: string, format: uuid}
+              cpo_id: {type: string, format: uuid}
+              last_ocpp_status: {type: string, nullable: true}
+              availability: {type: string, enum: [AVAILABLE, CHARGING, FAULTED, UNAVAILABLE, UNKNOWN]}
+              freshness: {type: string, enum: [FRESH, STALE, UNKNOWN]}
+              observed_at: {type: string, format: date-time, nullable: true}
+              status_sequence: {type: integer, format: int64, nullable: true}
+              parent_connection_state: {type: string, enum: [ONLINE, OFFLINE, UNKNOWN]}
+    CPOCustomerIntelligenceResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - cpo
+        - metrics
+        - top_customers
+      properties:
+        cpo:
+          $ref: "#/components/schemas/CPOInfo"
+        metrics:
+          $ref: "#/components/schemas/IntelligenceMetrics"
+        top_customers:
+          type: array
+          items:
+            $ref: "#/components/schemas/TopCustomer"
+
+    CPOInfo:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - business_name
+      properties:
+        id:
+          type: string
+          format: uuid
+        business_name:
+          type: string
+
+    IntelligenceMetrics:
+      type: object
+      additionalProperties: false
+      required:
+        - total_app_users
+        - active_users
+        - monthly_active_users
+        - charging_customers
+        - total_sessions
+        - energy_consumed_kwh
+        - customer_revenue
+        - repeat_customer_rate
+        - customer_retention
+      properties:
+        total_app_users:
+          type: integer
+          format: int64
+        active_users:
+          type: integer
+          format: int64
+        monthly_active_users:
+          type: integer
+          format: int64
+        charging_customers:
+          type: integer
+          format: int64
+        total_sessions:
+          type: integer
+          format: int64
+        energy_consumed_kwh:
+          type: number
+          format: double
+        customer_revenue:
+          type: number
+          format: double
+        repeat_customer_rate:
+          type: number
+          format: double
+          description: Percentage of customers with more than one session.
+        customer_retention:
+          type: number
+          format: double
+          description: Percentage of users active in both current and previous period.
+
+    TopCustomer:
+      type: object
+      additionalProperties: false
+      required:
+        - rank
+        - user_id
+        - name
+        - sessions
+        - energy_kwh
+        - spend
+        - chargers_used
+      properties:
+        rank:
+          type: integer
+        user_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        sessions:
+          type: integer
+          format: int64
+        energy_kwh:
+          type: number
+          format: double
+        spend:
+          type: number
+          format: double
+        chargers_used:
+          type: integer
+          format: int64
+          description: Number of distinct chargers used.
+
+    ErrorEnvelope:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          type: object
+          additionalProperties: false
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              description: Stable machine-readable code.
+            message:
+              type: string
+              description: Safe human-readable explanation.
+    ChargerTransactionView:
+      type: object
+      properties:
+        transaction_id:
+          type: string
+          format: uuid
+          description: Backward-compatible CMS session ID; use session_id explicitly in new clients.
+        session_id:
+          type: string
+          format: uuid
+        ocpp_transaction_id:
+          type: integer
+          format: int64
+        hal_transaction_id:
+          type: string
+          format: uuid
+          nullable: true
+        payment_status:
+          $ref: "#/components/schemas/FinancialStatus"
+        billed_amount:
+          type: string
+          format: decimal
+        charger_id:
+          type: string
+          description: Human-readable CPO charger code.
+        ocpp_identity:
+          type: string
+        charger_name:
+          type: string
+        duration:
+          type: string
+        hub:
+          type: string
+        hub_id:
+          type: string
+          format: uuid
+          nullable: true
+        hub_address:
+          type: string
+        connector_number:
+          type: integer
+          nullable: true
+        connector_type:
+          type: string
+        tariff:
+          type: string
+          format: decimal
+        usage_kwh:
+          type: string
+          format: decimal
+        owner:
+          type: string
+        host_details:
+          $ref: "#/components/schemas/HostDetailsView"
+        customer_details:
+          $ref: "#/components/schemas/CustomerDetailsView"
+        timestamp:
+          type: string
+          format: date-time
+        reason:
+          type: string
+          nullable: true
+          description: Legacy compatibility projection of the charger-reported OCPP stop reason when available.
+        stop:
+          $ref: "#/components/schemas/ChargingSessionStop"
+        session_status:
+          $ref: "#/components/schemas/SessionStatus"
+        settlement_status:
+          type: string
+        reconciliation_required:
+          type: boolean
+        invoice:
+          $ref: "#/components/schemas/CPOChargingSessionInvoiceSummary"
+      required:
+        - transaction_id
+        - session_id
+        - ocpp_transaction_id
+        - payment_status
+        - billed_amount
+        - charger_id
+        - ocpp_identity
+        - charger_name
+        - duration
+        - hub
+        - tariff
+        - usage_kwh
+        - owner
+        - host_details
+        - customer_details
+        - timestamp
+        - session_status
+        - settlement_status
+        - reconciliation_required
+
+    HostDetailsView:
+      type: object
+      properties:
+        name:
+          type: string
+        phone:
+          type: string
+      required:
+        - name
+        - phone
+
+    CustomerDetailsView:
+      type: object
+      properties:
+        name:
+          type: string
+        email:
+          type: string
+          format: email
+        phone:
+          type: string
+      required:
+        - name
+        - email
+
+    ChargerTransactionListResponse:
+      type: object
+      properties:
+        transactions:
+          type: array
+          items:
+            $ref: "#/components/schemas/ChargerTransactionView"
+        next_before:
+          type: string
+          format: date-time
+        next_before_id:
+          type: string
+          format: uuid
+        has_more:
+          type: boolean
+      required:
+        - transactions
+        - has_more
+    WalletTransactionView:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - customer_id
+        - customer_name
+        - customer_email
+        - amount
+        - currency
+        - transaction_type
+        - status
+        - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        customer_id:
+          type: string
+          format: uuid
+        customer_name:
+          type: string
+        customer_email:
+          type: string
+          format: email
+        amount:
+          type: string
+          description: Exact decimal amount.
+          pattern: "^[0-9]+(?:\\.[0-9]{1,4})?$"
+        currency:
+          type: string
+          example: INR
+        transaction_type:
+          type: string
+          enum: [CREDIT, DEBIT]
+        status:
+          type: string
+          enum: [PENDING, COMPLETED, FAILED, REVERSED]
+        description:
+          type: string
+          nullable: true
+        session_id:
+          type: string
+          format: uuid
+          nullable: true
+        recharge_order_id:
+          type: string
+          format: uuid
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+        invoice:
+          $ref: "#/components/schemas/CPOChargingSessionInvoiceSummary"
+
+    WalletTransactionListResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - transactions
+        - has_more
+      properties:
+        transactions:
+          type: array
+          items:
+            $ref: "#/components/schemas/WalletTransactionView"
+        next_before:
+          type: string
+          format: date-time
+          nullable: true
+        next_before_id:
+          type: string
+          format: uuid
+          nullable: true
+        has_more:
+          type: boolean
+    Vehicle:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - customer_id
+        - customer_name
+        - customer_email
+        - vehicle_number
+        - date_added
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        customer_id:
+          type: string
+          format: uuid
+        customer_name:
+          type: string
+        customer_email:
+          type: string
+          format: email
+        vehicle_number:
+          type: string
+        type:
+          type: string
+          nullable: true
+        make:
+          type: string
+          nullable: true
+        model:
+          type: string
+          nullable: true
+        last_charged:
+          type: string
+          format: date-time
+          nullable: true
+        date_added:
+          type: string
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    VehicleListResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - vehicles
+        - has_more
+      properties:
+        vehicles:
+          type: array
+          items:
+            $ref: "#/components/schemas/Vehicle"
+        next_before:
+          type: string
+          format: date-time
+          nullable: true
+        next_before_id:
+          type: string
+          format: uuid
+          nullable: true
+        has_more:
+          type: boolean
+            
+    ChargingSessionCustomerView:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        email:
+          type: string
+          format: email
+        phone:
+          type: string
+          nullable: true
+      required:
+        - id
+        - name
+        - email
+    ChargingSessionChargerView:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        charger_id:
+          type: string
+        ocpp_identity:
+          type: string
+        name:
+          type: string
+        hub_id:
+          type: string
+          format: uuid
+          nullable: true
+        hub_name:
+          type: string
+          nullable: true
+        hub_address:
+          type: string
+          nullable: true
+        max_power_kw:
+          type: number
+          format: double
+        vendor:
+          type: string
+        model:
+          type: string
+      required:
+        - id
+        - charger_id
+        - ocpp_identity
+        - name
+    ChargingSessionConnectorView:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        number:
+          type: integer
+        connector_type:
+          type: string
+        connector_total_capacity:
+          type: number
+          format: double
+      required:
+        - id
+        - number
+    ChargingSessionView:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        transaction_id:
+          type: integer
+          format: int64
+        customer:
+          $ref: "#/components/schemas/ChargingSessionCustomerView"
+        charger:
+          $ref: "#/components/schemas/ChargingSessionChargerView"
+        connector:
+          $ref: "#/components/schemas/ChargingSessionConnectorView"
+        start_time:
+          type: string
+          format: date-time
+        end_time:
+          type: string
+          format: date-time
+          nullable: true
+        total_kwh:
+          type: string
+        total_amount:
+          type: string
+        projected_amount:
+          $ref: "#/components/schemas/ExactDecimal"
+          description: Present while settlement is not yet final; current accrued charge projected from the immutable tariff and tax snapshots.
+        currency:
+          type: string
+        status:
+          $ref: "#/components/schemas/SessionStatus"
+        stop_reason:
+          type: string
+          nullable: true
+          description: Legacy compatibility projection of the charger-reported OCPP stop reason when available.
+        stop:
+          $ref: "#/components/schemas/ChargingSessionStop"
+        initial_soc_percent:
+          type: string
+          nullable: true
+          description: First actual charger-observed SoC during this session.
+        final_soc_percent:
+          type: string
+          nullable: true
+          description: Last observed SoC; it is not guaranteed to be a stop-time reading.
+        soc_observed_at:
+          type: string
+          format: date-time
+          nullable: true
+        price_per_unit:
+          $ref: "#/components/schemas/ExactDecimal"
+          description: Frozen session-time tariff price per billable unit. Current tariff data is only a legacy fallback when no usable snapshot exists.
+        unit:
+          type: string
+          enum: [kwh, minutes]
+          nullable: true
+          description: Frozen tariff unit when the billing dimension has one. Omitted for a per-session tariff.
+        start_criteria:
+          type: string
+          enum: [AUTO, ENERGY, TIME, MONEY]
+          nullable: true
+          description: Customer-selected charging-limit type from the durable start intent, independent of the tariff billing dimension.
+        requested_limit_value:
+          $ref: "#/components/schemas/ExactDecimal"
+          nullable: true
+          description: Customer-requested limit value for start_criteria. It is absent for legacy sessions without a start intent.
+        sgst_percent:
+          $ref: "#/components/schemas/ExactDecimal"
+          description: Frozen session-time SGST rate. Current hub GST is only a legacy fallback when the tax snapshot is unusable.
+        cgst_percent:
+          $ref: "#/components/schemas/ExactDecimal"
+          description: Frozen session-time CGST rate. Current hub GST is only a legacy fallback when the tax snapshot is unusable.
+        igst_percent:
+          $ref: "#/components/schemas/ExactDecimal"
+          description: Frozen session-time IGST rate. Current hub GST is only a legacy fallback when the tax snapshot is unusable.
+        created_at:
+          type: string
+          format: date-time
+
+    SessionStatus:
+      type: string
+      enum: [START_PENDING, ACTIVE, STOP_PENDING, RECONCILIATION_REQUIRED, COMPLETED, FAILED]
+      description: Durable charging-session lifecycle status.
+
+    FinancialStatus:
+      type: string
+      enum: [PENDING, COMPLETED, FAILED, REVERSED, REFUNDED]
+      description: Financial status of a transaction.
+
+    ChargingSessionListResponse:
+      type: object
+      additionalProperties: false
+      required: [sessions, has_more, sort_by, sort_order]
+      properties:
+        sessions:
+          type: array
+          items:
+            $ref: "#/components/schemas/ChargingSessionView"
+
+        # ---- generic keyset cursor (new) ----
+        next_cursor_value:
+          type: string
+          nullable: true
+          description: |
+            Sort value of the last row. Send back as `cursor_value` on the
+            next request. For `created_at` and `start_time` it is RFC3339Nano.
+            For `end_time` it is RFC3339Nano or `null` for an open session.
+            For `usage` it is a decimal string; for `duration` it is whole
+            seconds.
+        next_cursor_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: |
+            UUID tie-breaker of the last row. Send back as `cursor_id`.
+
+        # ---- sort echo (new) ----
+        sort_by:
+          type: string
+          enum: [created_at, start_time, end_time, duration, usage]
+        sort_order:
+          type: string
+          enum: [asc, desc]
+
+        as_of:
+          type: string
+          format: date-time
+          nullable: true
+          description: Returned for duration sorting or duration filters. Send it unchanged on every continuation page so open-session durations stay fixed for the page chain.
+
+        # ---- legacy cursor (kept for backward compat) ----
+        next_before:
+          type: string
+          format: date-time
+          nullable: true
+          deprecated: true
+          description: Deprecated compatibility cursor for the default `created_at DESC` list. It is emitted on an initial/default or legacy page when more rows exist.
+        next_before_id:
+          type: string
+          format: uuid
+          nullable: true
+          deprecated: true
+          description: Deprecated UUID tie-breaker paired with `next_before`.
+
+        has_more:
+          type: boolean
+    AssignGSTToHubRequest:
+      type: object
+      required:
+        - gst_id
+      properties:
+        gst_id:
+          type: string
+          format: uuid
+          description: "The ID of the GST profile to assign."
+    AnalyticsResponse:
+      type: object
+      additionalProperties: false
+      required: [total_chargers, total_connectors, total_revenue, total_usage, total_sessions]
+      properties:
+        total_chargers: {type: integer, format: int64, minimum: 0}
+        total_connectors: {type: integer, format: int64, minimum: 0}
+        total_revenue: {type: string, pattern: "^[0-9]+(?:\\.[0-9]{1,2})?$"}
+        total_usage: {type: string, pattern: "^[0-9]+(?:\\.[0-9]{1,3})?$"}
+        total_sessions: {type: integer, format: int64, minimum: 0}
+    HubAnalyticsResponse:
+      type: object
+      additionalProperties: false
+      required: [hub, analytics, chargers]
+      properties:
+        hub:
+          $ref: "#/components/schemas/Hub"
+        analytics:
+          $ref: "#/components/schemas/AnalyticsResponse"
+        chargers:
+          $ref: "#/components/schemas/ChargerListResponse"
+
+    CPOAssetsOverview:
+      type: object
+      additionalProperties: false
+      required: [cpos]
+      properties:
+        cpos:
+          type: array
+          items:
+            $ref: "#/components/schemas/CPOWithAssets"
+
+    CPOWithAssets:
+      type: object
+      additionalProperties: false
+      required: [id, business_name, hubs, chargers]
+      properties:
+        id: {type: string, format: uuid}
+        business_name: {type: string}
+        hubs:
+          type: array
+          items:
+            $ref: "#/components/schemas/HubInfo"
+        chargers:
+          type: array
+          items:
+            $ref: "#/components/schemas/ChargerInfo"
+
+    HubInfo:
+      type: object
+      additionalProperties: false
+      required: [id, name, status, created_at]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        status: {type: string}
+        created_at: {type: string, format: date-time}
+
+    ChargerInfo:
+      type: object
+      additionalProperties: false
+      required: [id, charger_id, status, created_at]
+      properties:
+        id: {type: string, format: uuid}
+        charger_id: {type: string}
+        status: {type: string}
+        created_at: {type: string, format: date-time}
+        
+    CustomerRatingView:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - cpo_id
+        - customer_id
+        - customer_name
+        - customer_email
+        - charger_id
+        - charger_code
+        - charger_name
+        - overall_rating
+        - created_at
+        - updated_at
+      properties:
+        id: {type: string, format: uuid}
+        cpo_id: {type: string, format: uuid}
+        customer_id: {type: string, format: uuid}
+        customer_name: {type: string}
+        customer_email: {type: string, format: email}
+        charger_id: {type: string, format: uuid, description: Internal charger UUID.}
+        charger_code: {type: string, description: Six-character public charger ID.}
+        charger_name: {type: string}
+        hub_id: {type: string, format: uuid, nullable: true}
+        hub_name: {type: string, nullable: true}
+        session_id: {type: string, format: uuid, nullable: true}
+        overall_rating: {type: integer, minimum: 1, maximum: 5}
+        station_rating: {type: integer, minimum: 1, maximum: 5, nullable: true}
+        charger_rating: {type: integer, minimum: 1, maximum: 5, nullable: true}
+        reason: {type: string, maxLength: 1000, nullable: true}
+        session:
+          $ref: "#/components/schemas/CustomerRatingSession"
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+
+    CustomerRatingListResponse:
+      type: object
+      additionalProperties: false
+      required: [ratings, has_more]
+      properties:
+        ratings:
+          type: array
+          items:
+            $ref: "#/components/schemas/CustomerRatingView"
+        next_before: {type: string, format: date-time, nullable: true}
+        next_before_id: {type: string, format: uuid, nullable: true}
+        next_cursor_value: {type: string, nullable: true}
+        next_cursor_id: {type: string, format: uuid, nullable: true}
+        has_more: {type: boolean}
+
+    CustomerRatingSession:
+      type: object
+      additionalProperties: false
+      required: [id, status, start_time, total_kwh, total_amount, currency, settlement_status]
+      properties:
+        id: {type: string, format: uuid}
+        status: {type: string}
+        start_time: {type: string, format: date-time}
+        end_time: {type: string, format: date-time, nullable: true}
+        total_kwh: {type: string}
+        total_amount: {type: string}
+        currency: {type: string, pattern: "^[A-Z]{3}$"}
+        settlement_status: {type: string}
+        connector:
+          type: object
+          nullable: true
+          properties:
+            id: {type: string, format: uuid}
+            number: {type: integer}
+            type: {type: string}
+
+    DriverSignupRequest:
+      type: object
+      additionalProperties: false
+      required: [email, password, full_name]
+      properties:
+        email: {type: string, format: email, maxLength: 320}
+        password: {type: string, minLength: 10, maxLength: 128, writeOnly: true}
+        full_name: {type: string, minLength: 1, maxLength: 255}
+        phone: {type: string, pattern: "^\\+?[0-9]{7,15}$", maxLength: 16}
+
+    DriverSignupResponse:
+      type: object
+      additionalProperties: false
+      required: [driver_id, cpo_id]
+      properties:
+        driver_id: {type: string, format: uuid}
+        cpo_id: {type: string, format: uuid}
+
+    DriverLoginRequest:
+      type: object
+      additionalProperties: false
+      required: [email, password]
+      properties:
+        email: {type: string, format: email, maxLength: 320}
+        password: {type: string, minLength: 1, maxLength: 128, writeOnly: true}
+
+    DriverTokenResponse:
+      type: object
+      additionalProperties: false
+      required: [access_token, access_token_expires_at, refresh_token, session_expires_at, token_type, driver_id, cpo_id, cpo_app_id]
+      properties:
+        access_token: {type: string}
+        access_token_expires_at: {type: string, format: date-time}
+        refresh_token: {type: string}
+        session_expires_at: {type: string, format: date-time}
+        token_type: {type: string, enum: [Bearer]}
+        driver_id: {type: string, format: uuid}
+        cpo_id: {type: string, format: uuid}
+        cpo_app_id: {type: string}
+
+    DriverAccount:
+      type: object
+      additionalProperties: false
+      required: [id, email, full_name, status, created_at]
+      properties:
+        id: {type: string, format: uuid}
+        email: {type: string, format: email}
+        full_name: {type: string}
+        phone: {type: string}
+        status: {type: string, enum: [ACTIVE, SUSPENDED, CLOSED]}
+        created_at: {type: string, format: date-time}
+        last_login_at: {type: string, format: date-time}
+
+    DriverCPO:
+      type: object
+      additionalProperties: false
+      required: [id, business_name, app_id]
+      properties:
+        id: {type: string, format: uuid}
+        business_name: {type: string}
+        app_id: {type: string}
+
+    DriverMeResponse:
+      type: object
+      additionalProperties: false
+      required: [driver, cpo]
+      properties:
+        driver: {$ref: "#/components/schemas/DriverAccount"}
+        cpo: {$ref: "#/components/schemas/DriverCPO"}
+
+    DriverSession:
+      type: object
+      additionalProperties: false
+      required: [id, user_agent, created_at, last_seen_at, expires_at, is_current]
+      properties:
+        id: {type: string, format: uuid}
+        ip_address: {type: string}
+        user_agent: {type: string, maxLength: 512}
+        created_at: {type: string, format: date-time}
+        last_seen_at: {type: string, format: date-time}
+        expires_at: {type: string, format: date-time}
+        is_current: {type: boolean}
+
+    DriverSessionListResponse:
+      type: object
+      additionalProperties: false
+      required: [sessions]
+      properties:
+        sessions:
+          type: array
+          items: {$ref: "#/components/schemas/DriverSession"}
+
+    DriverApplicationStatus:
+      type: string
+      enum: [DRAFT, SUBMITTED, UNDER_REVIEW, ACTION_REQUIRED, APPROVED, REJECTED, WITHDRAWN, ONBOARDING, ACTIVE]
+      description: ONBOARDING and ACTIVE are reserved for the onboarding slice and not produced yet.
+
+    DriverApplicationSaveRequest:
+      type: object
+      additionalProperties: false
+      required: [expected_version]
+      properties:
+        expected_version: {type: integer, format: int64, minimum: 0}
+        legal_name: {type: string, maxLength: 255}
+        date_of_birth: {type: string, format: date, description: "YYYY-MM-DD; applicant must be 18 to 100 (India date)."}
+        phone: {type: string, pattern: '^\+?[0-9]{7,15}$'}
+        address:
+          type: object
+          additionalProperties: false
+          properties:
+            line1: {type: string, maxLength: 255}
+            line2: {type: string, maxLength: 255}
+            city: {type: string, maxLength: 100}
+            state: {type: string, description: Indian state or union territory name as used by CPO addresses.}
+            pincode: {type: string, pattern: '^[1-9][0-9]{5}$'}
+        emergency_contact:
+          type: object
+          additionalProperties: false
+          properties:
+            name: {type: string, maxLength: 255}
+            phone: {type: string, pattern: '^\+?[0-9]{7,15}$'}
+        driving_experience_years: {type: integer, minimum: 0, maximum: 60}
+
+    DriverApplicationVersionRequest:
+      type: object
+      additionalProperties: false
+      required: [expected_version]
+      properties:
+        expected_version: {type: integer, format: int64, minimum: 0}
+
+    DriverApplicationReasonRequest:
+      type: object
+      additionalProperties: false
+      required: [expected_version]
+      properties:
+        expected_version: {type: integer, format: int64, minimum: 0}
+        reason: {type: string, minLength: 3, maxLength: 1000}
+
+    DriverApplication:
+      type: object
+      additionalProperties: false
+      required: [id, attempt_no, status, version, address, emergency_contact, missing_fields, created_at, updated_at, allowed_actions]
+      properties:
+        id: {type: string, format: uuid}
+        attempt_no: {type: integer, minimum: 1}
+        status: {$ref: "#/components/schemas/DriverApplicationStatus"}
+        version: {type: integer, format: int64, minimum: 1}
+        legal_name: {type: string, nullable: true}
+        date_of_birth: {type: string, format: date, nullable: true}
+        phone: {type: string, nullable: true}
+        address:
+          type: object
+          properties:
+            line1: {type: string, nullable: true}
+            line2: {type: string, nullable: true}
+            city: {type: string, nullable: true}
+            state: {type: string, nullable: true}
+            pincode: {type: string, nullable: true}
+        emergency_contact:
+          type: object
+          properties:
+            name: {type: string, nullable: true}
+            phone: {type: string, nullable: true}
+        driving_experience_years: {type: integer, nullable: true}
+        missing_fields: {type: array, items: {type: string}}
+        submitted_at: {type: string, format: date-time, nullable: true}
+        review_started_at: {type: string, format: date-time, nullable: true}
+        decided_at: {type: string, format: date-time, nullable: true}
+        decision_reason: {type: string, nullable: true, description: Reviewer reason for ACTION_REQUIRED or REJECTED (optional note on APPROVED).}
+        withdrawn_at: {type: string, format: date-time, nullable: true}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+        allowed_actions:
+          type: array
+          items: {type: string, enum: [SAVE, SUBMIT, WITHDRAW, START_NEW_APPLICATION]}
+
+    DriverApplicationHistory:
+      type: object
+      additionalProperties: false
+      required: [application_id, events]
+      properties:
+        application_id: {type: string, format: uuid}
+        events:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [version, to_status, actor_type, occurred_at]
+            properties:
+              version: {type: integer, format: int64}
+              from_status: {type: string, nullable: true}
+              to_status: {type: string}
+              actor_type: {type: string, enum: [DRIVER, CPO_STAFF]}
+              reason: {type: string, nullable: true}
+              occurred_at: {type: string, format: date-time}
+    DriverDocumentType:
+      type: string
+      enum: [DRIVING_LICENCE, EPIC, AADHAAR, PAN]
+    DriverDocumentUploadRequest:
+      type: object
+      additionalProperties: false
+      required: [expected_version, front]
+      properties:
+        expected_version: {type: integer, format: int64, minimum: 0}
+        number: {type: string, maxLength: 64, description: "DRIVING_LICENCE, EPIC or PAN number."}
+        aadhaar_last4: {type: string, pattern: "^[0-9]{4}$", description: "AADHAAR only. Never send the full number."}
+        expiry_date: {type: string, format: date, description: "DRIVING_LICENCE only."}
+        front: {type: string, format: binary}
+        back: {type: string, format: binary}
+    DriverDocumentFile:
+      type: object
+      additionalProperties: false
+      required: [content_type, size_bytes, sha256]
+      properties:
+        content_type: {type: string, enum: [image/jpeg, image/png, application/pdf]}
+        size_bytes: {type: integer}
+        sha256: {type: string}
+    DriverDocument:
+      type: object
+      additionalProperties: false
+      required: [doc_type, status, front, uploaded_at, updated_at]
+      properties:
+        doc_type: {$ref: "#/components/schemas/DriverDocumentType"}
+        status: {type: string, enum: [UPLOADED, VERIFIED, REJECTED]}
+        document_number: {type: string, nullable: true}
+        aadhaar_last4: {type: string, nullable: true}
+        expiry_date: {type: string, format: date, nullable: true}
+        front: {$ref: "#/components/schemas/DriverDocumentFile"}
+        back:
+          nullable: true
+          allOf: [{$ref: "#/components/schemas/DriverDocumentFile"}]
+        uploaded_at: {type: string, format: date-time}
+        reviewed_at: {type: string, format: date-time, nullable: true}
+        rejection_reason: {type: string, nullable: true}
+        updated_at: {type: string, format: date-time}
+    DriverDocuments:
+      type: object
+      additionalProperties: false
+      required: [application_id, application_status, application_version, editable, documents, missing_documents]
+      properties:
+        application_id: {type: string, format: uuid}
+        application_status: {$ref: "#/components/schemas/DriverApplicationStatus"}
+        application_version: {type: integer, format: int64}
+        editable: {type: boolean}
+        documents:
+          type: array
+          items: {$ref: "#/components/schemas/DriverDocument"}
+        missing_documents:
+          type: array
+          items: {type: string}
+    DriverDutyShift:
+      type: object
+      additionalProperties: false
+      required: [id, started_at, auto_end_at, minutes_on_duty]
+      properties:
+        id: {type: string, format: uuid}
+        started_at: {type: string, format: date-time}
+        auto_end_at: {type: string, format: date-time}
+        minutes_on_duty: {type: integer, minimum: 0}
+    DriverWork:
+      type: object
+      additionalProperties: false
+      required: [work_status, version, activated_at, suspended_at, suspension_reason, max_continuous_duty_minutes, duty, allowed_actions]
+      properties:
+        work_status: {type: string, enum: [NOT_APPROVED, ACTIVE, SUSPENDED]}
+        version: {type: integer, format: int64, nullable: true, description: Roster version; null before approval.}
+        activated_at: {type: string, format: date-time, nullable: true}
+        suspended_at: {type: string, format: date-time, nullable: true}
+        suspension_reason: {type: string, nullable: true}
+        max_continuous_duty_minutes: {type: integer, minimum: 60, maximum: 1440}
+        duty:
+          nullable: true
+          allOf:
+            - {$ref: "#/components/schemas/DriverDutyShift"}
+        allowed_actions:
+          type: array
+          items: {type: string, enum: [START_DUTY, END_DUTY]}
+    DriverDutySession:
+      type: object
+      additionalProperties: false
+      required: [id, started_at, auto_end_at, ended_at, end_reason, end_note, duration_minutes]
+      properties:
+        id: {type: string, format: uuid}
+        started_at: {type: string, format: date-time}
+        auto_end_at: {type: string, format: date-time}
+        ended_at: {type: string, format: date-time, nullable: true}
+        end_reason: {type: string, nullable: true, enum: [DRIVER, STAFF, MAX_DURATION, SUSPENDED, ACCOUNT_INACTIVE, COW_UNAVAILABLE]}
+        end_note: {type: string, nullable: true, description: Staff reason when CPO staff ended the shift.}
+        duration_minutes: {type: integer, minimum: 0}
+    DriverDutyPage:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/DriverDutySession"}
+        next_cursor: {type: string, nullable: true}
+    CPOCowDriverSummary:
+      type: object
+      additionalProperties: false
+      required: [id, email, full_name, account_status]
+      properties:
+        id: {type: string, format: uuid}
+        email: {type: string, format: email}
+        full_name: {type: string}
+        account_status: {type: string, enum: [ACTIVE, SUSPENDED, CLOSED]}
+    CPOCowRosterItem:
+      type: object
+      additionalProperties: false
+      required: [driver, status, version, activated_at, suspended_at, on_duty, duty_started_at, duty_auto_end_at, updated_at]
+      properties:
+        driver: {$ref: "#/components/schemas/CPOCowDriverSummary"}
+        status: {type: string, enum: [ACTIVE, SUSPENDED]}
+        version: {type: integer, format: int64}
+        activated_at: {type: string, format: date-time}
+        suspended_at: {type: string, format: date-time, nullable: true}
+        on_duty: {type: boolean}
+        duty_started_at: {type: string, format: date-time, nullable: true}
+        duty_auto_end_at: {type: string, format: date-time, nullable: true}
+        updated_at: {type: string, format: date-time}
+    CPOCowRosterPage:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/CPOCowRosterItem"}
+        next_cursor: {type: string, nullable: true}
+    CPOCowDutySession:
+      allOf:
+        - {$ref: "#/components/schemas/DriverDutySession"}
+        - type: object
+          required: [ended_by_user_id]
+          properties:
+            ended_by_user_id: {type: string, format: uuid, nullable: true}
+    CPOCowDutyPage:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/CPOCowDutySession"}
+        next_cursor: {type: string, nullable: true}
+    CPOCowDriverDetail:
+      type: object
+      additionalProperties: false
+      required:
+        - driver
+        - application_id
+        - status
+        - version
+        - activated_at
+        - activated_by_user_id
+        - suspended_at
+        - suspended_by_user_id
+        - suspension_reason
+        - updated_at
+        - duty
+        - recent_duty
+        - allowed_actions
+        - max_continuous_duty_minutes
+      properties:
+        driver: {$ref: "#/components/schemas/CPOCowDriverSummary"}
+        application_id: {type: string, format: uuid}
+        status: {type: string, enum: [ACTIVE, SUSPENDED]}
+        version: {type: integer, format: int64}
+        activated_at: {type: string, format: date-time}
+        activated_by_user_id: {type: string, format: uuid, nullable: true}
+        suspended_at: {type: string, format: date-time, nullable: true}
+        suspended_by_user_id: {type: string, format: uuid, nullable: true}
+        suspension_reason: {type: string, nullable: true}
+        updated_at: {type: string, format: date-time}
+        duty:
+          nullable: true
+          allOf:
+            - {$ref: "#/components/schemas/CPOCowDutySession"}
+        recent_duty:
+          type: array
+          items: {$ref: "#/components/schemas/CPOCowDutySession"}
+        allowed_actions:
+          type: array
+          items: {type: string, enum: [END_DUTY, SUSPEND, REINSTATE]}
+        max_continuous_duty_minutes: {type: integer, minimum: 60, maximum: 1440}
+    CPOCowDriverActionRequest:
+      type: object
+      additionalProperties: false
+      required: [expected_version]
+      properties:
+        expected_version: {type: integer, format: int64, minimum: 0}
+        reason: {type: string, maxLength: 1000}
+    CPOCowDutyPolicy:
+      type: object
+      additionalProperties: false
+      required: [max_continuous_duty_minutes, version, is_default, updated_at, updated_by_user_id]
+      properties:
+        max_continuous_duty_minutes: {type: integer, minimum: 60, maximum: 1440}
+        version: {type: integer, format: int64}
+        is_default: {type: boolean}
+        updated_at: {type: string, format: date-time, nullable: true}
+        updated_by_user_id: {type: string, format: uuid, nullable: true}
+    CPOCowDutyPolicyRequest:
+      type: object
+      additionalProperties: false
+      required: [expected_version, max_continuous_duty_minutes]
+      properties:
+        expected_version: {type: integer, format: int64, minimum: 0}
+        max_continuous_duty_minutes: {type: integer, minimum: 60, maximum: 1440}
+    CPOCowZoneRequest:
+      type: object
+      additionalProperties: false
+      required: [name, center_latitude, center_longitude, radius_km, state, gst_id]
+      properties:
+        expected_version: {type: integer, format: int64, minimum: 1}
+        name: {type: string}
+        center_latitude: {type: number, format: double}
+        center_longitude: {type: number, format: double}
+        radius_km: {type: number, format: double, minimum: 0.1, maximum: 200}
+        state: {type: string}
+        gst_id: {type: string, format: uuid}
+    CPOCowZoneStatusRequest:
+      type: object
+      additionalProperties: false
+      required: [expected_version, status]
+      properties:
+        expected_version: {type: integer, format: int64, minimum: 1}
+        status: {type: string, enum: [ACTIVE, INACTIVE]}
+        reason: {type: string, maxLength: 1000}
+    CPOCowZoneGST:
+      type: object
+      additionalProperties: false
+      required: [id, name, state, is_active, sgst_rate, cgst_rate, igst_rate]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        state: {type: string}
+        is_active: {type: boolean}
+        sgst_rate: {type: string, nullable: true}
+        cgst_rate: {type: string, nullable: true}
+        igst_rate: {type: string, nullable: true}
+    CPOCowZoneView:
+      type: object
+      additionalProperties: false
+      required: [id, name, center_latitude, center_longitude, radius_km, state, gst, status, status_reason, version, unit_count, created_by_user_id, updated_by_user_id, created_at, updated_at]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        center_latitude: {type: number, format: double}
+        center_longitude: {type: number, format: double}
+        radius_km: {type: number, format: double}
+        state: {type: string}
+        gst: {$ref: "#/components/schemas/CPOCowZoneGST"}
+        status: {type: string, enum: [ACTIVE, INACTIVE]}
+        status_reason: {type: string, nullable: true}
+        version: {type: integer, format: int64}
+        unit_count: {type: integer, format: int64}
+        created_by_user_id: {type: string, format: uuid}
+        updated_by_user_id: {type: string, format: uuid}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+    CPOCowZonePage:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/CPOCowZoneView"}
+        next_cursor: {type: string, nullable: true}
+    CPOCowZoneLookup:
+      type: object
+      additionalProperties: false
+      required: [covered, zone, distance_km]
+      properties:
+        covered: {type: boolean}
+        zone:
+          nullable: true
+          allOf:
+            - {$ref: "#/components/schemas/CPOCowZoneView"}
+        distance_km: {type: number, format: double, nullable: true}
+    CPOCowZoneVersionView:
+      type: object
+      additionalProperties: false
+      required: [version, change, name, center_latitude, center_longitude, radius_km, state, gst_id, status, status_reason, changed_by_user_id, changed_at]
+      properties:
+        version: {type: integer, format: int64}
+        change: {type: string, enum: [CREATED, UPDATED, ACTIVATED, DEACTIVATED]}
+        name: {type: string}
+        center_latitude: {type: number, format: double}
+        center_longitude: {type: number, format: double}
+        radius_km: {type: number, format: double}
+        state: {type: string}
+        gst_id: {type: string, format: uuid}
+        status: {type: string, enum: [ACTIVE, INACTIVE]}
+        status_reason: {type: string, nullable: true}
+        changed_by_user_id: {type: string, format: uuid}
+        changed_at: {type: string, format: date-time}
+    CPOCowZoneVersionPage:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/CPOCowZoneVersionView"}
+        next_cursor: {type: string, nullable: true}
+    CPOCowVehicleRequest:
+      type: object
+      additionalProperties: false
+      required: [registration_number, make, model, insurance_valid_until, fitness_valid_until]
+      properties:
+        expected_version: {type: integer, format: int64, minimum: 1}
+        registration_number: {type: string}
+        make: {type: string}
+        model: {type: string}
+        insurance_valid_until: {type: string, format: date, nullable: true}
+        fitness_valid_until: {type: string, format: date, nullable: true}
+    CPOCowFleetStatusRequest:
+      type: object
+      additionalProperties: false
+      required: [expected_version]
+      properties:
+        expected_version: {type: integer, format: int64, minimum: 1}
+        status: {type: string, enum: [ACTIVE, MAINTENANCE]}
+        reason: {type: string, maxLength: 1000}
+    CPOCowUnitRef:
+      type: object
+      additionalProperties: false
+      required: [id, code]
+      properties:
+        id: {type: string, format: uuid}
+        code: {type: string}
+    CPOCowVehicleView:
+      type: object
+      additionalProperties: false
+      required: [id, registration_number, make, model, insurance_valid_until, fitness_valid_until, insurance_expired, fitness_expired, status, status_reason, unit, version, created_by_user_id, updated_by_user_id, created_at, updated_at, retired_at]
+      properties:
+        id: {type: string, format: uuid}
+        registration_number: {type: string}
+        make: {type: string}
+        model: {type: string}
+        insurance_valid_until: {type: string, format: date, nullable: true}
+        fitness_valid_until: {type: string, format: date, nullable: true}
+        insurance_expired: {type: boolean}
+        fitness_expired: {type: boolean}
+        status: {type: string, enum: [ACTIVE, MAINTENANCE, RETIRED]}
+        status_reason: {type: string, nullable: true}
+        unit:
+          nullable: true
+          allOf:
+            - {$ref: "#/components/schemas/CPOCowUnitRef"}
+        version: {type: integer, format: int64}
+        created_by_user_id: {type: string, format: uuid}
+        updated_by_user_id: {type: string, format: uuid}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+        retired_at: {type: string, format: date-time, nullable: true}
+    CPOCowVehiclePage:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/CPOCowVehicleView"}
+        next_cursor: {type: string, nullable: true}
+    CPOCowChargerConnector:
+      type: object
+      additionalProperties: false
+      required: [connector_number, connector_type, status]
+      properties:
+        connector_number: {type: integer}
+        connector_type: {type: string}
+        status: {type: string}
+    CPOCowUnitCharger:
+      type: object
+      additionalProperties: false
+      required: [id, charger_id, ocpp_identity, charger_name, max_power_kw, status, deployment_mode, connectors]
+      properties:
+        id: {type: string, format: uuid}
+        charger_id: {type: string}
+        ocpp_identity: {type: string}
+        charger_name: {type: string}
+        max_power_kw: {type: number, format: double}
+        status: {type: string}
+        deployment_mode: {type: string, enum: [FIXED, MOBILE]}
+        connectors:
+          type: array
+          items: {$ref: "#/components/schemas/CPOCowChargerConnector"}
+    CPOCowPairableCharger:
+      allOf:
+        - {$ref: "#/components/schemas/CPOCowUnitCharger"}
+        - type: object
+          required: [updated_at]
+          properties:
+            updated_at: {type: string, format: date-time}
+    CPOCowPairableChargerPage:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/CPOCowPairableCharger"}
+        next_cursor: {type: string, nullable: true}
+    CPOCowUnitRequest:
+      type: object
+      additionalProperties: false
+      required: [code, vehicle_id, charger_id, battery_capacity_kwh]
+      properties:
+        expected_version: {type: integer, format: int64, minimum: 1}
+        code: {type: string}
+        vehicle_id: {type: string, format: uuid}
+        charger_id: {type: string, format: uuid}
+        battery_capacity_kwh: {type: number, format: double, minimum: 0, exclusiveMinimum: true, maximum: 2000}
+        reason: {type: string, maxLength: 1000}
+    CPOCowUnitZoneRequest:
+      type: object
+      additionalProperties: false
+      required: [expected_version, zone_id, operating_mode]
+      properties:
+        expected_version: {type: integer, format: int64, minimum: 1}
+        zone_id: {type: string, format: uuid}
+        operating_mode: {type: string, enum: [FIXED, ROAMING]}
+        reason: {type: string, maxLength: 1000}
+    CPOCowUnitVehicle:
+      type: object
+      additionalProperties: false
+      required: [id, registration_number, make, model, status, insurance_expired, fitness_expired]
+      properties:
+        id: {type: string, format: uuid}
+        registration_number: {type: string}
+        make: {type: string}
+        model: {type: string}
+        status: {type: string, enum: [ACTIVE, MAINTENANCE, RETIRED]}
+        insurance_expired: {type: boolean}
+        fitness_expired: {type: boolean}
+    CPOCowUnitZone:
+      type: object
+      additionalProperties: false
+      required: [id, name, status]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        status: {type: string, enum: [ACTIVE, INACTIVE]}
+    CPOCowUnitView:
+      type: object
+      additionalProperties: false
+      required: [id, code, status, status_reason, battery_capacity_kwh, vehicle, charger, zone, operating_mode, zone_assigned_at, zone_assigned_by_user_id, version, allowed_actions, created_by_user_id, updated_by_user_id, created_at, updated_at, retired_at]
+      properties:
+        id: {type: string, format: uuid}
+        code: {type: string}
+        status: {type: string, enum: [ACTIVE, MAINTENANCE, RETIRED]}
+        status_reason: {type: string, nullable: true}
+        battery_capacity_kwh: {type: number, format: double}
+        vehicle: {$ref: "#/components/schemas/CPOCowUnitVehicle"}
+        charger: {$ref: "#/components/schemas/CPOCowUnitCharger"}
+        zone:
+          nullable: true
+          allOf:
+            - {$ref: "#/components/schemas/CPOCowUnitZone"}
+        operating_mode: {type: string, nullable: true, enum: [FIXED, ROAMING]}
+        zone_assigned_at: {type: string, format: date-time, nullable: true}
+        zone_assigned_by_user_id: {type: string, format: uuid, nullable: true}
+        version: {type: integer, format: int64}
+        allowed_actions:
+          type: array
+          items: {type: string, enum: [UPDATE, SET_ACTIVE, SET_MAINTENANCE, RETIRE, ASSIGN_ZONE, UNASSIGN_ZONE]}
+        created_by_user_id: {type: string, format: uuid}
+        updated_by_user_id: {type: string, format: uuid}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+        retired_at: {type: string, format: date-time, nullable: true}
+    CPOCowUnitPage:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/CPOCowUnitView"}
+        next_cursor: {type: string, nullable: true}
+    CPOCowUnitHistoryView:
+      type: object
+      additionalProperties: false
+      required: [version, change, code, vehicle_id, charger_id, battery_capacity_kwh, status, zone_id, operating_mode, reason, changed_by_user_id, changed_at]
+      properties:
+        version: {type: integer, format: int64}
+        change: {type: string, enum: [CREATED, UPDATED, STATUS_CHANGED, ZONE_ASSIGNED, ZONE_UNASSIGNED, RETIRED]}
+        code: {type: string}
+        vehicle_id: {type: string, format: uuid}
+        charger_id: {type: string, format: uuid}
+        battery_capacity_kwh: {type: number, format: double}
+        status: {type: string, enum: [ACTIVE, MAINTENANCE, RETIRED]}
+        zone_id: {type: string, format: uuid, nullable: true}
+        operating_mode: {type: string, nullable: true, enum: [FIXED, ROAMING]}
+        reason: {type: string, nullable: true}
+        changed_by_user_id: {type: string, format: uuid}
+        changed_at: {type: string, format: date-time}
+    CPOCowUnitHistoryPage:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/CPOCowUnitHistoryView"}
+        next_cursor: {type: string, nullable: true}
