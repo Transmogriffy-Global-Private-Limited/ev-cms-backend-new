@@ -1821,3 +1821,7 @@ No SuperAdmin screen changes. The 4 new operations are the Driver app's own work
 ## 2026-12-03 CoW fleet and Zones
 
 No SuperAdmin screen changes and no new operations. CPO charger hub assignment can now answer `409 charger_mobile` for a charger inside a CoW Unit.
+
+## 2026-12-03 CoW Unit position and battery
+
+No SuperAdmin screen changes and no new operations. Platform SuperAdmin does not see CoW Unit position or battery readings.

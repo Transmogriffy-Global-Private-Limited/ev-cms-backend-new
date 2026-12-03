@@ -849,3 +849,7 @@ No new CPO staff endpoint in this slice. Drivers authenticate on their own plane
 ## 2026-12-03 CoW fleet and Zones: CPO staff machinery ready, routes to be written
 
 `src/cowfleet` adds Zone methods (`ListZones`, `GetZone`, `ListZoneVersions`, `LookupZone` on `cow.system.settings.read`; `CreateZone`, `UpdateZone`, `SetZoneStatus` on `cow.system.settings.manage`), van methods (`ListVehicles`, `GetVehicle` on `cow.fleet.read`; `CreateVehicle`, `UpdateVehicle`, `RetireVehicle` on `cow.fleet.manage`; `SetVehicleStatus` on `cow.fleet.maintenance`) and Unit methods (`ListPairableChargers`, `ListUnits`, `GetUnit`, `ListUnitHistory` on `cow.fleet.read`; `CreateUnit`, `UpdateUnit`, `RetireUnit` on `cow.fleet.manage`; `SetUnitStatus` on `cow.fleet.maintenance`; `AssignUnitZone`, `UnassignUnitZone` on `cow.fleet.assign`). Use `cowfleet.WriteError` for errors. Existing hub assignment answers `409 charger_mobile` for a charger in a live Unit. See `contracts/api/cow-fleet-zones.md`.
+
+## 2026-12-03 CoW Unit position and battery: CPO staff machinery ready, routes to be written
+
+`src/cowfleet` adds `RecordUnitTelemetry` (`cow.fleet.maintenance`) and `GetUnitTelemetry`, `ListUnitTelemetryHistory`, `ListFleetTelemetry` (`cow.fleet.read`), with `ParseTelemetryHistoryFilter` and `ParseFleetTelemetryFilter` for the handlers. Use `cowfleet.WriteError` for errors. Proposed routes: `POST/GET /api/v1/cpo/cow/units/{unit_id}/telemetry`, `GET /api/v1/cpo/cow/units/{unit_id}/telemetry/history`, `GET /api/v1/cpo/cow/telemetry`. See `contracts/api/cow-unit-telemetry.md`.

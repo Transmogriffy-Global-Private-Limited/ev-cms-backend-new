@@ -4602,3 +4602,7 @@ Prepared additive migration 000087 (`cow_driver_workforce`, `cow_driver_duty_ses
 ## 2026-12-03 - CoW fleet and Zones source package (CoW slice 5, not published/deployed)
 
 Prepared additive migration 000088 (`chargers.deployment_mode` FIXED/MOBILE with a no-hub CHECK, `cow_zones`, `cow_zone_versions`, `cow_service_vehicles`, `cow_units`, `cow_unit_history`), CPO staff machinery in `src/cowfleet` (Zones with GST state check and smallest-Zone lookup, vans, Units with charger pairing and Zone assignment, full history), a `charger_mobile` guard on the three existing hub-assignment paths in `src/cpo`, and unit plus disposable PostgreSQL tests. OpenAPI stays at 310 operations (three 409 descriptions extended). See `contracts/api/cow-fleet-zones.md`.
+
+## 2026-12-03 - CoW Unit position and battery source package (CoW slice 6, not published/deployed)
+
+Prepared additive migration 000089 (`cow_unit_telemetry`: append-only readings with source MANUAL_OPERATOR or DRIVER_APP, position with accuracy and the covering Zone version, battery percent + kWh + capacity snapshot, CHECKs and a guarded DOWN), CPO staff machinery in `src/cowfleet/telemetry.go` (`RecordUnitTelemetry`, `GetUnitTelemetry`, `ListUnitTelemetryHistory`, `ListFleetTelemetry`), two route parse helpers, and unit plus disposable PostgreSQL tests. OpenAPI stays at 333 operations. See `contracts/api/cow-unit-telemetry.md`.

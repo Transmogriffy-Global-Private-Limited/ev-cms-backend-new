@@ -2663,3 +2663,7 @@ Slice 3 (`39b9ee7`, migration `000086`, 298 operations) is on `main` and was dep
 ## 2026-12-03 - CPO duty routes live; CoW fleet and Zones candidate source only
 
 Main `4424963` (slice 4 plus the CPO API team's 8 CPO duty routes, 310 operations, migration head `000087`) was deployed to VPS2 on 2026-12-03 (owner report). Slice 5 proposes migration `000088` and CPO staff machinery for Zones, vans and Units with no new routes (310 operations). Nothing in slice 5 is deployed. See `contracts/api/cow-fleet-zones.md`.
+
+## 2026-12-03 - CPO fleet routes live; CoW Unit position and battery candidate source only
+
+Main `626e2bd` (slice 5 plus the CPO API team's 23 fleet and Zone routes, 333 operations, migration head `000088`) was deployed to VPS2 on 2026-12-03 (owner report). Slice 6 proposes migration `000089` and CPO staff machinery for Unit position and battery readings with no new routes (333 operations). Nothing in slice 6 is deployed. See `contracts/api/cow-unit-telemetry.md`.

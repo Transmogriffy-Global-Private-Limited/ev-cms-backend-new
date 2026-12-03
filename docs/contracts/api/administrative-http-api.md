@@ -3951,3 +3951,7 @@ Four Driver operations: GET `/api/v1/driver/work`, POST `/api/v1/driver/duty/sta
 ## 2026-12-03 - CoW fleet and Zones candidate (no new operations)
 
 No new operation. `PATCH /api/v1/cpo/chargers/{charger_id}` (with `hub_id`), `POST /api/v1/cpo/hubs` (with `charger_ids`) and `POST /api/v1/cpo/hubs/{hub_id}/chargers` answer `409 charger_mobile` when the charger is a CoW MOBILE charger (in a live CoW Unit). CPO staff fleet and Zone routes are proposed in `cow-fleet-zones.md` for the CPO API team.
+
+## 2026-12-03 - CoW Unit position and battery candidate (no new operations)
+
+No new operation and no change to existing ones. CPO staff routes for recording and reading CoW Unit position and battery (`/api/v1/cpo/cow/units/{unit_id}/telemetry`, `/units/{unit_id}/telemetry/history`, `/telemetry`) are proposed in `cow-unit-telemetry.md` for the CPO API team.
