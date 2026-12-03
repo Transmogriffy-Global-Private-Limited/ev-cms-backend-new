@@ -1,6 +1,6 @@
 # CoW fleet and Zones (CoW slice 5)
 
-Status: source candidate. Migration `000088_cow_fleet_zones`. OpenAPI stays at 310 operations: this slice adds CPO staff machinery only; the CPO API team adds the routes (23 proposed below, 333 total when they land).
+Status: source candidate. Migration `000088_cow_fleet_zones`. The 23 CPO fleet and Zone routes are mounted under `/api/v1/cpo/cow` via `src/cowfleet/staff_router.go` (333 OpenAPI operations total).
 Package: `src/cowfleet`. Existing package touched: `src/cpo` (hub guard for MOBILE chargers).
 
 ## Rules (owner, 2026-12-03)

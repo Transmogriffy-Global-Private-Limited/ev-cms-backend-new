@@ -48,7 +48,7 @@ VPS2 binary or its schema revision; verify active hosting independently.
 - API prefix: `/api/v1`
 - Interactive contract: `/docs/`
 - Raw OpenAPI: `/openapi.yaml`
-- Current source-tree backend contract: 310 HTTP operations across every persona
+- Current source-tree backend contract: 333 HTTP operations across every persona
 - SuperAdmin uses shared administrative authentication plus the documented
   `PLATFORM` endpoints. The source OpenAPI and current permission matrix are
   authoritative; historical SuperAdmin-only endpoint subtotals are not treated

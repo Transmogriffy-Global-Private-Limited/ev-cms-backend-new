@@ -68,6 +68,8 @@ tags:
     description: The approved Driver's own work status and duty shifts (start, end, history); requires the CPO CoW grant.
   - name: CPO Operations - CoW Drivers
     description: Tenant-scoped CPO staff operations for CoW Driver roster, duty management, and duty policies.
+  - name: CPO Operations - CoW Fleet
+    description: Tenant-scoped CPO staff operations for CoW service zones, service vans, pairable chargers, and CoW units.
 
 paths:
   /api/v1/app/addresses:
@@ -399,6 +401,571 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "409": {description: Stale policy version or expected_version 0 after one was saved, content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/cpo/cow/zones:
+    get:
+      tags: [CPO Operations - CoW Fleet]
+      operationId: listCPOCowZones
+      summary: List the CPO's CoW service zones
+      description: "Requires `cow.system.settings.read`, an active CPO, and an enabled CoW module grant. Errors: 400 `invalid_status`, `invalid_query`, `invalid_limit`, `invalid_cursor`."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - name: status
+          in: query
+          schema: {type: array, items: {type: string, enum: [ACTIVE, INACTIVE]}}
+          style: form
+          explode: true
+        - name: q
+          in: query
+          schema: {type: string, maxLength: 200}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 25}
+        - name: cursor
+          in: query
+          schema: {type: string}
+      responses:
+        "200": {description: Paginated CoW service zones, content: {application/json: {schema: {$ref: "#/components/schemas/CPOCowZonePage"}}}}
+        "400": {description: "Bad zone list query", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "500": {$ref: "#/components/responses/InternalError"}
+    post:
+      tags: [CPO Operations - CoW Fleet]
+      operationId: createCPOCowZone
+      summary: Create a new CoW service zone
+      description: "Requires `cow.system.settings.manage`, an active CPO, and an enabled CoW module grant. Errors: 400 `invalid_request`, `invalid_zone_name`, `invalid_center`, `invalid_radius`, `invalid_state`, `invalid_gst_id`; 404 `gst_profile_not_found`; 409 `gst_profile_inactive`, `gst_state_mismatch`, `zone_name_taken`, `zone_circle_taken`."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CPOCowZoneRequest"}
+      responses:
+        "201": {description: Created CoW service zone, content: {application/json: {schema: {$ref: "#/components/schemas/CPOCowZoneView"}}}}
+        "400": {description: "Invalid zone request", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {description: "GST profile not found", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "409": {description: "Zone conflict or invalid GST profile state", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/cpo/cow/zone-lookup:
+    get:
+      tags: [CPO Operations - CoW Fleet]
+      operationId: lookupCPOCowZone
+      summary: Check whether a point falls within an active CoW service zone
+      description: "Requires `cow.system.settings.read`, an active CPO, and an enabled CoW module grant. Errors: 400 `invalid_point`."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - name: latitude
+          in: query
+          required: true
+          schema: {type: number, format: double}
+        - name: longitude
+          in: query
+          required: true
+          schema: {type: number, format: double}
+      responses:
+        "200": {description: Zone lookup result, content: {application/json: {schema: {$ref: "#/components/schemas/CPOCowZoneLookup"}}}}
+        "400": {description: "Invalid latitude or longitude", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/cpo/cow/zones/{zone_id}:
+    get:
+      tags: [CPO Operations - CoW Fleet]
+      operationId: getCPOCowZone
+      summary: Read one CoW service zone
+      description: "Requires `cow.system.settings.read`, an active CPO, and an enabled CoW module grant. Errors: 404 `zone_not_found`."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - name: zone_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "200": {description: CoW service zone detail, content: {application/json: {schema: {$ref: "#/components/schemas/CPOCowZoneView"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {description: "Zone not found", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+    put:
+      tags: [CPO Operations - CoW Fleet]
+      operationId: updateCPOCowZone
+      summary: Update a CoW service zone
+      description: "Requires `cow.system.settings.manage`, an active CPO, and an enabled CoW module grant. Errors: 400 `invalid_request`, `invalid_expected_version`, `invalid_zone_name`, `invalid_center`, `invalid_radius`, `invalid_state`, `invalid_gst_id`; 404 `zone_not_found`, `gst_profile_not_found`; 409 `zone_version_conflict`, `version_exhausted`, `gst_profile_inactive`, `gst_state_mismatch`, `zone_name_taken`, `zone_circle_taken`."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - name: zone_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CPOCowZoneRequest"}
+      responses:
+        "200": {description: Updated CoW service zone, content: {application/json: {schema: {$ref: "#/components/schemas/CPOCowZoneView"}}}}
+        "400": {description: "Invalid zone update request", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {description: "Zone or GST profile not found", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "409": {description: "Zone version conflict or constraint conflict", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/cpo/cow/zones/{zone_id}/status:
+    post:
+      tags: [CPO Operations - CoW Fleet]
+      operationId: setCPOCowZoneStatus
+      summary: Activate or deactivate a CoW service zone
+      description: "Requires `cow.system.settings.manage`, an active CPO, and an enabled CoW module grant. Errors: 400 `invalid_request`, `invalid_expected_version`, `invalid_status`, `invalid_reason`; 404 `zone_not_found`, `gst_profile_not_found`; 409 `zone_version_conflict`, `version_exhausted`, `zone_in_use`, `invalid_zone_transition`, `gst_profile_inactive`, `gst_state_mismatch`."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - name: zone_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CPOCowZoneStatusRequest"}
+      responses:
+        "200": {description: Updated CoW service zone, content: {application/json: {schema: {$ref: "#/components/schemas/CPOCowZoneView"}}}}
+        "400": {description: "Invalid zone status request", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {description: "Zone or GST profile not found", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "409": {description: "Zone version or status conflict", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/cpo/cow/zones/{zone_id}/versions:
+    get:
+      tags: [CPO Operations - CoW Fleet]
+      operationId: listCPOCowZoneVersions
+      summary: List paginated version history of a CoW service zone
+      description: "Requires `cow.system.settings.read`, an active CPO, and an enabled CoW module grant. Errors: 400 `invalid_limit`, `invalid_cursor`; 404 `zone_not_found`."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - name: zone_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 25}
+        - name: cursor
+          in: query
+          schema: {type: string}
+      responses:
+        "200": {description: Paginated CoW zone version history, content: {application/json: {schema: {$ref: "#/components/schemas/CPOCowZoneVersionPage"}}}}
+        "400": {description: "Bad limit or cursor", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {description: "Zone not found", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/cpo/cow/vehicles:
+    get:
+      tags: [CPO Operations - CoW Fleet]
+      operationId: listCPOCowVehicles
+      summary: List the CPO's CoW service vehicles
+      description: "Requires `cow.fleet.read`, an active CPO, and an enabled CoW module grant. Errors: 400 `invalid_status`, `invalid_in_unit`, `invalid_query`, `invalid_limit`, `invalid_cursor`."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - name: status
+          in: query
+          schema: {type: array, items: {type: string, enum: [ACTIVE, MAINTENANCE, RETIRED]}}
+          style: form
+          explode: true
+        - name: q
+          in: query
+          schema: {type: string, maxLength: 200}
+        - name: in_unit
+          in: query
+          schema: {type: boolean}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 25}
+        - name: cursor
+          in: query
+          schema: {type: string}
+      responses:
+        "200": {description: Paginated CoW service vehicles, content: {application/json: {schema: {$ref: "#/components/schemas/CPOCowVehiclePage"}}}}
+        "400": {description: "Bad vehicle list query", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "500": {$ref: "#/components/responses/InternalError"}
+    post:
+      tags: [CPO Operations - CoW Fleet]
+      operationId: createCPOCowVehicle
+      summary: Register a new CoW service vehicle
+      description: "Requires `cow.fleet.manage`, an active CPO, and an enabled CoW module grant. Errors: 400 `invalid_request`, `invalid_registration_number`, `invalid_make`, `invalid_model`, `invalid_date`; 409 `vehicle_registration_taken`."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CPOCowVehicleRequest"}
+      responses:
+        "201": {description: Created CoW service vehicle, content: {application/json: {schema: {$ref: "#/components/schemas/CPOCowVehicleView"}}}}
+        "400": {description: "Invalid vehicle request", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "409": {description: "Vehicle registration number already taken", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/cpo/cow/vehicles/{vehicle_id}:
+    get:
+      tags: [CPO Operations - CoW Fleet]
+      operationId: getCPOCowVehicle
+      summary: Read one CoW service vehicle
+      description: "Requires `cow.fleet.read`, an active CPO, and an enabled CoW module grant. Errors: 404 `vehicle_not_found`."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - name: vehicle_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "200": {description: CoW service vehicle detail, content: {application/json: {schema: {$ref: "#/components/schemas/CPOCowVehicleView"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {description: "Vehicle not found", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+    put:
+      tags: [CPO Operations - CoW Fleet]
+      operationId: updateCPOCowVehicle
+      summary: Update a CoW service vehicle
+      description: "Requires `cow.fleet.manage`, an active CPO, and an enabled CoW module grant. Errors: 400 `invalid_request`, `invalid_expected_version`, `invalid_registration_number`, `invalid_make`, `invalid_model`, `invalid_date`; 404 `vehicle_not_found`; 409 `vehicle_version_conflict`, `version_exhausted`, `vehicle_retired`, `vehicle_registration_taken`."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - name: vehicle_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CPOCowVehicleRequest"}
+      responses:
+        "200": {description: Updated CoW service vehicle, content: {application/json: {schema: {$ref: "#/components/schemas/CPOCowVehicleView"}}}}
+        "400": {description: "Invalid vehicle update request", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {description: "Vehicle not found", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "409": {description: "Vehicle version or registration conflict", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/cpo/cow/vehicles/{vehicle_id}/status:
+    post:
+      tags: [CPO Operations - CoW Fleet]
+      operationId: setCPOCowVehicleStatus
+      summary: Toggle a CoW service vehicle between ACTIVE and MAINTENANCE
+      description: "Requires `cow.fleet.maintenance`, an active CPO, and an enabled CoW module grant. Errors: 400 `invalid_request`, `invalid_expected_version`, `invalid_status`, `invalid_reason`; 404 `vehicle_not_found`; 409 `vehicle_version_conflict`, `version_exhausted`, `vehicle_retired`, `invalid_vehicle_transition`."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - name: vehicle_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CPOCowFleetStatusRequest"}
+      responses:
+        "200": {description: Updated CoW service vehicle, content: {application/json: {schema: {$ref: "#/components/schemas/CPOCowVehicleView"}}}}
+        "400": {description: "Invalid vehicle status request", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {description: "Vehicle not found", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "409": {description: "Vehicle version or transition conflict", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/cpo/cow/vehicles/{vehicle_id}/retire:
+    post:
+      tags: [CPO Operations - CoW Fleet]
+      operationId: retireCPOCowVehicle
+      summary: Permanently retire a CoW service vehicle
+      description: "Requires `cow.fleet.manage`, an active CPO, and an enabled CoW module grant. Errors: 400 `invalid_request`, `invalid_expected_version`, `invalid_reason`; 404 `vehicle_not_found`; 409 `vehicle_version_conflict`, `version_exhausted`, `vehicle_retired`, `vehicle_in_unit`."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - name: vehicle_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CPOCowFleetStatusRequest"}
+      responses:
+        "200": {description: Retired CoW service vehicle, content: {application/json: {schema: {$ref: "#/components/schemas/CPOCowVehicleView"}}}}
+        "400": {description: "Invalid vehicle retire request", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {description: "Vehicle not found", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "409": {description: "Vehicle version, retired, or in-unit conflict", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/cpo/cow/pairable-chargers:
+    get:
+      tags: [CPO Operations - CoW Fleet]
+      operationId: listCPOCowPairableChargers
+      summary: List chargers eligible to be paired into a CoW unit
+      description: "Requires `cow.fleet.read`, an active CPO, and an enabled CoW module grant. Errors: 400 `invalid_query`, `invalid_limit`, `invalid_cursor`."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - name: q
+          in: query
+          schema: {type: string, maxLength: 200}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 25}
+        - name: cursor
+          in: query
+          schema: {type: string}
+      responses:
+        "200": {description: Paginated pairable chargers, content: {application/json: {schema: {$ref: "#/components/schemas/CPOCowPairableChargerPage"}}}}
+        "400": {description: "Bad query, limit, or cursor", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/cpo/cow/units:
+    get:
+      tags: [CPO Operations - CoW Fleet]
+      operationId: listCPOCowUnits
+      summary: List the CPO's CoW units
+      description: "Requires `cow.fleet.read`, an active CPO, and an enabled CoW module grant. Errors: 400 `invalid_status`, `invalid_zone_id`, `invalid_in_zone`, `invalid_operating_mode`, `invalid_query`, `invalid_limit`, `invalid_cursor`."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - name: status
+          in: query
+          schema: {type: array, items: {type: string, enum: [ACTIVE, MAINTENANCE, RETIRED]}}
+          style: form
+          explode: true
+        - name: zone_id
+          in: query
+          schema: {type: string, format: uuid}
+        - name: in_zone
+          in: query
+          schema: {type: boolean}
+        - name: operating_mode
+          in: query
+          schema: {type: string, enum: [FIXED, ROAMING]}
+        - name: q
+          in: query
+          schema: {type: string, maxLength: 200}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 25}
+        - name: cursor
+          in: query
+          schema: {type: string}
+      responses:
+        "200": {description: Paginated CoW units, content: {application/json: {schema: {$ref: "#/components/schemas/CPOCowUnitPage"}}}}
+        "400": {description: "Bad unit list query", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "500": {$ref: "#/components/responses/InternalError"}
+    post:
+      tags: [CPO Operations - CoW Fleet]
+      operationId: createCPOCowUnit
+      summary: Create a CoW unit by pairing a service vehicle and a charger
+      description: "Requires `cow.fleet.manage`, an active CPO, and an enabled CoW module grant. Errors: 400 `invalid_request`, `invalid_unit_code`, `invalid_vehicle_id`, `invalid_charger_id`, `invalid_battery_capacity`, `invalid_reason`; 404 `vehicle_not_found`, `charger_not_found`; 409 `vehicle_retired`, `vehicle_in_unit`, `charger_has_hub`, `charger_decommissioned`, `charger_in_unit`, `unit_code_taken`."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CPOCowUnitRequest"}
+      responses:
+        "201": {description: Created CoW unit, content: {application/json: {schema: {$ref: "#/components/schemas/CPOCowUnitView"}}}}
+        "400": {description: "Invalid unit request", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {description: "Vehicle or charger not found", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "409": {description: "Vehicle, charger, or unit code conflict", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/cpo/cow/units/{unit_id}:
+    get:
+      tags: [CPO Operations - CoW Fleet]
+      operationId: getCPOCowUnit
+      summary: Read one CoW unit
+      description: "Requires `cow.fleet.read`, an active CPO, and an enabled CoW module grant. Errors: 404 `unit_not_found`."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - name: unit_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "200": {description: CoW unit detail, content: {application/json: {schema: {$ref: "#/components/schemas/CPOCowUnitView"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {description: "Unit not found", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+    put:
+      tags: [CPO Operations - CoW Fleet]
+      operationId: updateCPOCowUnit
+      summary: Update a CoW unit's configuration
+      description: "Requires `cow.fleet.manage`, an active CPO, and an enabled CoW module grant. Errors: 400 `invalid_request`, `invalid_expected_version`, `invalid_unit_code`, `invalid_vehicle_id`, `invalid_charger_id`, `invalid_battery_capacity`, `invalid_reason`; 404 `unit_not_found`, `vehicle_not_found`, `charger_not_found`; 409 `unit_version_conflict`, `version_exhausted`, `unit_retired`, `unit_unchanged`, `vehicle_retired`, `vehicle_in_unit`, `charger_has_hub`, `charger_decommissioned`, `charger_in_unit`, `unit_code_taken`."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - name: unit_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CPOCowUnitRequest"}
+      responses:
+        "200": {description: Updated CoW unit, content: {application/json: {schema: {$ref: "#/components/schemas/CPOCowUnitView"}}}}
+        "400": {description: "Invalid unit update request", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {description: "Unit, vehicle, or charger not found", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "409": {description: "Unit version or pairing conflict", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/cpo/cow/units/{unit_id}/history:
+    get:
+      tags: [CPO Operations - CoW Fleet]
+      operationId: listCPOCowUnitHistory
+      summary: List paginated change history of a CoW unit
+      description: "Requires `cow.fleet.read`, an active CPO, and an enabled CoW module grant. Errors: 400 `invalid_limit`, `invalid_cursor`; 404 `unit_not_found`."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - name: unit_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 25}
+        - name: cursor
+          in: query
+          schema: {type: string}
+      responses:
+        "200": {description: Paginated CoW unit history, content: {application/json: {schema: {$ref: "#/components/schemas/CPOCowUnitHistoryPage"}}}}
+        "400": {description: "Bad limit or cursor", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {description: "Unit not found", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/cpo/cow/units/{unit_id}/status:
+    post:
+      tags: [CPO Operations - CoW Fleet]
+      operationId: setCPOCowUnitStatus
+      summary: Switch a CoW unit between ACTIVE and MAINTENANCE
+      description: "Requires `cow.fleet.maintenance`, an active CPO, and an enabled CoW module grant. Errors: 400 `invalid_request`, `invalid_expected_version`, `invalid_status`, `invalid_reason`; 404 `unit_not_found`; 409 `unit_version_conflict`, `version_exhausted`, `unit_retired`, `invalid_unit_transition`."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - name: unit_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CPOCowFleetStatusRequest"}
+      responses:
+        "200": {description: Updated CoW unit, content: {application/json: {schema: {$ref: "#/components/schemas/CPOCowUnitView"}}}}
+        "400": {description: "Invalid unit status request", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {description: "Unit not found", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "409": {description: "Unit version or transition conflict", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/cpo/cow/units/{unit_id}/retire:
+    post:
+      tags: [CPO Operations - CoW Fleet]
+      operationId: retireCPOCowUnit
+      summary: Permanently retire a CoW unit
+      description: "Requires `cow.fleet.manage`, an active CPO, and an enabled CoW module grant. Errors: 400 `invalid_request`, `invalid_expected_version`, `invalid_reason`; 404 `unit_not_found`; 409 `unit_version_conflict`, `version_exhausted`, `unit_retired`."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - name: unit_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CPOCowFleetStatusRequest"}
+      responses:
+        "200": {description: Retired CoW unit, content: {application/json: {schema: {$ref: "#/components/schemas/CPOCowUnitView"}}}}
+        "400": {description: "Invalid unit retire request", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {description: "Unit not found", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "409": {description: "Unit version or retired conflict", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/cpo/cow/units/{unit_id}/assign-zone:
+    post:
+      tags: [CPO Operations - CoW Fleet]
+      operationId: assignCPOCowUnitZone
+      summary: Assign a CoW unit to an active zone
+      description: "Requires `cow.fleet.assign`, an active CPO, and an enabled CoW module grant. Errors: 400 `invalid_request`, `invalid_expected_version`, `invalid_zone_id`, `invalid_operating_mode`, `invalid_reason`; 404 `unit_not_found`, `zone_not_found`; 409 `unit_version_conflict`, `version_exhausted`, `unit_retired`, `unit_not_active`, `zone_not_active`, `unit_unchanged`."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - name: unit_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CPOCowUnitZoneRequest"}
+      responses:
+        "200": {description: Updated CoW unit, content: {application/json: {schema: {$ref: "#/components/schemas/CPOCowUnitView"}}}}
+        "400": {description: "Invalid zone assignment request", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {description: "Unit or zone not found", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "409": {description: "Unit version, status, or zone conflict", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/cpo/cow/units/{unit_id}/unassign-zone:
+    post:
+      tags: [CPO Operations - CoW Fleet]
+      operationId: unassignCPOCowUnitZone
+      summary: Remove a CoW unit from its assigned zone
+      description: "Requires `cow.fleet.assign`, an active CPO, and an enabled CoW module grant. Errors: 400 `invalid_request`, `invalid_expected_version`, `invalid_reason`; 404 `unit_not_found`; 409 `unit_version_conflict`, `version_exhausted`, `unit_retired`, `unit_not_in_zone`."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - name: unit_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CPOCowFleetStatusRequest"}
+      responses:
+        "200": {description: Updated CoW unit, content: {application/json: {schema: {$ref: "#/components/schemas/CPOCowUnitView"}}}}
+        "400": {description: "Invalid zone unassign request", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {description: "Unit not found", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "409": {description: "Unit version or not-in-zone conflict", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
         "500": {$ref: "#/components/responses/InternalError"}
 
   /api/v1/cpo/support:
@@ -10569,1145 +11136,6 @@ components:
           description: Current balance less the CPO buffer, clamped to zero; it does not itself override the CPO minimum-start requirement.
         minimum_recharge_amount:
           type: string
-          pattern: "^[0-9]+(?:\\.[0-9]{1,2})?$"
-          description: Amount needed to reach the CPO minimum balance, or zero when the balance already meets it. It does not add the CPO buffer.
-        wallet_min_balance:
-          type: integer
-          minimum: 0
-          description: Current CPO whole-currency threshold for starting a new charging session.
-        wallet_buffer_min_balance:
-          type: integer
-          minimum: 0
-          description: Current CPO whole-currency amount excluded from a new session's usable balance.
-        currency: {type: string, pattern: "^[A-Z]{3}$"}
-        updated_at: {type: string, format: date-time}
-
-    CustomerRechargeOrderRequest:
-      type: object
-      additionalProperties: false
-      required: [amount]
-      properties:
-        amount:
-          type: string
-          pattern: "^[0-9]+(?:\\.[0-9]{1,2})?$"
-          description: Positive INR amount with at most two decimal places.
-
-    CustomerRechargeVerifyRequest:
-      type: object
-      additionalProperties: false
-      required: [razorpay_order_id, razorpay_payment_id, razorpay_signature]
-      properties:
-        razorpay_order_id: {type: string, minLength: 1, maxLength: 100}
-        razorpay_payment_id: {type: string, minLength: 1, maxLength: 100}
-        razorpay_signature: {type: string, minLength: 1, maxLength: 128}
-
-    CustomerRechargeOrderResponse:
-      type: object
-      additionalProperties: false
-      required: [recharge_order_id, provider, provider_order_id, amount, amount_minor, currency, status, created_at]
-      properties:
-        recharge_order_id: {type: string, format: uuid}
-        provider: {type: string, enum: [RAZORPAY]}
-        provider_order_id: {type: string, minLength: 1, maxLength: 100}
-        amount: {type: string, pattern: "^[0-9]+\\.[0-9]{2}$"}
-        amount_minor: {type: integer, format: int64, minimum: 1}
-        currency: {type: string, enum: [INR]}
-        provider_key_id: {type: string, maxLength: 100, description: Public Razorpay key ID; present on order creation.}
-        status: {type: string, enum: [PAYMENT_PENDING, PAID]}
-        created_at: {type: string, format: date-time}
-
-    CustomerFavoritesResponse:
-      type: object
-      additionalProperties: false
-      required: [hubs, chargers, has_more_hubs, has_more_chargers]
-      properties:
-        hubs:
-          type: array
-          items:
-            $ref: "#/components/schemas/CustomerHubSummary"
-        chargers:
-          type: array
-          items:
-            $ref: "#/components/schemas/CustomerCharger"
-        next_hub_before: {type: string, format: date-time}
-        next_hub_before_id: {type: string, format: uuid}
-        has_more_hubs: {type: boolean}
-        next_charger_before: {type: string, format: date-time}
-        next_charger_before_id: {type: string, format: uuid}
-        has_more_chargers: {type: boolean}
-
-    CustomerPriceResponse:
-      type: object
-      additionalProperties: false
-      required: [status, effective_at]
-      properties:
-        status:
-          type: string
-          enum: [AVAILABLE, UNAVAILABLE]
-        effective_at: {type: string, format: date-time}
-        currency: {type: string, pattern: "^[A-Z]{3}$"}
-        price_per_unit:
-          type: string
-          pattern: "^[0-9]+(?:\\.[0-9]{1,4})?$"
-          description: Exact decimal price for the separately declared price_type and units; present only when available.
-        tariff_type:
-          type: string
-          enum: [fixed]
-        price_type:
-          type: string
-          enum: [sessions, time, energy]
-        units:
-          type: string
-          enum: [minutes, kwh]
-          description: Present for energy and time tariffs; omitted for a fixed per-session tariff.
-        gst:
-          type: object
-          additionalProperties: false
-          required: [sgst_rate, cgst_rate, igst_rate]
-          properties:
-            sgst_rate: {type: string}
-            cgst_rate: {type: string}
-            igst_rate: {type: string}
-        unavailable_reason:
-          type: string
-          enum: [no_eligible_tariff, hub_gst_unavailable, unsupported_tariff_pricing]
-          description: Present only when status is UNAVAILABLE.
-
-    PlatformLoginRequest:
-      type: object
-      additionalProperties: false
-      required: [email, password, scope]
-      properties:
-        email:
-          type: string
-          format: email
-          maxLength: 320
-        password:
-          type: string
-          minLength: 1
-          maxLength: 128
-          writeOnly: true
-        scope:
-          type: string
-          enum: [PLATFORM]
-
-    CPOLoginRequest:
-      type: object
-      additionalProperties: false
-      required: [email, password, scope]
-      properties:
-        email:
-          type: string
-          format: email
-          maxLength: 320
-        password:
-          type: string
-          minLength: 1
-          maxLength: 128
-          writeOnly: true
-        scope:
-          type: string
-          enum: [CPO]
-
-    ChallengeVerificationRequest:
-      type: object
-      additionalProperties: false
-      required: [challenge_id, code]
-      properties:
-        challenge_id:
-          type: string
-          format: uuid
-        code:
-          type: string
-          pattern: "^[0-9]{6}$"
-          writeOnly: true
-
-    ChallengeResendRequest:
-      type: object
-      additionalProperties: false
-      required: [challenge_id]
-      properties:
-        challenge_id:
-          type: string
-          format: uuid
-
-    ChallengeResponse:
-      type: object
-      additionalProperties: false
-      required: [challenge_id, expires_at, resend_available_at]
-      properties:
-        challenge_id:
-          type: string
-          format: uuid
-        expires_at:
-          type: string
-          format: date-time
-        resend_available_at:
-          type: string
-          format: date-time
-
-    RefreshRequest:
-      type: object
-      additionalProperties: false
-      required: [refresh_token]
-      properties:
-        refresh_token:
-          type: string
-          minLength: 1
-          maxLength: 256
-          writeOnly: true
-
-    ForgotPasswordRequest:
-      type: object
-      additionalProperties: false
-      required: [email]
-      properties:
-        email:
-          type: string
-          format: email
-          maxLength: 320
-
-    ResetPasswordRequest:
-      type: object
-      additionalProperties: false
-      required: [challenge_id, code, new_password]
-      properties:
-        challenge_id:
-          type: string
-          format: uuid
-        code:
-          type: string
-          pattern: "^[0-9]{6}$"
-          writeOnly: true
-        new_password:
-          type: string
-          minLength: 10
-          maxLength: 128
-          writeOnly: true
-
-    ChangePasswordRequest:
-      type: object
-      additionalProperties: false
-      required: [current_password, new_password]
-      properties:
-        current_password:
-          type: string
-          minLength: 1
-          maxLength: 128
-          writeOnly: true
-        new_password:
-          type: string
-          minLength: 10
-          maxLength: 128
-          writeOnly: true
-
-    TokenResponse:
-      type: object
-      additionalProperties: false
-      required:
-        - access_token
-        - access_token_expires_at
-        - refresh_token
-        - session_expires_at
-        - token_type
-        - must_change_password
-      properties:
-        access_token:
-          type: string
-          description: Compact signed-then-encrypted JWT.
-        access_token_expires_at:
-          type: string
-          format: date-time
-        refresh_token:
-          type: string
-          description: Opaque one-time token. Store securely and replace after refresh.
-        session_expires_at:
-          type: string
-          format: date-time
-        token_type:
-          type: string
-          enum: [Bearer]
-        cpo_app_id:
-          type: string
-          description: Present only for CPO scope.
-        cpo_app_id_mode:
-          $ref: "#/components/schemas/CPOAppIDMode"
-        must_change_password:
-          type: boolean
-
-    User:
-      type: object
-      additionalProperties: false
-      required:
-        - id
-        - email
-        - full_name
-        - is_verified
-        - mfa_enabled
-        - must_change_password
-      properties:
-        id:
-          type: string
-          format: uuid
-        email:
-          type: string
-          format: email
-        full_name:
-          type: string
-        is_verified:
-          type: boolean
-        mfa_enabled:
-          type: boolean
-        must_change_password:
-          type: boolean
-        last_login_at:
-          type: string
-          format: date-time
-
-    MeResponse:
-      type: object
-      additionalProperties: false
-      required: [user, scope]
-      properties:
-        user:
-          $ref: "#/components/schemas/User"
-        scope:
-          $ref: "#/components/schemas/AuthScope"
-        cpo_id:
-          type: string
-          format: uuid
-        role:
-          $ref: "#/components/schemas/CPORole"
-        cpo_app_id:
-          type: string
-        cpo_app_id_mode:
-          $ref: "#/components/schemas/CPOAppIDMode"
-
-    Session:
-      type: object
-      additionalProperties: false
-      required:
-        - id
-        - scope
-        - user_agent
-        - created_at
-        - last_seen_at
-        - expires_at
-        - is_current
-      properties:
-        id:
-          type: string
-          format: uuid
-        scope:
-          $ref: "#/components/schemas/AuthScope"
-        cpo_id:
-          type: string
-          format: uuid
-        role:
-          $ref: "#/components/schemas/CPORole"
-        ip_address:
-          type: string
-        user_agent:
-          type: string
-          maxLength: 500
-        created_at:
-          type: string
-          format: date-time
-        last_seen_at:
-          type: string
-          format: date-time
-        expires_at:
-          type: string
-          format: date-time
-        is_current:
-          type: boolean
-
-    SessionListResponse:
-      type: object
-      additionalProperties: false
-      required: [sessions]
-      properties:
-        sessions:
-          type: array
-          items:
-            $ref: "#/components/schemas/Session"
-
-    MessageResponse:
-      type: object
-      additionalProperties: false
-      required: [message]
-      properties:
-        message:
-          type: string
-
-    CreateCPORequest:
-      type: object
-      additionalProperties: false
-      required:
-        - slug
-        - business_name
-        - company_type
-        - gstin
-        - address
-        - city
-        - state
-        - pincode
-        - admin
-      properties:
-        slug:
-          type: string
-          maxLength: 80
-          pattern: "^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$"
-          description: Trimmed/lowercased by the server and globally unique; words separated by single hyphens.
-        business_name:
-          type: string
-          minLength: 1
-          maxLength: 255
-          description: Required display/legal business name. The server collapses whitespace and rejects control-only or punctuation-only values.
-        company_type:
-          type: string
-          enum: [INDIVIDUAL, COMPANY]
-        gstin:
-          type: string
-          pattern: "^(0[1-9]|[12][0-9]|3[0-8])[A-Za-z]{5}[0-9]{4}[A-Za-z][1-9A-Za-z][Zz][0-9A-Za-z]$"
-          description: Required and globally unique after uppercasing. The server also verifies the GSTIN checksum and requires its state code to match `state`.
-        address:
-          type: string
-          minLength: 1
-          maxLength: 5000
-        city:
-          type: string
-          minLength: 1
-          maxLength: 100
-        state:
-          type: string
-          minLength: 1
-          maxLength: 100
-        pincode:
-          type: string
-          pattern: "^[1-9][0-9]{5}$"
-          description: Six-digit Indian PIN code.
-        admin:
-          $ref: "#/components/schemas/InitialAdminRequest"
-
-    InitialAdminRequest:
-      type: object
-      additionalProperties: false
-      required: [email, full_name]
-      properties:
-        email:
-          type: string
-          format: email
-          maxLength: 320
-        full_name:
-          type: string
-          minLength: 1
-          maxLength: 255
-          description: Required human name; whitespace is collapsed and the value must contain a letter.
-
-    SetCPOAppIDRequest:
-      type: object
-      additionalProperties: false
-      required: [app_id]
-      properties:
-        app_id:
-          type: string
-          minLength: 16
-          maxLength: 100
-          pattern: "^[A-Za-z0-9_-]{16,100}$"
-          description: Lowercased by the server; must not start with cpo_dummy_.
-
-    UpdateCPOProfileRequest:
-      type: object
-      additionalProperties: false
-      required:
-        - business_name
-        - company_type
-        - gstin
-        - address
-        - city
-        - state
-        - pincode
-      properties:
-        business_name:
-          type: string
-          minLength: 1
-          maxLength: 255
-          description: Required display/legal business name. The server collapses whitespace and rejects control-only or punctuation-only values.
-        company_type:
-          type: string
-          enum: [INDIVIDUAL, COMPANY]
-        gstin:
-          type: string
-          pattern: "^(0[1-9]|[12][0-9]|3[0-8])[A-Za-z]{5}[0-9]{4}[A-Za-z][1-9A-Za-z][Zz][0-9A-Za-z]$"
-          description: Required and globally unique after uppercasing. The server also verifies the GSTIN checksum and requires its state code to match `state`.
-        address:
-          type: string
-          minLength: 1
-          maxLength: 5000
-        city:
-          type: string
-          minLength: 1
-          maxLength: 100
-        state:
-          type: string
-          minLength: 1
-          maxLength: 100
-        pincode:
-          type: string
-          pattern: "^[1-9][0-9]{5}$"
-          description: Six-digit Indian PIN code.
-
-    ReasonRequest:
-      type: object
-      additionalProperties: false
-      required: [reason]
-      properties:
-        reason:
-          type: string
-          minLength: 3
-          maxLength: 500
-          description: Trimmed human reason retained in privileged audit evidence.
-
-    SetPrimaryAdminRequest:
-      type: object
-      additionalProperties: false
-      required: [email, full_name, reason]
-      properties:
-        email:
-          type: string
-          format: email
-          maxLength: 320
-        full_name:
-          type: string
-          minLength: 1
-          maxLength: 255
-          description: Required human name; whitespace is collapsed and the value must contain a letter. Used only when a new global identity must be created.
-        reason:
-          type: string
-          minLength: 3
-          maxLength: 500
-
-    CPO:
-      type: object
-      additionalProperties: false
-      required:
-        - id
-        - slug
-        - business_name
-        - company_type
-        - gstin
-        - address
-        - city
-        - state
-        - pincode
-        - status
-        - status_reason
-        - status_changed_at
-        - app_id
-        - app_id_mode
-        - app_id_updated_at
-        - created_at
-        - updated_at
-      properties:
-        id:
-          type: string
-          format: uuid
-        slug:
-          type: string
-        business_name:
-          type: string
-        company_type:
-          type: string
-          enum: [INDIVIDUAL, COMPANY]
-        gstin:
-          type: string
-          pattern: "^[0-9A-Z]{15}$"
-        address:
-          type: string
-          minLength: 1
-          maxLength: 5000
-        city:
-          type: string
-          minLength: 1
-          maxLength: 100
-        state:
-          type: string
-          minLength: 1
-          maxLength: 100
-        pincode:
-          type: string
-          minLength: 1
-          maxLength: 10
-        status:
-          type: string
-          enum: [PENDING, ACTIVE, SUSPENDED]
-        status_reason:
-          type: string
-          minLength: 3
-          maxLength: 500
-        status_changed_at:
-          type: string
-          format: date-time
-        status_changed_by_user_id:
-          type: string
-          format: uuid
-        app_id:
-          type: string
-        app_id_mode:
-          $ref: "#/components/schemas/CPOAppIDMode"
-        app_id_updated_at:
-          type: string
-          format: date-time
-        created_at:
-          type: string
-          format: date-time
-        updated_at:
-          type: string
-          format: date-time
-
-    InitialAdmin:
-      type: object
-      additionalProperties: false
-      required: [user_id, email, full_name, role, identity_created]
-      properties:
-        user_id:
-          type: string
-          format: uuid
-        email:
-          type: string
-          format: email
-        full_name:
-          type: string
-        role:
-          type: string
-          enum: [ADMIN]
-        identity_created:
-          type: boolean
-          description: True when the CMS created a new global identity.
-
-    CreateCPOResponse:
-      type: object
-      additionalProperties: false
-      required: [cpo, admin]
-      properties:
-        cpo:
-          $ref: "#/components/schemas/CPO"
-        admin:
-          $ref: "#/components/schemas/InitialAdmin"
-
-    CPOSubscriptionPlanView:
-      type: object
-      additionalProperties: false
-      required: [name, description, currency, price_minor, billing_interval, interval_count, trial_days]
-      properties:
-        name:
-          type: string
-          description: The name of the subscription plan.
-          example: Pro Plan
-        description:
-          type: string
-          description: A description of the subscription plan.
-          example: Full-featured plan for large CPOs.
-        currency:
-          type: string
-          description: The currency of the plan price.
-          example: INR
-        price_minor:
-          type: integer
-          format: int64
-          description: The price of the plan in the smallest currency unit (e.g., paise for INR).
-          example: 1000000
-        billing_interval:
-          type: string
-          enum: [MONTHLY, YEARLY]
-          description: The interval at which the subscription is billed.
-          example: MONTHLY
-        interval_count:
-          type: integer
-          minimum: 1
-          description: The number of intervals between subscription billings.
-          example: 1
-        trial_days:
-          type: integer
-          minimum: 0
-          description: The number of trial days for the plan.
-          example: 0
-
-    CPOSubscriptionOverview:
-      type: object
-      additionalProperties: false
-      required: [state]
-      properties:
-        state: {type: string, enum: [NEVER_ISSUED, CURRENT, TERMINAL]}
-        latest: {$ref: "#/components/schemas/CPOSubscriptionView"}
-    CPOSubscriptionView:
-      type: object
-      additionalProperties: false
-      required: [id, status, starts_at, current_period_starts_at, current_period_ends_at, cancel_at_period_end, plan]
-      properties:
-        id:
-          type: string
-          format: uuid
-          description: The ID of the CPO subscription.
-        status:
-          type: string
-          enum: [TRIAL, ACTIVE, PAUSED, PAST_DUE]
-          description: The status of the subscription.
-          example: ACTIVE
-        starts_at:
-          type: string
-          format: date-time
-          description: The time the subscription started.
-        trial_ends_at:
-          type: string
-          format: date-time
-          nullable: true
-          description: The time the trial period ends.
-        current_period_starts_at:
-          type: string
-          format: date-time
-          description: The start of the current billing period.
-        current_period_ends_at:
-          type: string
-          format: date-time
-          description: The end of the current billing period.
-        cancel_at_period_end:
-          type: boolean
-          description: Whether the subscription will be cancelled at the end of the current period.
-        cancelled_at:
-          type: string
-          format: date-time
-          nullable: true
-          description: The time the subscription was cancelled.
-        ended_at:
-          type: string
-          format: date-time
-          nullable: true
-          description: The time the subscription ended.
-        plan:
-          $ref: '#/components/schemas/CPOSubscriptionPlanView'
-
-    CPOCustomer:
-      type: object
-      additionalProperties: false
-      required:
-        - id
-        - cpo_id
-        - email
-        - full_name
-        - status
-        - is_verified
-        - usergroup_assigned
-        - total_usage_kwh
-        - created_at
-        - updated_at
-      properties:
-        id:
-          type: string
-          format: uuid
-        cpo_id:
-          type: string
-          format: uuid
-        email:
-          type: string
-          format: email
-        full_name:
-          type: string
-        phone:
-          type: string
-          nullable: true
-        status:
-          type: string
-          enum: [ACTIVE, BLOCKED]
-        is_verified:
-          type: boolean
-        usergroup_assigned:
-          type: boolean
-          description: Whether the customer currently belongs to a user group.
-        total_usage_kwh:
-          $ref: "#/components/schemas/ExactDecimal"
-        session_count:
-          type: integer
-          format: int64
-        wallet_balance:
-          $ref: "#/components/schemas/ExactDecimal"
-        usage_wallet_transactions:
-          type: array
-          description: |
-            Session-bound ("usage") wallet transactions for this customer,
-            newest first. Only transactions with a `session_id` are returned;
-            recharge/top-up transactions are intentionally excluded. Present
-            only on the single-customer detail endpoint.
-          items:
-            $ref: "#/components/schemas/WalletTransactionView"
-        last_login_at:
-          type: string
-          format: date-time
-          nullable: true
-        created_at:
-          type: string
-          format: date-time
-        updated_at:
-          type: string
-          format: date-time
-
-    CPOCustomerListResponse:
-      type: object
-      additionalProperties: false
-      required:
-        - customers
-        - has_more
-      properties:
-        customers:
-          type: array
-          items:
-            $ref: "#/components/schemas/CPOCustomer"
-        next_before:
-          type: string
-          format: date-time
-        next_before_id:
-          type: string
-          format: uuid
-        has_more:
-          type: boolean
-          
-    CustomerVisitCountView:
-      type: object
-      additionalProperties: false
-      required:
-        - customer_id
-        - full_name
-        - email
-        - total_sessions
-        - total_usage_kwh
-      properties:
-        customer_id:
-          type: string
-          format: uuid
-        full_name:
-          type: string
-        email:
-          type: string
-          format: email
-        phone:
-          type: string
-          nullable: true
-        total_sessions:
-          type: integer
-          format: int64
-          description: Total number of charging sessions.
-        total_usage_kwh:
-          type: string
-          pattern: "^[0-9]+(?:\\.[0-9]{1,3})?$"
-          description: Total energy consumed in kWh.
-        last_session_at:
-          type: string
-          format: date-time
-          nullable: true
-          description: Timestamp of the customer's most recent session.
-
-    CustomerVisitCountListResponse:
-      type: object
-      additionalProperties: false
-      required:
-        - customers
-        - has_more
-      properties:
-        customers:
-          type: array
-          items:
-            $ref: "#/components/schemas/CustomerVisitCountView"
-        next_before:
-          type: string
-          format: date-time
-          nullable: true
-        next_before_id:
-          type: string
-          format: uuid
-          nullable: true
-        has_more:
-          type: boolean
-
-    CPOListResponse:
-      type: object
-      additionalProperties: false
-      required: [cpos, has_more]
-      properties:
-        cpos:
-          type: array
-          maxItems: 200
-          items:
-            $ref: "#/components/schemas/CPO"
-        next_before:
-          type: string
-          format: date-time
-        next_before_id:
-          type: string
-          format: uuid
-        has_more:
-          type: boolean
-
-    CPOSlugAvailability:
-      type: object
-      additionalProperties: false
-      required: [slug, available]
-      properties:
-        slug:
-          type: string
-          maxLength: 80
-          pattern: "^[a-z0-9]+(?:-[a-z0-9]+)*$"
-          description: Normalized candidate used for the availability lookup.
-        available:
-          type: boolean
-          description: Snapshot result; creation can still conflict concurrently.
-
-    OnboardingDelivery:
-      type: object
-      additionalProperties: false
-      required:
-        - job_id
-        - template
-        - status
-        - attempts
-        - created_at
-        - updated_at
-      properties:
-        job_id:
-          type: string
-          format: uuid
-        template:
-          type: string
-          enum:
-            - CPO_STAFF_NEW_IDENTITY
-            - CPO_STAFF_EXISTING_IDENTITY
-            - CPO_ONBOARDING_RESENT
-        status:
-          type: string
-          enum: [PENDING, PROCESSING, SENT, FAILED]
-        attempts:
-          type: integer
-          minimum: 0
-        sent_at:
-          type: string
-          format: date-time
-        created_at:
-          type: string
-          format: date-time
-        updated_at:
-          type: string
-          format: date-time
-
-    PrimaryAdmin:
-      type: object
-      additionalProperties: false
-      required:
-        - user_id
-        - email
-        - full_name
-        - role
-        - membership_status
-        - identity_active
-        - identity_verified
-        - must_change_password
-      properties:
-        user_id:
-          type: string
-          format: uuid
-        email:
-          type: string
-          format: email
-        full_name:
-          type: string
-        role:
-          type: string
-          enum: [ADMIN]
-        membership_status:
-          type: string
-          enum: [ACTIVE, SUSPENDED, REVOKED]
-        identity_active:
-          type: boolean
-        identity_verified:
-          type: boolean
-        must_change_password:
-          type: boolean
-        last_login_at:
-          type: string
-          format: date-time
-        latest_onboarding_delivery:
-          $ref: "#/components/schemas/OnboardingDelivery"
-
-    SessionRevocationResponse:
-      type: object
-      additionalProperties: false
-      required: [revoked_sessions, revoked_refresh_tokens]
-      properties:
-        revoked_sessions:
-          type: integer
-          format: int64
-          minimum: 0
-        revoked_refresh_tokens:
-          type: integer
-          format: int64
-          minimum: 0
-
-    RazorpayCredentialsRequest:
-      type: object
-      additionalProperties: false
-      required: [key_id, key_secret]
-      properties:
-        key_id:
-          type: string
-          minLength: 8
-          maxLength: 100
-          writeOnly: true
-        key_secret:
-          type: string
-          minLength: 16
-          maxLength: 255
-          writeOnly: true
-        webhook_secret:
-          type: string
-          maxLength: 255
-          writeOnly: true
-
-    Integration:
-      type: object
-      additionalProperties: false
-      required:
-        - provider
-        - display_hint
-        - is_active
-        - configured_at
-        - updated_at
-      properties:
-        provider:
-          type: string
-          enum: [RAZORPAY]
-        display_hint:
-          type: string
-          description: Masked key-ID suffix, never a secret.
-          example: "****5678"
-        is_active:
-          type: boolean
-        configured_at:
-          type: string
-          format: date-time
-        updated_at:
-          type: string
-          format: date-time
-
-    IntegrationListResponse:
-      type: object
-      additionalProperties: false
-      required: [integrations]
-      properties:
-        integrations:
-          type: array
-          items:
-            $ref: "#/components/schemas/Integration"
-
-    PlatformEvent:
-      type: object
-      additionalProperties: false
-      required: [id, type, resource_type, data, occurred_at]
-      properties:
-        id:
-          type: integer
-          format: int64
-          minimum: 1
-        type:
-          type: string
-          maxLength: 150
-          example: platform.cpo.activated
-        actor_user_id:
-          type: string
-          format: uuid
-        resource_type:
-          type: string
-          maxLength: 100
-          example: CPO
-        resource_id:
-          type: string
-          maxLength: 255
-        data:
-          type: object
-          additionalProperties: true
-          description: Safe event-specific metadata with no credential material.
-        occurred_at:
-          type: string
-          format: date-time
-
-    PlatformEventPage:
-      type: object
-      additionalProperties: false
-      required: [events, next_cursor, has_more]
-      properties:
-        events:
-          type: array
-          maxItems: 500
-          items:
-            $ref: "#/components/schemas/PlatformEvent"
-        next_cursor:
-          type: integer
-          format: int64
-          minimum: 0
-        has_more:
-          type: boolean
-
-    OperationalEvent:
-      type: object
-      additionalProperties: false
-      required: [id, cpo_id, type, resource_type, resource_id, data, occurred_at]
-      properties:
-        id: {type: integer, format: int64, minimum: 1}
-        cpo_id: {type: string, format: uuid}
-        customer_id: {type: string, format: uuid}
-        type: {type: string, maxLength: 150, example: charger.live_state_changed}
-        resource_type: {type: string, maxLength: 100, example: CHARGER}
-        resource_id: {type: string, maxLength: 255}
-        data: {type: object, additionalProperties: true, description: Safe event metadata without credentials or raw HAL payloads.}
-        occurred_at: {type: string, format: date-time}
-
-    ChargingTraceEvent:
-      type: object
-      additionalProperties: false
-      required: [id, trace_id, source, target, category, protocol, phase, summary, occurred_at, recorded_at, data]
-      properties:
-        id: {type: string, format: uuid}
-        trace_id: {type: string, format: uuid}
-        source: {type: string, enum: [APP, CMS, HAL, CHARGER]}
-        target: {type: string, enum: [APP, CMS, HAL, CHARGER]}
-        category: {type: string}
-        protocol: {type: string}
-        phase: {type: string, enum: [PRE_START, STARTING, CHARGING, STOPPING, POST_STOP]}
-        summary: {type: string}
-        occurred_at: {type: string, format: date-time}
-        recorded_at: {type: string, format: date-time}
-        state_before: {type: string}
-        state_after: {type: string}
-        correlation_id: {type: string, description: Opaque command/request or OCPP correlation where available; never credential material.}
-        data: {type: object, additionalProperties: true, description: Sanitized diagnostic metadata only.}
-    ChargingTraceResponse:
-      type: object
-      additionalProperties: false
-      required: [trace_id, events, sources_present, replay_cursor]
-      properties:
-        trace_id: {type: string, format: uuid}
-        cms_start_intent_id: {type: string, format: uuid}
-        session_id: {type: string, format: uuid}
-        cms_command_id: {type: string, format: uuid}
-        hal_transaction_id: {type: string, format: uuid}
-        ocpp_transaction_id: {type: integer, format: int64}
-        charger_ocpp_identity: {type: string, maxLength: 255}
-        ocpp_connector_number: {type: integer, minimum: 1}
-        events: {type: array, maxItems: 100, items: {$ref: "#/components/schemas/ChargingTraceEvent"}}
-        sources_present: {type: array, items: {type: string, enum: [APP, CMS, HAL, CHARGER]}, description: Evidence actors currently persisted by CMS; absence does not represent runtime health.}
-        replay_cursor: {type: integer, format: int64, minimum: 0, description: Latest CMS ingestion sequence included by this static response; use it as the SSE after cursor.}
-        next_occurred_at: {type: string, format: date-time}
-        next_event_id: {type: string, format: uuid}
-    HALTraceEventEnvelope:
-      type: object
       additionalProperties: false
       required: [schema_version, trace_id, event_id, cpo_id, charger_ocpp_identity, ocpp_connector_number, source, target, category, protocol, phase, summary, occurred_at, data, immutable_content_sha256]
       properties:
@@ -14812,3 +14240,303 @@ components:
       properties:
         expected_version: {type: integer, format: int64, minimum: 0}
         max_continuous_duty_minutes: {type: integer, minimum: 60, maximum: 1440}
+    CPOCowZoneRequest:
+      type: object
+      additionalProperties: false
+      required: [name, center_latitude, center_longitude, radius_km, state, gst_id]
+      properties:
+        expected_version: {type: integer, format: int64, minimum: 1}
+        name: {type: string}
+        center_latitude: {type: number, format: double}
+        center_longitude: {type: number, format: double}
+        radius_km: {type: number, format: double, minimum: 0.1, maximum: 200}
+        state: {type: string}
+        gst_id: {type: string, format: uuid}
+    CPOCowZoneStatusRequest:
+      type: object
+      additionalProperties: false
+      required: [expected_version, status]
+      properties:
+        expected_version: {type: integer, format: int64, minimum: 1}
+        status: {type: string, enum: [ACTIVE, INACTIVE]}
+        reason: {type: string, maxLength: 1000}
+    CPOCowZoneGST:
+      type: object
+      additionalProperties: false
+      required: [id, name, state, is_active, sgst_rate, cgst_rate, igst_rate]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        state: {type: string}
+        is_active: {type: boolean}
+        sgst_rate: {type: string, nullable: true}
+        cgst_rate: {type: string, nullable: true}
+        igst_rate: {type: string, nullable: true}
+    CPOCowZoneView:
+      type: object
+      additionalProperties: false
+      required: [id, name, center_latitude, center_longitude, radius_km, state, gst, status, status_reason, version, unit_count, created_by_user_id, updated_by_user_id, created_at, updated_at]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        center_latitude: {type: number, format: double}
+        center_longitude: {type: number, format: double}
+        radius_km: {type: number, format: double}
+        state: {type: string}
+        gst: {$ref: "#/components/schemas/CPOCowZoneGST"}
+        status: {type: string, enum: [ACTIVE, INACTIVE]}
+        status_reason: {type: string, nullable: true}
+        version: {type: integer, format: int64}
+        unit_count: {type: integer, format: int64}
+        created_by_user_id: {type: string, format: uuid}
+        updated_by_user_id: {type: string, format: uuid}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+    CPOCowZonePage:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/CPOCowZoneView"}
+        next_cursor: {type: string, nullable: true}
+    CPOCowZoneLookup:
+      type: object
+      additionalProperties: false
+      required: [covered, zone, distance_km]
+      properties:
+        covered: {type: boolean}
+        zone:
+          nullable: true
+          allOf:
+            - {$ref: "#/components/schemas/CPOCowZoneView"}
+        distance_km: {type: number, format: double, nullable: true}
+    CPOCowZoneVersionView:
+      type: object
+      additionalProperties: false
+      required: [version, change, name, center_latitude, center_longitude, radius_km, state, gst_id, status, status_reason, changed_by_user_id, changed_at]
+      properties:
+        version: {type: integer, format: int64}
+        change: {type: string, enum: [CREATED, UPDATED, ACTIVATED, DEACTIVATED]}
+        name: {type: string}
+        center_latitude: {type: number, format: double}
+        center_longitude: {type: number, format: double}
+        radius_km: {type: number, format: double}
+        state: {type: string}
+        gst_id: {type: string, format: uuid}
+        status: {type: string, enum: [ACTIVE, INACTIVE]}
+        status_reason: {type: string, nullable: true}
+        changed_by_user_id: {type: string, format: uuid}
+        changed_at: {type: string, format: date-time}
+    CPOCowZoneVersionPage:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/CPOCowZoneVersionView"}
+        next_cursor: {type: string, nullable: true}
+    CPOCowVehicleRequest:
+      type: object
+      additionalProperties: false
+      required: [registration_number, make, model, insurance_valid_until, fitness_valid_until]
+      properties:
+        expected_version: {type: integer, format: int64, minimum: 1}
+        registration_number: {type: string}
+        make: {type: string}
+        model: {type: string}
+        insurance_valid_until: {type: string, format: date, nullable: true}
+        fitness_valid_until: {type: string, format: date, nullable: true}
+    CPOCowFleetStatusRequest:
+      type: object
+      additionalProperties: false
+      required: [expected_version]
+      properties:
+        expected_version: {type: integer, format: int64, minimum: 1}
+        status: {type: string, enum: [ACTIVE, MAINTENANCE]}
+        reason: {type: string, maxLength: 1000}
+    CPOCowUnitRef:
+      type: object
+      additionalProperties: false
+      required: [id, code]
+      properties:
+        id: {type: string, format: uuid}
+        code: {type: string}
+    CPOCowVehicleView:
+      type: object
+      additionalProperties: false
+      required: [id, registration_number, make, model, insurance_valid_until, fitness_valid_until, insurance_expired, fitness_expired, status, status_reason, unit, version, created_by_user_id, updated_by_user_id, created_at, updated_at, retired_at]
+      properties:
+        id: {type: string, format: uuid}
+        registration_number: {type: string}
+        make: {type: string}
+        model: {type: string}
+        insurance_valid_until: {type: string, format: date, nullable: true}
+        fitness_valid_until: {type: string, format: date, nullable: true}
+        insurance_expired: {type: boolean}
+        fitness_expired: {type: boolean}
+        status: {type: string, enum: [ACTIVE, MAINTENANCE, RETIRED]}
+        status_reason: {type: string, nullable: true}
+        unit:
+          nullable: true
+          allOf:
+            - {$ref: "#/components/schemas/CPOCowUnitRef"}
+        version: {type: integer, format: int64}
+        created_by_user_id: {type: string, format: uuid}
+        updated_by_user_id: {type: string, format: uuid}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+        retired_at: {type: string, format: date-time, nullable: true}
+    CPOCowVehiclePage:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/CPOCowVehicleView"}
+        next_cursor: {type: string, nullable: true}
+    CPOCowChargerConnector:
+      type: object
+      additionalProperties: false
+      required: [connector_number, connector_type, status]
+      properties:
+        connector_number: {type: integer}
+        connector_type: {type: string}
+        status: {type: string}
+    CPOCowUnitCharger:
+      type: object
+      additionalProperties: false
+      required: [id, charger_id, ocpp_identity, charger_name, max_power_kw, status, deployment_mode, connectors]
+      properties:
+        id: {type: string, format: uuid}
+        charger_id: {type: string}
+        ocpp_identity: {type: string}
+        charger_name: {type: string}
+        max_power_kw: {type: number, format: double}
+        status: {type: string}
+        deployment_mode: {type: string, enum: [FIXED, MOBILE]}
+        connectors:
+          type: array
+          items: {$ref: "#/components/schemas/CPOCowChargerConnector"}
+    CPOCowPairableCharger:
+      allOf:
+        - {$ref: "#/components/schemas/CPOCowUnitCharger"}
+        - type: object
+          required: [updated_at]
+          properties:
+            updated_at: {type: string, format: date-time}
+    CPOCowPairableChargerPage:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/CPOCowPairableCharger"}
+        next_cursor: {type: string, nullable: true}
+    CPOCowUnitRequest:
+      type: object
+      additionalProperties: false
+      required: [code, vehicle_id, charger_id, battery_capacity_kwh]
+      properties:
+        expected_version: {type: integer, format: int64, minimum: 1}
+        code: {type: string}
+        vehicle_id: {type: string, format: uuid}
+        charger_id: {type: string, format: uuid}
+        battery_capacity_kwh: {type: number, format: double, minimum: 0, exclusiveMinimum: true, maximum: 2000}
+        reason: {type: string, maxLength: 1000}
+    CPOCowUnitZoneRequest:
+      type: object
+      additionalProperties: false
+      required: [expected_version, zone_id, operating_mode]
+      properties:
+        expected_version: {type: integer, format: int64, minimum: 1}
+        zone_id: {type: string, format: uuid}
+        operating_mode: {type: string, enum: [FIXED, ROAMING]}
+        reason: {type: string, maxLength: 1000}
+    CPOCowUnitVehicle:
+      type: object
+      additionalProperties: false
+      required: [id, registration_number, make, model, status, insurance_expired, fitness_expired]
+      properties:
+        id: {type: string, format: uuid}
+        registration_number: {type: string}
+        make: {type: string}
+        model: {type: string}
+        status: {type: string, enum: [ACTIVE, MAINTENANCE, RETIRED]}
+        insurance_expired: {type: boolean}
+        fitness_expired: {type: boolean}
+    CPOCowUnitZone:
+      type: object
+      additionalProperties: false
+      required: [id, name, status]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        status: {type: string, enum: [ACTIVE, INACTIVE]}
+    CPOCowUnitView:
+      type: object
+      additionalProperties: false
+      required: [id, code, status, status_reason, battery_capacity_kwh, vehicle, charger, zone, operating_mode, zone_assigned_at, zone_assigned_by_user_id, version, allowed_actions, created_by_user_id, updated_by_user_id, created_at, updated_at, retired_at]
+      properties:
+        id: {type: string, format: uuid}
+        code: {type: string}
+        status: {type: string, enum: [ACTIVE, MAINTENANCE, RETIRED]}
+        status_reason: {type: string, nullable: true}
+        battery_capacity_kwh: {type: number, format: double}
+        vehicle: {$ref: "#/components/schemas/CPOCowUnitVehicle"}
+        charger: {$ref: "#/components/schemas/CPOCowUnitCharger"}
+        zone:
+          nullable: true
+          allOf:
+            - {$ref: "#/components/schemas/CPOCowUnitZone"}
+        operating_mode: {type: string, nullable: true, enum: [FIXED, ROAMING]}
+        zone_assigned_at: {type: string, format: date-time, nullable: true}
+        zone_assigned_by_user_id: {type: string, format: uuid, nullable: true}
+        version: {type: integer, format: int64}
+        allowed_actions:
+          type: array
+          items: {type: string, enum: [UPDATE, SET_ACTIVE, SET_MAINTENANCE, RETIRE, ASSIGN_ZONE, UNASSIGN_ZONE]}
+        created_by_user_id: {type: string, format: uuid}
+        updated_by_user_id: {type: string, format: uuid}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+        retired_at: {type: string, format: date-time, nullable: true}
+    CPOCowUnitPage:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/CPOCowUnitView"}
+        next_cursor: {type: string, nullable: true}
+    CPOCowUnitHistoryView:
+      type: object
+      additionalProperties: false
+      required: [version, change, code, vehicle_id, charger_id, battery_capacity_kwh, status, zone_id, operating_mode, reason, changed_by_user_id, changed_at]
+      properties:
+        version: {type: integer, format: int64}
+        change: {type: string, enum: [CREATED, UPDATED, STATUS_CHANGED, ZONE_ASSIGNED, ZONE_UNASSIGNED, RETIRED]}
+        code: {type: string}
+        vehicle_id: {type: string, format: uuid}
+        charger_id: {type: string, format: uuid}
+        battery_capacity_kwh: {type: number, format: double}
+        status: {type: string, enum: [ACTIVE, MAINTENANCE, RETIRED]}
+        zone_id: {type: string, format: uuid, nullable: true}
+        operating_mode: {type: string, nullable: true, enum: [FIXED, ROAMING]}
+        reason: {type: string, nullable: true}
+        changed_by_user_id: {type: string, format: uuid}
+        changed_at: {type: string, format: date-time}
+    CPOCowUnitHistoryPage:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/CPOCowUnitHistoryView"}
+        next_cursor: {type: string, nullable: true}

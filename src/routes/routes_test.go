@@ -17,6 +17,7 @@ import (
 	apidocs "github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/docs/contracts/openapi"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/auth"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/config"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cowfleet"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cpo"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/customerauth"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/driverapplication"
@@ -379,6 +380,7 @@ func newCredentialRouteTestRouterWithLog(
 	dutyService := driverduty.NewService(nil)
 	RegisterDriverRoutes(router, driverAuthService, driverapplication.NewService(nil), dutyService)
 	RegisterCPODutyRoutes(router, authService, dutyService)
+	RegisterCPOFleetRoutes(router, authService, cowfleet.NewService(nil))
 	return router
 }
 

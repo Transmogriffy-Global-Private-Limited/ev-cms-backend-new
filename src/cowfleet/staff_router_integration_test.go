@@ -1,0 +1,274 @@
+package cowfleet
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/auth"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/config"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/constants"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cpopermissions"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/models"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/security"
+	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
+)
+
+func TestCPOFleetAndZonesRoutesWithPostgreSQL(t *testing.T) {
+	t.Parallel()
+	gin.SetMode(gin.TestMode)
+
+	f := newFixture(t)
+	ten := f.tenant(true)
+	otherTen := f.tenant(true)
+	chargerID := f.charger(ten.cpo.ID)
+
+	tokens, err := security.NewTokenManager(
+		"cow-fleet-test",
+		"cow-fleet-test-api",
+		15*time.Minute,
+		[]byte(strings.Repeat("s", 32)),
+		[]byte(strings.Repeat("e", 32)),
+	)
+	if err != nil {
+		t.Fatalf("create token manager: %v", err)
+	}
+	authService, err := auth.NewService(
+		f.database,
+		config.Auth{
+			Issuer:          "cow-fleet-test",
+			Audience:        "cow-fleet-test-api",
+			AccessTTL:       15 * time.Minute,
+			SessionTTL:      time.Hour,
+			RateLimitWindow: time.Minute,
+			RateLimitMax:    100,
+		},
+		false,
+		nil,
+		tokens,
+	)
+	if err != nil {
+		t.Fatalf("create auth service: %v", err)
+	}
+
+	issueToken := func(p auth.Principal) string {
+		now := time.Now().UTC()
+		sessionID := uuid.New()
+		session := models.AuthSession{
+			ID:           sessionID,
+			UserID:       p.UserID,
+			Scope:        constants.AuthScopeCPO,
+			CPOID:        p.CPOID,
+			Role:         p.Role,
+			TokenVersion: 1,
+			CreatedAt:    now,
+			LastSeenAt:   now,
+			ExpiresAt:    now.Add(time.Hour),
+		}
+		if err := f.database.Create(&session).Error; err != nil {
+			t.Fatalf("create staff session: %v", err)
+		}
+		tok, _, err := tokens.Issue(now, p.UserID, sessionID, constants.AuthScopeCPO, p.CPOID, p.Role, 1)
+		if err != nil {
+			t.Fatalf("issue staff token: %v", err)
+		}
+		return tok
+	}
+
+	ownerToken := issueToken(ten.owner)
+	otherOwnerToken := issueToken(otherTen.owner)
+	viewerToken := issueToken(f.staff(ten.cpo.ID, constants.CPORoleViewer))
+	noReadToken := issueToken(f.staff(
+		ten.cpo.ID,
+		constants.CPORoleViewer,
+		cpopermissions.CowSystemSettingsRead,
+		cpopermissions.CowFleetRead,
+	))
+
+	router := gin.New()
+	RegisterCPORoutes(router.Group("/api/v1/cpo/cow"), authService, f.service)
+
+	call := func(method, path, appID, bearer string, body any) (int, map[string]any) {
+		var payload []byte
+		if body != nil {
+			b, err := json.Marshal(body)
+			if err != nil {
+				t.Fatalf("marshal request body: %v", err)
+			}
+			payload = b
+		}
+		req := httptest.NewRequest(method, path, bytes.NewReader(payload))
+		if body != nil {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		if bearer != "" {
+			req.Header.Set("Authorization", "Bearer "+bearer)
+		}
+		if appID != "" {
+			req.Header.Set("X-CPO-App-ID", appID)
+		}
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		var decoded map[string]any
+		_ = json.Unmarshal(rec.Body.Bytes(), &decoded)
+		if rec.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("%s %s missing Cache-Control: no-store", method, path)
+		}
+		return rec.Code, decoded
+	}
+	errorCode := func(body map[string]any) string {
+		if e, ok := body["error"].(map[string]any); ok {
+			c, _ := e["code"].(string)
+			return c
+		}
+		return ""
+	}
+
+	app := ten.cpo.AppID
+
+	// 1. 401 with no bearer and 403 for missing permission on one read & one write route of each group.
+	permChecks := []struct {
+		method    string
+		path      string
+		readToken string
+	}{
+		{http.MethodGet, "/api/v1/cpo/cow/zones", noReadToken},
+		{http.MethodPost, "/api/v1/cpo/cow/zones", viewerToken},
+		{http.MethodGet, "/api/v1/cpo/cow/vehicles", noReadToken},
+		{http.MethodPost, "/api/v1/cpo/cow/vehicles", viewerToken},
+		{http.MethodGet, "/api/v1/cpo/cow/units", noReadToken},
+		{http.MethodPost, "/api/v1/cpo/cow/units", viewerToken},
+	}
+	for _, tc := range permChecks {
+		if code, _ := call(tc.method, tc.path, app, "", nil); code != http.StatusUnauthorized {
+			t.Fatalf("unauthenticated %s %s = %d, want 401", tc.method, tc.path, code)
+		}
+		if code, _ := call(tc.method, tc.path, app, tc.readToken, nil); code != http.StatusForbidden {
+			t.Fatalf("missing perm %s %s = %d, want 403", tc.method, tc.path, code)
+		}
+	}
+
+	// 2. Create Zone, Vehicle, Unit -> 201; GET each back -> 200; PUT with stale expected_version -> 409.
+	zoneReq := map[string]any{
+		"name":             "Salt Lake",
+		"center_latitude":  22.5867,
+		"center_longitude": 88.4171,
+		"radius_km":        6.0,
+		"state":            "West Bengal",
+		"gst_id":           ten.gst.String(),
+	}
+	code, zoneBody := call(http.MethodPost, "/api/v1/cpo/cow/zones", app, ownerToken, zoneReq)
+	if code != http.StatusCreated {
+		t.Fatalf("POST /zones = %d %v, want 201", code, zoneBody)
+	}
+	zoneID := zoneBody["id"].(string)
+
+	vehicleReq := map[string]any{
+		"registration_number":   "WB 02 AB 1234",
+		"make":                  "Tata",
+		"model":                 "Ace EV",
+		"insurance_valid_until": "2027-03-31",
+		"fitness_valid_until":   nil,
+	}
+	code, vehicleBody := call(http.MethodPost, "/api/v1/cpo/cow/vehicles", app, ownerToken, vehicleReq)
+	if code != http.StatusCreated {
+		t.Fatalf("POST /vehicles = %d %v, want 201", code, vehicleBody)
+	}
+	vehicleID := vehicleBody["id"].(string)
+
+	unitReq := map[string]any{
+		"code":                 "COW-01",
+		"vehicle_id":           vehicleID,
+		"charger_id":           chargerID.String(),
+		"battery_capacity_kwh": 60.0,
+	}
+	code, unitBody := call(http.MethodPost, "/api/v1/cpo/cow/units", app, ownerToken, unitReq)
+	if code != http.StatusCreated {
+		t.Fatalf("POST /units = %d %v, want 201", code, unitBody)
+	}
+	unitID := unitBody["id"].(string)
+
+	if code, got := call(http.MethodGet, "/api/v1/cpo/cow/zones/"+zoneID, app, viewerToken, nil); code != http.StatusOK || got["id"] != zoneID {
+		t.Fatalf("GET /zones/{id} = %d %v", code, got)
+	}
+	if code, got := call(http.MethodGet, "/api/v1/cpo/cow/vehicles/"+vehicleID, app, viewerToken, nil); code != http.StatusOK || got["id"] != vehicleID {
+		t.Fatalf("GET /vehicles/{id} = %d %v", code, got)
+	}
+	if code, got := call(http.MethodGet, "/api/v1/cpo/cow/units/"+unitID, app, viewerToken, nil); code != http.StatusOK || got["id"] != unitID {
+		t.Fatalf("GET /units/{id} = %d %v", code, got)
+	}
+
+	// Stale expected_version -> 409 on each PUT.
+	staleZoneReq := map[string]any{
+		"expected_version": 99,
+		"name":             "Salt Lake 2",
+		"center_latitude":  22.5867,
+		"center_longitude": 88.4171,
+		"radius_km":        6.0,
+		"state":            "West Bengal",
+		"gst_id":           ten.gst.String(),
+	}
+	if code, body := call(http.MethodPut, "/api/v1/cpo/cow/zones/"+zoneID, app, ownerToken, staleZoneReq); code != http.StatusConflict || errorCode(body) != "zone_version_conflict" {
+		t.Fatalf("PUT /zones stale = %d %v, want 409 zone_version_conflict", code, body)
+	}
+	staleVehicleReq := map[string]any{
+		"expected_version":      99,
+		"registration_number":   "WB 02 AB 1234",
+		"make":                  "Tata",
+		"model":                 "Ace EV",
+		"insurance_valid_until": "2027-03-31",
+		"fitness_valid_until":   nil,
+	}
+	if code, body := call(http.MethodPut, "/api/v1/cpo/cow/vehicles/"+vehicleID, app, ownerToken, staleVehicleReq); code != http.StatusConflict || errorCode(body) != "vehicle_version_conflict" {
+		t.Fatalf("PUT /vehicles stale = %d %v, want 409 vehicle_version_conflict", code, body)
+	}
+	staleUnitReq := map[string]any{
+		"expected_version":     99,
+		"code":                 "COW-02",
+		"vehicle_id":           vehicleID,
+		"charger_id":           chargerID.String(),
+		"battery_capacity_kwh": 60.0,
+	}
+	if code, body := call(http.MethodPut, "/api/v1/cpo/cow/units/"+unitID, app, ownerToken, staleUnitReq); code != http.StatusConflict || errorCode(body) != "unit_version_conflict" {
+		t.Fatalf("PUT /units stale = %d %v, want 409 unit_version_conflict", code, body)
+	}
+
+	// 3. assign-zone then unassign-zone -> 200; GET /units?zone_id=not-a-uuid -> 400 invalid_zone_id.
+	code, assignedUnit := call(http.MethodPost, "/api/v1/cpo/cow/units/"+unitID+"/assign-zone", app, ownerToken, map[string]any{
+		"expected_version": 1,
+		"zone_id":          zoneID,
+		"operating_mode":   "ROAMING",
+	})
+	if code != http.StatusOK || assignedUnit["operating_mode"] != "ROAMING" {
+		t.Fatalf("POST /units/{id}/assign-zone = %d %v", code, assignedUnit)
+	}
+	vAfterAssign := int64(assignedUnit["version"].(float64))
+	code, unassignedUnit := call(http.MethodPost, "/api/v1/cpo/cow/units/"+unitID+"/unassign-zone", app, ownerToken, map[string]any{
+		"expected_version": vAfterAssign,
+		"reason":           "Rebalancing",
+	})
+	if code != http.StatusOK || unassignedUnit["zone"] != nil {
+		t.Fatalf("POST /units/{id}/unassign-zone = %d %v", code, unassignedUnit)
+	}
+	if code, body := call(http.MethodGet, "/api/v1/cpo/cow/units?zone_id=not-a-uuid", app, viewerToken, nil); code != http.StatusBadRequest || errorCode(body) != "invalid_zone_id" {
+		t.Fatalf("GET /units?zone_id=not-a-uuid = %d %v, want 400 invalid_zone_id", code, body)
+	}
+
+	// 4. GET /zones/not-a-uuid -> 404 zone_not_found; unknown field -> 400 invalid_request.
+	if code, body := call(http.MethodGet, "/api/v1/cpo/cow/zones/not-a-uuid", app, ownerToken, nil); code != http.StatusNotFound || errorCode(body) != "zone_not_found" {
+		t.Fatalf("GET /zones/not-a-uuid = %d %v, want 404 zone_not_found", code, body)
+	}
+	if code, body := call(http.MethodPost, "/api/v1/cpo/cow/zones", app, ownerToken, map[string]any{"name": "X", "extra_field": true}); code != http.StatusBadRequest || errorCode(body) != "invalid_request" {
+		t.Fatalf("unknown field POST /zones = %d %v, want 400 invalid_request", code, body)
+	}
+
+	// 5. Another CPO's Zone answers 404 zone_not_found.
+	if code, body := call(http.MethodGet, "/api/v1/cpo/cow/zones/"+zoneID, otherTen.cpo.AppID, otherOwnerToken, nil); code != http.StatusNotFound || errorCode(body) != "zone_not_found" {
+		t.Fatalf("cross-CPO GET /zones/{id} = %d %v, want 404 zone_not_found", code, body)
+	}
+}

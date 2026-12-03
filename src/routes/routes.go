@@ -9,6 +9,7 @@ import (
 	apidocs "github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/docs/contracts/openapi"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/auth"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/chargingtrace"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cowfleet"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cpo"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/customerauth"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/driverapplication"
@@ -162,4 +163,13 @@ func RegisterCPODutyRoutes(router *gin.Engine, authService *auth.Service, dutySe
 		return
 	}
 	driverduty.RegisterCPORoutes(router.Group("/api/v1/cpo/cow"), authService, dutyService)
+}
+
+// RegisterCPOFleetRoutes mounts the CPO-side CoW fleet and Zone routes under
+// /api/v1/cpo/cow using its own router.Group.
+func RegisterCPOFleetRoutes(router *gin.Engine, authService *auth.Service, fleetService *cowfleet.Service) {
+	if router == nil || authService == nil || fleetService == nil {
+		return
+	}
+	cowfleet.RegisterCPORoutes(router.Group("/api/v1/cpo/cow"), authService, fleetService)
 }

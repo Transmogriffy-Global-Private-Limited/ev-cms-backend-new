@@ -1,0 +1,424 @@
+package cowfleet
+
+import (
+	"net/http"
+
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/auth"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cow"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cpopermissions"
+	"github.com/gin-gonic/gin"
+)
+
+func noStore(ctx *gin.Context) {
+	ctx.Header("Cache-Control", "no-store")
+	ctx.Header("Pragma", "no-cache")
+	ctx.Next()
+}
+
+func respondStatus(ctx *gin.Context, status int, body any, err error) {
+	if err != nil {
+		WriteError(ctx, err)
+		return
+	}
+	ctx.JSON(status, body)
+}
+
+// RegisterCPORoutes mounts the 23 CPO staff CoW fleet and Zone routes on
+// group (normally /api/v1/cpo/cow).
+func RegisterCPORoutes(group *gin.RouterGroup, authService *auth.Service, service *Service) {
+	if group == nil || authService == nil || service == nil {
+		return
+	}
+	group.Use(noStore, authService.Authenticate(), auth.RequireCPOAppID())
+
+	perm := func(p string) gin.HandlerFunc { return cow.RequirePermission(service.database, p) }
+
+	zones := group.Group("/zones")
+	zonesRead := zones.Group("", perm(cpopermissions.CowSystemSettingsRead))
+	zonesManage := zones.Group("", perm(cpopermissions.CowSystemSettingsManage))
+	zoneLookup := group.Group("", perm(cpopermissions.CowSystemSettingsRead))
+
+	vehicles := group.Group("/vehicles")
+	vehiclesRead := vehicles.Group("", perm(cpopermissions.CowFleetRead))
+	vehiclesManage := vehicles.Group("", perm(cpopermissions.CowFleetManage))
+	vehiclesMaintenance := vehicles.Group("", perm(cpopermissions.CowFleetMaintenance))
+
+	pairableRead := group.Group("", perm(cpopermissions.CowFleetRead))
+
+	units := group.Group("/units")
+	unitsRead := units.Group("", perm(cpopermissions.CowFleetRead))
+	unitsManage := units.Group("", perm(cpopermissions.CowFleetManage))
+	unitsMaintenance := units.Group("", perm(cpopermissions.CowFleetMaintenance))
+	unitsAssign := units.Group("", perm(cpopermissions.CowFleetAssign))
+
+	// Zones (7)
+	zonesRead.GET("", func(ctx *gin.Context) {
+		principal, ok := auth.CurrentPrincipal(ctx)
+		if !ok {
+			WriteError(ctx, errForbidden)
+			return
+		}
+		filter, ok := ParseZoneFilter(ctx)
+		if !ok {
+			return
+		}
+		page, err := service.ListZones(ctx.Request.Context(), principal, filter)
+		respondStatus(ctx, http.StatusOK, page, err)
+	})
+
+	zonesManage.POST("", func(ctx *gin.Context) {
+		principal, ok := auth.CurrentPrincipal(ctx)
+		if !ok {
+			WriteError(ctx, errForbidden)
+			return
+		}
+		var req ZoneRequest
+		if !DecodeJSON(ctx, &req) {
+			return
+		}
+		view, err := service.CreateZone(ctx.Request.Context(), principal, req)
+		respondStatus(ctx, http.StatusCreated, view, err)
+	})
+
+	zoneLookup.GET("/zone-lookup", func(ctx *gin.Context) {
+		principal, ok := auth.CurrentPrincipal(ctx)
+		if !ok {
+			WriteError(ctx, errForbidden)
+			return
+		}
+		lat, lon := ParsePoint(ctx)
+		lookup, err := service.LookupZone(ctx.Request.Context(), principal, lat, lon)
+		respondStatus(ctx, http.StatusOK, lookup, err)
+	})
+
+	zonesRead.GET("/:zone_id", func(ctx *gin.Context) {
+		principal, ok := auth.CurrentPrincipal(ctx)
+		if !ok {
+			WriteError(ctx, errForbidden)
+			return
+		}
+		zoneID, ok := ZoneIDParam(ctx)
+		if !ok {
+			return
+		}
+		view, err := service.GetZone(ctx.Request.Context(), principal, zoneID)
+		respondStatus(ctx, http.StatusOK, view, err)
+	})
+
+	zonesManage.PUT("/:zone_id", func(ctx *gin.Context) {
+		principal, ok := auth.CurrentPrincipal(ctx)
+		if !ok {
+			WriteError(ctx, errForbidden)
+			return
+		}
+		zoneID, ok := ZoneIDParam(ctx)
+		if !ok {
+			return
+		}
+		var req ZoneRequest
+		if !DecodeJSON(ctx, &req) {
+			return
+		}
+		view, err := service.UpdateZone(ctx.Request.Context(), principal, zoneID, req)
+		respondStatus(ctx, http.StatusOK, view, err)
+	})
+
+	zonesManage.POST("/:zone_id/status", func(ctx *gin.Context) {
+		principal, ok := auth.CurrentPrincipal(ctx)
+		if !ok {
+			WriteError(ctx, errForbidden)
+			return
+		}
+		zoneID, ok := ZoneIDParam(ctx)
+		if !ok {
+			return
+		}
+		var req ZoneStatusRequest
+		if !DecodeJSON(ctx, &req) {
+			return
+		}
+		view, err := service.SetZoneStatus(ctx.Request.Context(), principal, zoneID, req)
+		respondStatus(ctx, http.StatusOK, view, err)
+	})
+
+	zonesRead.GET("/:zone_id/versions", func(ctx *gin.Context) {
+		principal, ok := auth.CurrentPrincipal(ctx)
+		if !ok {
+			WriteError(ctx, errForbidden)
+			return
+		}
+		zoneID, ok := ZoneIDParam(ctx)
+		if !ok {
+			return
+		}
+		limit, ok := ParseLimit(ctx)
+		if !ok {
+			return
+		}
+		page, err := service.ListZoneVersions(ctx.Request.Context(), principal, zoneID, limit, ctx.Query("cursor"))
+		respondStatus(ctx, http.StatusOK, page, err)
+	})
+
+	// Vehicles (6)
+	vehiclesRead.GET("", func(ctx *gin.Context) {
+		principal, ok := auth.CurrentPrincipal(ctx)
+		if !ok {
+			WriteError(ctx, errForbidden)
+			return
+		}
+		filter, ok := ParseVehicleFilter(ctx)
+		if !ok {
+			return
+		}
+		page, err := service.ListVehicles(ctx.Request.Context(), principal, filter)
+		respondStatus(ctx, http.StatusOK, page, err)
+	})
+
+	vehiclesManage.POST("", func(ctx *gin.Context) {
+		principal, ok := auth.CurrentPrincipal(ctx)
+		if !ok {
+			WriteError(ctx, errForbidden)
+			return
+		}
+		var req VehicleRequest
+		if !DecodeJSON(ctx, &req) {
+			return
+		}
+		view, err := service.CreateVehicle(ctx.Request.Context(), principal, req)
+		respondStatus(ctx, http.StatusCreated, view, err)
+	})
+
+	vehiclesRead.GET("/:vehicle_id", func(ctx *gin.Context) {
+		principal, ok := auth.CurrentPrincipal(ctx)
+		if !ok {
+			WriteError(ctx, errForbidden)
+			return
+		}
+		vehicleID, ok := VehicleIDParam(ctx)
+		if !ok {
+			return
+		}
+		view, err := service.GetVehicle(ctx.Request.Context(), principal, vehicleID)
+		respondStatus(ctx, http.StatusOK, view, err)
+	})
+
+	vehiclesManage.PUT("/:vehicle_id", func(ctx *gin.Context) {
+		principal, ok := auth.CurrentPrincipal(ctx)
+		if !ok {
+			WriteError(ctx, errForbidden)
+			return
+		}
+		vehicleID, ok := VehicleIDParam(ctx)
+		if !ok {
+			return
+		}
+		var req VehicleRequest
+		if !DecodeJSON(ctx, &req) {
+			return
+		}
+		view, err := service.UpdateVehicle(ctx.Request.Context(), principal, vehicleID, req)
+		respondStatus(ctx, http.StatusOK, view, err)
+	})
+
+	vehiclesMaintenance.POST("/:vehicle_id/status", func(ctx *gin.Context) {
+		principal, ok := auth.CurrentPrincipal(ctx)
+		if !ok {
+			WriteError(ctx, errForbidden)
+			return
+		}
+		vehicleID, ok := VehicleIDParam(ctx)
+		if !ok {
+			return
+		}
+		var req StatusRequest
+		if !DecodeJSON(ctx, &req) {
+			return
+		}
+		view, err := service.SetVehicleStatus(ctx.Request.Context(), principal, vehicleID, req)
+		respondStatus(ctx, http.StatusOK, view, err)
+	})
+
+	vehiclesManage.POST("/:vehicle_id/retire", func(ctx *gin.Context) {
+		principal, ok := auth.CurrentPrincipal(ctx)
+		if !ok {
+			WriteError(ctx, errForbidden)
+			return
+		}
+		vehicleID, ok := VehicleIDParam(ctx)
+		if !ok {
+			return
+		}
+		var req StatusRequest
+		if !DecodeJSON(ctx, &req) {
+			return
+		}
+		view, err := service.RetireVehicle(ctx.Request.Context(), principal, vehicleID, req)
+		respondStatus(ctx, http.StatusOK, view, err)
+	})
+
+	// Pairable Chargers (1)
+	pairableRead.GET("/pairable-chargers", func(ctx *gin.Context) {
+		principal, ok := auth.CurrentPrincipal(ctx)
+		if !ok {
+			WriteError(ctx, errForbidden)
+			return
+		}
+		limit, ok := ParseLimit(ctx)
+		if !ok {
+			return
+		}
+		page, err := service.ListPairableChargers(ctx.Request.Context(), principal, ctx.Query("q"), limit, ctx.Query("cursor"))
+		respondStatus(ctx, http.StatusOK, page, err)
+	})
+
+	// Units (9)
+	unitsRead.GET("", func(ctx *gin.Context) {
+		principal, ok := auth.CurrentPrincipal(ctx)
+		if !ok {
+			WriteError(ctx, errForbidden)
+			return
+		}
+		filter, ok := ParseUnitFilter(ctx)
+		if !ok {
+			return
+		}
+		page, err := service.ListUnits(ctx.Request.Context(), principal, filter)
+		respondStatus(ctx, http.StatusOK, page, err)
+	})
+
+	unitsManage.POST("", func(ctx *gin.Context) {
+		principal, ok := auth.CurrentPrincipal(ctx)
+		if !ok {
+			WriteError(ctx, errForbidden)
+			return
+		}
+		var req UnitRequest
+		if !DecodeJSON(ctx, &req) {
+			return
+		}
+		view, err := service.CreateUnit(ctx.Request.Context(), principal, req)
+		respondStatus(ctx, http.StatusCreated, view, err)
+	})
+
+	unitsRead.GET("/:unit_id", func(ctx *gin.Context) {
+		principal, ok := auth.CurrentPrincipal(ctx)
+		if !ok {
+			WriteError(ctx, errForbidden)
+			return
+		}
+		unitID, ok := UnitIDParam(ctx)
+		if !ok {
+			return
+		}
+		view, err := service.GetUnit(ctx.Request.Context(), principal, unitID)
+		respondStatus(ctx, http.StatusOK, view, err)
+	})
+
+	unitsManage.PUT("/:unit_id", func(ctx *gin.Context) {
+		principal, ok := auth.CurrentPrincipal(ctx)
+		if !ok {
+			WriteError(ctx, errForbidden)
+			return
+		}
+		unitID, ok := UnitIDParam(ctx)
+		if !ok {
+			return
+		}
+		var req UnitRequest
+		if !DecodeJSON(ctx, &req) {
+			return
+		}
+		view, err := service.UpdateUnit(ctx.Request.Context(), principal, unitID, req)
+		respondStatus(ctx, http.StatusOK, view, err)
+	})
+
+	unitsRead.GET("/:unit_id/history", func(ctx *gin.Context) {
+		principal, ok := auth.CurrentPrincipal(ctx)
+		if !ok {
+			WriteError(ctx, errForbidden)
+			return
+		}
+		unitID, ok := UnitIDParam(ctx)
+		if !ok {
+			return
+		}
+		limit, ok := ParseLimit(ctx)
+		if !ok {
+			return
+		}
+		page, err := service.ListUnitHistory(ctx.Request.Context(), principal, unitID, limit, ctx.Query("cursor"))
+		respondStatus(ctx, http.StatusOK, page, err)
+	})
+
+	unitsMaintenance.POST("/:unit_id/status", func(ctx *gin.Context) {
+		principal, ok := auth.CurrentPrincipal(ctx)
+		if !ok {
+			WriteError(ctx, errForbidden)
+			return
+		}
+		unitID, ok := UnitIDParam(ctx)
+		if !ok {
+			return
+		}
+		var req StatusRequest
+		if !DecodeJSON(ctx, &req) {
+			return
+		}
+		view, err := service.SetUnitStatus(ctx.Request.Context(), principal, unitID, req)
+		respondStatus(ctx, http.StatusOK, view, err)
+	})
+
+	unitsManage.POST("/:unit_id/retire", func(ctx *gin.Context) {
+		principal, ok := auth.CurrentPrincipal(ctx)
+		if !ok {
+			WriteError(ctx, errForbidden)
+			return
+		}
+		unitID, ok := UnitIDParam(ctx)
+		if !ok {
+			return
+		}
+		var req StatusRequest
+		if !DecodeJSON(ctx, &req) {
+			return
+		}
+		view, err := service.RetireUnit(ctx.Request.Context(), principal, unitID, req)
+		respondStatus(ctx, http.StatusOK, view, err)
+	})
+
+	unitsAssign.POST("/:unit_id/assign-zone", func(ctx *gin.Context) {
+		principal, ok := auth.CurrentPrincipal(ctx)
+		if !ok {
+			WriteError(ctx, errForbidden)
+			return
+		}
+		unitID, ok := UnitIDParam(ctx)
+		if !ok {
+			return
+		}
+		var req UnitZoneRequest
+		if !DecodeJSON(ctx, &req) {
+			return
+		}
+		view, err := service.AssignUnitZone(ctx.Request.Context(), principal, unitID, req)
+		respondStatus(ctx, http.StatusOK, view, err)
+	})
+
+	unitsAssign.POST("/:unit_id/unassign-zone", func(ctx *gin.Context) {
+		principal, ok := auth.CurrentPrincipal(ctx)
+		if !ok {
+			WriteError(ctx, errForbidden)
+			return
+		}
+		unitID, ok := UnitIDParam(ctx)
+		if !ok {
+			return
+		}
+		var req StatusRequest
+		if !DecodeJSON(ctx, &req) {
+			return
+		}
+		view, err := service.UnassignUnitZone(ctx.Request.Context(), principal, unitID, req)
+		respondStatus(ctx, http.StatusOK, view, err)
+	})
+}

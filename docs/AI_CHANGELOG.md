@@ -1,5 +1,9 @@
 # AI Changelog
 
+## 2026-12-03 - CoW fleet and Zones: CPO staff HTTP routes (23 operations)
+
+- Added `src/cowfleet/staff_router.go` (`RegisterCPORoutes`), mounted at `/api/v1/cpo/cow` via `routes.RegisterCPOFleetRoutes` in `src/routes/routes.go` and `main.go`, exposing all 23 Zones, service vans, pairable chargers, and Units endpoints; updated `docs/contracts/openapi/openapi.yaml` (310 -> 333 operations), `scripts/verify-docs.ps1`, `docs/SUPERADMIN_FRONTEND_HANDOFF.md`, `docs/contracts/api/cow-fleet-zones.md`, and added `src/cowfleet/staff_router_integration_test.go`.
+
 ## 2026-12-03 - CoW Driver roster and duty: CPO staff HTTP routes
 
 - Added `src/driverduty/staff_router.go` (`RegisterCPORoutes`) exposing the 8 CPO-side CoW Driver roster, duty, and duty-policy endpoints under `/api/v1/cpo/cow` using the existing `dutyService` from `main.go` and `src/routes/routes.go`.
