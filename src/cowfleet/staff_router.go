@@ -23,8 +23,8 @@ func respondStatus(ctx *gin.Context, status int, body any, err error) {
 	ctx.JSON(status, body)
 }
 
-// RegisterCPORoutes mounts the 23 CPO staff CoW fleet and Zone routes on
-// group (normally /api/v1/cpo/cow).
+// RegisterCPORoutes mounts the 32 CPO staff CoW fleet, Zone, telemetry, and
+// driver-assignment routes on group (normally /api/v1/cpo/cow).
 func RegisterCPORoutes(group *gin.RouterGroup, authService *auth.Service, service *Service) {
 	if group == nil || authService == nil || service == nil {
 		return
@@ -50,6 +50,9 @@ func RegisterCPORoutes(group *gin.RouterGroup, authService *auth.Service, servic
 	unitsManage := units.Group("", perm(cpopermissions.CowFleetManage))
 	unitsMaintenance := units.Group("", perm(cpopermissions.CowFleetMaintenance))
 	unitsAssign := units.Group("", perm(cpopermissions.CowFleetAssign))
+
+	telemetryRead := group.Group("/telemetry", perm(cpopermissions.CowFleetRead))
+	driversRead := group.Group("/drivers", perm(cpopermissions.CowFleetRead))
 
 	// Zones (7)
 	zonesRead.GET("", func(ctx *gin.Context) {
@@ -420,5 +423,157 @@ func RegisterCPORoutes(group *gin.RouterGroup, authService *auth.Service, servic
 		}
 		view, err := service.UnassignUnitZone(ctx.Request.Context(), principal, unitID, req)
 		respondStatus(ctx, http.StatusOK, view, err)
+	})
+
+	// Telemetry (4)
+	unitsMaintenance.POST("/:unit_id/telemetry", func(ctx *gin.Context) {
+		principal, ok := auth.CurrentPrincipal(ctx)
+		if !ok {
+			WriteError(ctx, errForbidden)
+			return
+		}
+		unitID, ok := UnitIDParam(ctx)
+		if !ok {
+			return
+		}
+		var req TelemetryRequest
+		if !DecodeJSON(ctx, &req) {
+			return
+		}
+		view, err := service.RecordUnitTelemetry(ctx.Request.Context(), principal, unitID, req)
+		respondStatus(ctx, http.StatusCreated, view, err)
+	})
+
+	unitsRead.GET("/:unit_id/telemetry", func(ctx *gin.Context) {
+		principal, ok := auth.CurrentPrincipal(ctx)
+		if !ok {
+			WriteError(ctx, errForbidden)
+			return
+		}
+		unitID, ok := UnitIDParam(ctx)
+		if !ok {
+			return
+		}
+		view, err := service.GetUnitTelemetry(ctx.Request.Context(), principal, unitID)
+		respondStatus(ctx, http.StatusOK, view, err)
+	})
+
+	unitsRead.GET("/:unit_id/telemetry/history", func(ctx *gin.Context) {
+		principal, ok := auth.CurrentPrincipal(ctx)
+		if !ok {
+			WriteError(ctx, errForbidden)
+			return
+		}
+		unitID, ok := UnitIDParam(ctx)
+		if !ok {
+			return
+		}
+		filter, ok := ParseTelemetryHistoryFilter(ctx)
+		if !ok {
+			return
+		}
+		page, err := service.ListUnitTelemetryHistory(ctx.Request.Context(), principal, unitID, filter)
+		respondStatus(ctx, http.StatusOK, page, err)
+	})
+
+	telemetryRead.GET("", func(ctx *gin.Context) {
+		principal, ok := auth.CurrentPrincipal(ctx)
+		if !ok {
+			WriteError(ctx, errForbidden)
+			return
+		}
+		filter, ok := ParseFleetTelemetryFilter(ctx)
+		if !ok {
+			return
+		}
+		page, err := service.ListFleetTelemetry(ctx.Request.Context(), principal, filter)
+		respondStatus(ctx, http.StatusOK, page, err)
+	})
+
+	// Driver assignment (5)
+	unitsAssign.POST("/:unit_id/driver", func(ctx *gin.Context) {
+		principal, ok := auth.CurrentPrincipal(ctx)
+		if !ok {
+			WriteError(ctx, errForbidden)
+			return
+		}
+		unitID, ok := UnitIDParam(ctx)
+		if !ok {
+			return
+		}
+		var req AssignDriverRequest
+		if !DecodeJSON(ctx, &req) {
+			return
+		}
+		view, err := service.AssignUnitDriver(ctx.Request.Context(), principal, unitID, req)
+		respondStatus(ctx, http.StatusOK, view, err)
+	})
+
+	unitsAssign.POST("/:unit_id/driver/unassign", func(ctx *gin.Context) {
+		principal, ok := auth.CurrentPrincipal(ctx)
+		if !ok {
+			WriteError(ctx, errForbidden)
+			return
+		}
+		unitID, ok := UnitIDParam(ctx)
+		if !ok {
+			return
+		}
+		var req UnassignDriverRequest
+		if !DecodeJSON(ctx, &req) {
+			return
+		}
+		view, err := service.UnassignUnitDriver(ctx.Request.Context(), principal, unitID, req)
+		respondStatus(ctx, http.StatusOK, view, err)
+	})
+
+	unitsRead.GET("/:unit_id/driver", func(ctx *gin.Context) {
+		principal, ok := auth.CurrentPrincipal(ctx)
+		if !ok {
+			WriteError(ctx, errForbidden)
+			return
+		}
+		unitID, ok := UnitIDParam(ctx)
+		if !ok {
+			return
+		}
+		view, err := service.GetUnitDriver(ctx.Request.Context(), principal, unitID)
+		respondStatus(ctx, http.StatusOK, view, err)
+	})
+
+	unitsRead.GET("/:unit_id/driver/history", func(ctx *gin.Context) {
+		principal, ok := auth.CurrentPrincipal(ctx)
+		if !ok {
+			WriteError(ctx, errForbidden)
+			return
+		}
+		unitID, ok := UnitIDParam(ctx)
+		if !ok {
+			return
+		}
+		limit, ok := ParseLimit(ctx)
+		if !ok {
+			return
+		}
+		page, err := service.ListUnitDriverHistory(ctx.Request.Context(), principal, unitID, AssignmentHistoryFilter{Limit: limit, Cursor: ctx.Query("cursor")})
+		respondStatus(ctx, http.StatusOK, page, err)
+	})
+
+	driversRead.GET("/:driver_id/units/history", func(ctx *gin.Context) {
+		principal, ok := auth.CurrentPrincipal(ctx)
+		if !ok {
+			WriteError(ctx, errForbidden)
+			return
+		}
+		driverID, ok := DriverIDParam(ctx)
+		if !ok {
+			return
+		}
+		limit, ok := ParseLimit(ctx)
+		if !ok {
+			return
+		}
+		page, err := service.ListDriverUnitHistory(ctx.Request.Context(), principal, driverID, AssignmentHistoryFilter{Limit: limit, Cursor: ctx.Query("cursor")})
+		respondStatus(ctx, http.StatusOK, page, err)
 	})
 }

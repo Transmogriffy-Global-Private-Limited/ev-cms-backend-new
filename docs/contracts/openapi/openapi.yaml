@@ -988,6 +988,243 @@ paths:
         "409": {description: "Unit version or not-in-zone conflict", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
         "500": {$ref: "#/components/responses/InternalError"}
 
+  /api/v1/cpo/cow/units/{unit_id}/telemetry:
+    post:
+      tags: [CPO Operations - CoW Fleet]
+      operationId: recordCPOCowUnitTelemetry
+      summary: Record a manual position or battery telemetry reading for a CoW unit
+      description: "Requires `cow.fleet.maintenance`, an active CPO, and an enabled CoW module grant. Errors: 400 `invalid_request`, `empty_reading`, `invalid_position`, `invalid_accuracy`, `invalid_battery`, `battery_above_capacity`, `invalid_observed_at`, `invalid_note`; 404 `unit_not_found`; 409 `unit_retired`, `observed_before_unit`."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - name: unit_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CoWUnitTelemetryRequest"}
+      responses:
+        "201": {description: Recorded CoW unit telemetry reading, content: {application/json: {schema: {$ref: "#/components/schemas/CoWUnitTelemetryReading"}}}}
+        "400": {description: "Invalid telemetry reading request", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {description: "Unit not found", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "409": {description: "Unit retired or observed_at before unit creation", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+    get:
+      tags: [CPO Operations - CoW Fleet]
+      operationId: getCPOCowUnitTelemetry
+      summary: Get latest position and battery telemetry for a CoW unit
+      description: "Requires `cow.fleet.read`, an active CPO, and an enabled CoW module grant. Errors: 404 `unit_not_found`."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - name: unit_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "200": {description: Latest CoW unit position and battery telemetry, content: {application/json: {schema: {$ref: "#/components/schemas/CPOCowUnitTelemetryView"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {description: "Unit not found", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/cpo/cow/units/{unit_id}/telemetry/history:
+    get:
+      tags: [CPO Operations - CoW Fleet]
+      operationId: listCPOCowUnitTelemetryHistory
+      summary: List paginated telemetry history for a CoW unit
+      description: "Requires `cow.fleet.read`, an active CPO, and an enabled CoW module grant. Errors: 400 `invalid_from`, `invalid_to`, `invalid_kind`, `invalid_time_range`, `invalid_limit`, `invalid_cursor`; 404 `unit_not_found`."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - name: unit_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - name: kind
+          in: query
+          schema: {type: string, enum: [POSITION, BATTERY]}
+        - name: from
+          in: query
+          schema: {type: string, format: date-time}
+        - name: to
+          in: query
+          schema: {type: string, format: date-time}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 25}
+        - name: cursor
+          in: query
+          schema: {type: string}
+      responses:
+        "200": {description: Paginated CoW unit telemetry history, content: {application/json: {schema: {$ref: "#/components/schemas/CPOCowTelemetryHistoryPage"}}}}
+        "400": {description: "Invalid telemetry history query", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {description: "Unit not found", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/cpo/cow/telemetry:
+    get:
+      tags: [CPO Operations - CoW Fleet]
+      operationId: listCPOCowFleetTelemetry
+      summary: List latest telemetry overview across the CPO's CoW fleet
+      description: "Requires `cow.fleet.read`, an active CPO, and an enabled CoW module grant. Errors: 400 `invalid_zone_id`, `invalid_needs_update`, `invalid_low_battery`, `invalid_status`, `invalid_query`, `invalid_limit`, `invalid_cursor`."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - name: status
+          in: query
+          schema: {type: array, items: {type: string, enum: [ACTIVE, MAINTENANCE, RETIRED]}}
+          style: form
+          explode: true
+        - name: zone_id
+          in: query
+          schema: {type: string, format: uuid}
+        - name: needs_update
+          in: query
+          schema: {type: boolean}
+        - name: low_battery
+          in: query
+          schema: {type: boolean}
+        - name: q
+          in: query
+          schema: {type: string, maxLength: 200}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 25}
+        - name: cursor
+          in: query
+          schema: {type: string}
+      responses:
+        "200": {description: Paginated fleet telemetry overview, content: {application/json: {schema: {$ref: "#/components/schemas/CPOCowFleetTelemetryPage"}}}}
+        "400": {description: "Invalid fleet telemetry query", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/cpo/cow/units/{unit_id}/driver:
+    post:
+      tags: [CPO Operations - CoW Fleet]
+      operationId: assignCPOCowUnitDriver
+      summary: Assign an active driver to an active CoW unit
+      description: "Requires `cow.fleet.assign`, an active CPO, and an enabled CoW module grant. Errors: 400 `invalid_request`, `invalid_driver_id`, `invalid_note`; 404 `unit_not_found`, `driver_not_found`; 409 `unit_not_active`, `unit_retired`, `driver_not_active`, `unit_already_has_driver`, `driver_already_assigned`."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - name: unit_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CoWUnitAssignDriverRequest"}
+      responses:
+        "200": {description: Assigned CoW unit driver, content: {application/json: {schema: {$ref: "#/components/schemas/CoWUnitDriverView"}}}}
+        "400": {description: "Invalid driver assignment request", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {description: "Unit or driver not found", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "409": {description: "Unit or driver status or assignment conflict", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+    get:
+      tags: [CPO Operations - CoW Fleet]
+      operationId: getCPOCowUnitDriver
+      summary: Get the current driver assignment of a CoW unit
+      description: "Requires `cow.fleet.read`, an active CPO, and an enabled CoW module grant. Errors: 404 `unit_not_found`."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - name: unit_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "200": {description: Current driver assignment for CoW unit, content: {application/json: {schema: {$ref: "#/components/schemas/CoWUnitDriverView"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {description: "Unit not found", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/cpo/cow/units/{unit_id}/driver/unassign:
+    post:
+      tags: [CPO Operations - CoW Fleet]
+      operationId: unassignCPOCowUnitDriver
+      summary: Unassign the current driver from a CoW unit
+      description: "Requires `cow.fleet.assign`, an active CPO, and an enabled CoW module grant. Errors: 400 `invalid_request`, `invalid_assignment_id`, `invalid_reason`; 404 `unit_not_found`; 409 `unit_has_no_driver`, `assignment_changed`."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - name: unit_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CoWUnitUnassignDriverRequest"}
+      responses:
+        "200": {description: Unassigned CoW unit driver, content: {application/json: {schema: {$ref: "#/components/schemas/CoWUnitDriverView"}}}}
+        "400": {description: "Invalid driver unassign request", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {description: "Unit not found", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "409": {description: "Unit has no active driver or assignment changed", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/cpo/cow/units/{unit_id}/driver/history:
+    get:
+      tags: [CPO Operations - CoW Fleet]
+      operationId: listCPOCowUnitDriverHistory
+      summary: List paginated driver assignment history for a CoW unit
+      description: "Requires `cow.fleet.read`, an active CPO, and an enabled CoW module grant. Errors: 400 `invalid_limit`, `invalid_cursor`; 404 `unit_not_found`."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - name: unit_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 25}
+        - name: cursor
+          in: query
+          schema: {type: string}
+      responses:
+        "200": {description: Paginated CoW unit driver assignment history, content: {application/json: {schema: {$ref: "#/components/schemas/CoWUnitDriverAssignmentPage"}}}}
+        "400": {description: "Bad limit or cursor", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {description: "Unit not found", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/cpo/cow/drivers/{driver_id}/units/history:
+    get:
+      tags: [CPO Operations - CoW Fleet]
+      operationId: listCPOCowDriverUnitHistory
+      summary: List paginated unit assignment history for a CoW driver
+      description: "Requires `cow.fleet.read`, an active CPO, and an enabled CoW module grant. Errors: 400 `invalid_limit`, `invalid_cursor`; 404 `driver_not_found`."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - name: driver_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 25}
+        - name: cursor
+          in: query
+          schema: {type: string}
+      responses:
+        "200": {description: Paginated CoW driver unit assignment history, content: {application/json: {schema: {$ref: "#/components/schemas/CoWUnitDriverAssignmentPage"}}}}
+        "400": {description: "Bad limit or cursor", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {description: "Driver not found", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+
   /api/v1/cpo/support:
     get:
       tags: [CPO Operations - Account & Notifications]
@@ -10807,283 +11044,6 @@ components:
         connector_types: {type: array, minItems: 1, maxItems: 8, uniqueItems: true, items: {type: string, minLength: 1, maxLength: 40}, nullable: true, description: "Customer-declared case-normalized connector labels; not verified against a HAL connector inventory. Null or omitted is unknown."}
         supports_ac: {type: boolean, nullable: true, description: "Customer-declared AC acceptance. Null or omitted is unknown."}
         supports_dc: {type: boolean, nullable: true, description: "Customer-declared DC acceptance. Null or omitted is unknown."}
-        max_ac_power_w: {type: integer, format: int64, minimum: 1, nullable: true, description: "Customer-declared AC intake ceiling in W; cannot coexist with supports_ac=false."}
-        max_dc_power_w: {type: integer, format: int64, minimum: 1, nullable: true, description: "Customer-declared DC intake ceiling in W; cannot coexist with supports_dc=false."}
-    UpdateCustomerVehicleRequest:
-      type: object
-      additionalProperties: false
-      minProperties: 1
-      properties:
-        expected_version: {type: integer, format: int64, minimum: 1, description: 'Optional compare-and-swap guard. Omitted preserves legacy PATCH behavior.'}
-        vehicle_number: {type: string, minLength: 1, maxLength: 50}
-        vehicle_type: {type: string, maxLength: 50, nullable: true}
-        vehicle_make: {type: string, maxLength: 100, nullable: true}
-        vehicle_model: {type: string, maxLength: 100, nullable: true}
-        battery_capacity_wh: {type: integer, format: int64, minimum: 1, nullable: true, description: "Customer-declared nominal battery capacity in Wh. Null or omitted is unknown, never inferred."}
-        connector_types: {type: array, minItems: 1, maxItems: 8, uniqueItems: true, items: {type: string, minLength: 1, maxLength: 40}, nullable: true, description: "Customer-declared case-normalized connector labels; not verified against a HAL connector inventory. Null or omitted is unknown."}
-        supports_ac: {type: boolean, nullable: true, description: "Customer-declared AC acceptance. Null or omitted is unknown."}
-        supports_dc: {type: boolean, nullable: true, description: "Customer-declared DC acceptance. Null or omitted is unknown."}
-        max_ac_power_w: {type: integer, format: int64, minimum: 1, nullable: true, description: "Customer-declared AC intake ceiling in W; cannot coexist with supports_ac=false."}
-        max_dc_power_w: {type: integer, format: int64, minimum: 1, nullable: true, description: "Customer-declared DC intake ceiling in W; cannot coexist with supports_dc=false."}
-    CustomerVehicleView:
-      type: object
-      additionalProperties: false
-      required: [id, vehicle_number, version, date_added, created_at, updated_at]
-      properties:
-        id: {type: string, format: uuid}
-        version: {type: integer, format: int64, minimum: 1}
-        vehicle_number: {type: string}
-        vehicle_type: {type: string, nullable: true}
-        vehicle_make: {type: string, nullable: true}
-        vehicle_model: {type: string, nullable: true}
-        battery_capacity_wh: {type: integer, format: int64, minimum: 1, nullable: true, description: "Customer-declared nominal battery capacity in Wh. Null or omitted is unknown, never inferred."}
-        connector_types: {type: array, minItems: 1, maxItems: 8, uniqueItems: true, items: {type: string, minLength: 1, maxLength: 40}, nullable: true, description: "Customer-declared case-normalized connector labels; not verified against a HAL connector inventory. Null or omitted is unknown."}
-        supports_ac: {type: boolean, nullable: true, description: "Customer-declared AC acceptance. Null or omitted is unknown."}
-        supports_dc: {type: boolean, nullable: true, description: "Customer-declared DC acceptance. Null or omitted is unknown."}
-        max_ac_power_w: {type: integer, format: int64, minimum: 1, nullable: true, description: "Customer-declared AC intake ceiling in W; cannot coexist with supports_ac=false."}
-        max_dc_power_w: {type: integer, format: int64, minimum: 1, nullable: true, description: "Customer-declared DC intake ceiling in W; cannot coexist with supports_dc=false."}
-        last_charged: {type: string, format: date-time, nullable: true}
-        date_added: {type: string, format: date-time}
-        created_at: {type: string, format: date-time}
-        updated_at: {type: string, format: date-time}
-    CustomerVehicleListResponse:
-      type: object
-      additionalProperties: false
-      required: [vehicles, has_more]
-      properties:
-        vehicles: {type: array, items: {$ref: "#/components/schemas/CustomerVehicleView"}}
-        has_more: {type: boolean}
-        next_before: {type: string, format: date-time, nullable: true}
-        next_before_id: {type: string, format: uuid, nullable: true}
-
-    CustomerRelationship:
-      type: object
-      additionalProperties: false
-      required: [id, status]
-      properties:
-        id:
-          type: string
-          format: uuid
-        status:
-          type: string
-          enum: [ACTIVE, BLOCKED]
-        user_group_id:
-          type: string
-          format: uuid
-
-    CustomerCPO:
-      type: object
-      additionalProperties: false
-      required: [id, business_name, app_id, app_id_mode]
-      properties:
-        id:
-          type: string
-          format: uuid
-        business_name:
-          type: string
-        app_id:
-          type: string
-        app_id_mode:
-          $ref: "#/components/schemas/CPOAppIDMode"
-
-    CustomerWallet:
-      type: object
-      additionalProperties: false
-      required: [id, balance, currency]
-      properties:
-        id:
-          type: string
-          format: uuid
-        balance:
-          type: string
-          pattern: "^[0-9]+\\.[0-9]{2}$"
-          description: Exact decimal rendered as a string.
-        currency:
-          type: string
-          pattern: "^[A-Z]{3}$"
-
-    CustomerSession:
-      type: object
-      additionalProperties: false
-      required:
-        - id
-        - user_agent
-        - created_at
-        - last_seen_at
-        - expires_at
-        - is_current
-      properties:
-        id:
-          type: string
-          format: uuid
-        ip_address:
-          type: string
-        user_agent:
-          type: string
-          maxLength: 512
-        created_at:
-          type: string
-          format: date-time
-        last_seen_at:
-          type: string
-          format: date-time
-        expires_at:
-          type: string
-          format: date-time
-        is_current:
-          type: boolean
-
-    CustomerSessionListResponse:
-      type: object
-      additionalProperties: false
-      required: [sessions]
-      properties:
-        sessions:
-          type: array
-          items:
-            $ref: "#/components/schemas/CustomerSession"
-
-    CustomerHubListResponse:
-      type: object
-      additionalProperties: false
-      required: [hubs, has_more]
-      properties:
-        hubs:
-          type: array
-          items:
-            $ref: "#/components/schemas/CustomerHubSummary"
-        next_before: {type: string, format: date-time}
-        next_before_id: {type: string, format: uuid}
-        has_more: {type: boolean}
-
-    CustomerHubSummary:
-      type: object
-      additionalProperties: false
-      required: [id, name, address, latitude, longitude, open_24_hours, customer_visible, charger_count, is_favorite]
-      properties:
-        id: {type: string, format: uuid}
-        name: {type: string}
-        address: {type: string}
-        latitude: {type: number}
-        longitude: {type: number}
-        open_24_hours:
-          type: boolean
-          description: Opening-hours flag for this hub.
-        customer_visible:
-          type: boolean
-          enum: [true]
-          description: Always true because unpublished hubs are not returned.
-        charger_count: {type: integer, minimum: 0}
-        is_favorite: {type: boolean}
-
-    CustomerHub:
-      allOf:
-        - $ref: "#/components/schemas/CustomerHubSummary"
-        - type: object
-          additionalProperties: false
-          required: [chargers]
-          properties:
-            chargers:
-              type: array
-              items:
-                $ref: "#/components/schemas/CustomerCharger"
-
-    CustomerCharger:
-      type: object
-      additionalProperties: false
-      required: [id, hub_id, charger_id, max_power_kw, ocpp_version, status, twenty_four_seven_open_status, rating_count, availability, availability_freshness, can_charge, chargeability_reason, is_favorite, connectors]
-      properties:
-        id: {type: string, format: uuid}
-        hub_id: {type: string, format: uuid}
-        charger_id:
-          type: string
-          pattern: "^[a-z0-9]{6}$"
-          description: Server-generated public six-character charger identity. New chargers use this same value as ocpp_identity.
-        charger_name: {type: string, maxLength: 255}
-        vendor: {type: string, maxLength: 100, nullable: true}
-        model: {type: string, maxLength: 100, nullable: true}
-        max_power_kw: {type: number, minimum: 0}
-        ocpp_version: {type: string, maxLength: 20}
-        status:
-          $ref: "#/components/schemas/ChargerStatus"
-        charger_image_url:
-          type: string
-          format: uri-reference
-          description: Relative authenticated User App image route, present only when this charger has an uploaded image.
-        charger_type: {type: string, maxLength: 100}
-        segment: {type: string, maxLength: 100}
-        sub_segment: {type: string, maxLength: 100}
-        charger_use_type: {type: string, maxLength: 100}
-        parking: {type: string, maxLength: 100}
-        hub_name: {type: string, maxLength: 255}
-        hub_address: {type: string}
-        hub_latitude: {type: number, minimum: -90, maximum: 90}
-        hub_longitude: {type: number, minimum: -180, maximum: 180}
-        twenty_four_seven_open_status:
-          type: boolean
-          description: Opening-hours flag for this charger, independent of its hub.
-        hub_open_24_hours:
-          type: boolean
-          description: Opening-hours flag for the attached hub.
-        distance_km: {type: number, minimum: 0}
-        average_rating:
-          type: number
-          minimum: 1
-          maximum: 5
-          multipleOf: 0.01
-          nullable: true
-          description: Rounded-to-two-decimals arithmetic mean of overall_rating across this current-CPO charger's session-owned ratings. Omitted when rating_count is zero; optional station_rating and charger_rating do not contribute.
-        rating_count:
-          type: integer
-          format: int64
-          minimum: 0
-          description: Number of this current-CPO charger's session-owned ratings contributing to average_rating.
-        availability:
-          type: string
-          enum: [AVAILABLE, CHARGING, FAULTED, UNAVAILABLE, UNKNOWN]
-          description: Committed CMS HAL projection overlaid on every full customer charger response. Static CMS inactive/suspended/maintenance/decommissioned inventory is unavailable; this field never causes a synchronous HAL call.
-        availability_freshness:
-          type: string
-          enum: [FRESH, STALE, UNKNOWN]
-          description: Freshness of the committed parent charger connection projection.
-        can_charge:
-          type: boolean
-          description: Current customer-specific decision for a normal/default AUTO charging start. It is not a reservation; POST revalidates at command time and explicit selected limits are evaluated separately.
-        chargeability_reason:
-          $ref: "#/components/schemas/CustomerChargeabilityReason"
-        is_favorite: {type: boolean}
-        connectors:
-          type: array
-          items:
-            $ref: "#/components/schemas/CustomerConnector"
-
-    CustomerConnector:
-      type: object
-      additionalProperties: false
-      required: [id, connector_number, connector_type, connector_total_capacity, status, availability, freshness, can_charge, chargeability_reason]
-      properties:
-        id: {type: string, format: uuid}
-        connector_number: {type: integer, minimum: 1}
-        connector_type: {type: string, maxLength: 50}
-        connector_total_capacity: {type: number, minimum: 0}
-        status:
-          $ref: "#/components/schemas/ChargerStatus"
-        availability:
-          type: string
-          enum: [AVAILABLE, CHARGING, FAULTED, UNAVAILABLE, UNKNOWN]
-          description: Committed CMS HAL connector projection overlaid on every full customer charger response. Static CMS inactive/suspended/maintenance/decommissioned inventory is unavailable; this field never causes a synchronous HAL call.
-        freshness:
-          type: string
-          enum: [FRESH, STALE, UNKNOWN]
-        can_charge:
-          type: boolean
-          description: Current customer-specific default-start decision for this connector. It is not derived by the frontend from availability.
-        chargeability_reason:
-          $ref: "#/components/schemas/CustomerChargeabilityReason"
-
-    CustomerChargeabilityReason:
-      type: string
-      enum: [AVAILABLE, NO_CHARGEABLE_CONNECTOR, CPO_NOT_ACTIVE, COMMERCIAL_ADMISSION_BLOCKED, HAL_UNAVAILABLE, CHARGER_NOT_AVAILABLE, CONNECTOR_NOT_AVAILABLE, CHARGER_OFFLINE, CHARGER_STATE_UNKNOWN, CHARGER_STALE, CONNECTOR_STATE_UNKNOWN, CONNECTOR_STALE, CONNECTOR_FAULTED, START_IN_PROGRESS, CONNECTOR_OCCUPIED, MAPPING_UNAVAILABLE, NO_ELIGIBLE_TARIFF, UNSUPPORTED_TARIFF_PRICING, HUB_GST_UNAVAILABLE, WALLET_MINIMUM_BALANCE_NOT_MET, INSUFFICIENT_WALLET_BALANCE]
       description: Stable machine-readable explanation for the current customer chargeability decision. It intentionally exposes no wallet amounts, tenant-private inventory, or diagnostics. CHARGER_OFFLINE is distinct from unknown or stale live evidence.
 
     CustomerConnectorChargeability:
@@ -15879,4 +15839,141 @@ components:
         items:
           type: array
           items: {$ref: "#/components/schemas/CPOCowUnitHistoryView"}
+        next_cursor: {type: string, nullable: true}
+    CPOCowUnitTelemetryView:
+      type: object
+      additionalProperties: false
+      required: [unit_id, unit_code, unit_status, assigned_zone, position, battery, needs_update, stale_after_seconds, low_battery_percent]
+      properties:
+        unit_id: {type: string, format: uuid}
+        unit_code: {type: string}
+        unit_status: {type: string, enum: [ACTIVE, MAINTENANCE, RETIRED]}
+        assigned_zone:
+          type: object
+          nullable: true
+          additionalProperties: false
+          required: [id, name, status, operating_mode]
+          properties:
+            id: {type: string, format: uuid}
+            name: {type: string}
+            status: {type: string}
+            operating_mode: {type: string, enum: [FIXED, ROAMING]}
+        position:
+          type: object
+          nullable: true
+          additionalProperties: false
+          required: [latitude, longitude, accuracy_meters, zone, reading_id, source, observed_at, age_seconds, stale, inside_assigned_zone, assigned_zone_distance_km]
+          properties:
+            latitude: {type: number}
+            longitude: {type: number}
+            accuracy_meters: {type: number, nullable: true}
+            zone:
+              type: object
+              nullable: true
+              additionalProperties: false
+              required: [id, name, version]
+              properties:
+                id: {type: string, format: uuid}
+                name: {type: string}
+                version: {type: integer, format: int64}
+            reading_id: {type: string, format: uuid}
+            source: {type: string, enum: [MANUAL_OPERATOR, DRIVER_APP]}
+            observed_at: {type: string, format: date-time}
+            age_seconds: {type: integer, format: int64}
+            stale: {type: boolean}
+            inside_assigned_zone: {type: boolean, nullable: true}
+            assigned_zone_distance_km: {type: number, nullable: true}
+        battery:
+          type: object
+          nullable: true
+          additionalProperties: false
+          required: [percent, kwh, capacity_kwh, reading_id, source, observed_at, age_seconds, stale, low]
+          properties:
+            percent: {type: number}
+            kwh: {type: number}
+            capacity_kwh: {type: number}
+            reading_id: {type: string, format: uuid}
+            source: {type: string, enum: [MANUAL_OPERATOR, DRIVER_APP]}
+            observed_at: {type: string, format: date-time}
+            age_seconds: {type: integer, format: int64}
+            stale: {type: boolean}
+            low: {type: boolean}
+        needs_update: {type: boolean}
+        stale_after_seconds: {type: integer, format: int64}
+        low_battery_percent: {type: number}
+    CPOCowTelemetryHistoryPage:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/CoWUnitTelemetryReading"}
+        next_cursor: {type: string, nullable: true}
+    CPOCowFleetTelemetryPage:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/CPOCowUnitTelemetryView"}
+        next_cursor: {type: string, nullable: true}
+    CoWUnitAssignDriverRequest:
+      type: object
+      additionalProperties: false
+      required: [driver_id]
+      properties:
+        driver_id: {type: string, format: uuid}
+        note: {type: string, maxLength: 500}
+    CoWUnitUnassignDriverRequest:
+      type: object
+      additionalProperties: false
+      required: [assignment_id]
+      properties:
+        assignment_id: {type: string, format: uuid}
+        reason: {type: string, maxLength: 500}
+    CoWUnitDriverAssignment:
+      type: object
+      additionalProperties: false
+      required: [id, unit_id, unit_code, driver, assigned_at, assigned_by_user_id, note, ended_at, ended_by_user_id, end_reason, end_note]
+      properties:
+        id: {type: string, format: uuid}
+        unit_id: {type: string, format: uuid}
+        unit_code: {type: string}
+        driver:
+          type: object
+          additionalProperties: false
+          required: [id, full_name, roster_status]
+          properties:
+            id: {type: string, format: uuid}
+            full_name: {type: string}
+            roster_status: {type: string, enum: [ACTIVE, SUSPENDED]}
+        assigned_at: {type: string, format: date-time}
+        assigned_by_user_id: {type: string, format: uuid}
+        note: {type: string, nullable: true}
+        ended_at: {type: string, format: date-time, nullable: true}
+        ended_by_user_id: {type: string, format: uuid, nullable: true}
+        end_reason: {type: string, nullable: true, enum: [UNASSIGNED, UNIT_RETIRED, DRIVER_SUSPENDED]}
+        end_note: {type: string, nullable: true}
+    CoWUnitDriverView:
+      type: object
+      additionalProperties: false
+      required: [unit_id, unit_code, unit_status, assignment]
+      properties:
+        unit_id: {type: string, format: uuid}
+        unit_code: {type: string}
+        unit_status: {type: string, enum: [ACTIVE, MAINTENANCE, RETIRED]}
+        assignment:
+          nullable: true
+          allOf:
+            - {$ref: "#/components/schemas/CoWUnitDriverAssignment"}
+    CoWUnitDriverAssignmentPage:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/CoWUnitDriverAssignment"}
         next_cursor: {type: string, nullable: true}

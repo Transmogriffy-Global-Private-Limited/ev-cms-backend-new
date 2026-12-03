@@ -1,5 +1,12 @@
 # AI Changelog
 
+## 2026-12-03 - CoW Unit telemetry and Driver assignment: CPO staff HTTP routes (9 operations)
+
+- Added the 4 CoW Unit telemetry endpoints (`POST /units/:unit_id/telemetry`, `GET /units/:unit_id/telemetry`, `GET /units/:unit_id/telemetry/history`, `GET /telemetry`) and 5 Driver-to-Unit assignment endpoints (`POST /units/:unit_id/driver`, `POST /units/:unit_id/driver/unassign`, `GET /units/:unit_id/driver`, `GET /units/:unit_id/driver/history`, `GET /drivers/:driver_id/units/history`) under `/api/v1/cpo/cow` in `src/cowfleet/staff_router.go`.
+- Enforced per-route `cow.fleet.maintenance`, `cow.fleet.assign`, and `cow.fleet.read` permissions alongside `NoStore`, `authService.Authenticate()`, and `auth.RequireCPOAppID()`, delegating via `UnitIDParam`, `DriverIDParam`, `ParseTelemetryHistoryFilter`, `ParseFleetTelemetryFilter`, `ParseLimit`, `DecodeJSON`, and `respondStatus`.
+- Updated `docs/contracts/openapi/openapi.yaml` (336 -> 345 operations, reusing `CoWUnitTelemetryRequest`/`CoWUnitTelemetryReading` and adding telemetry/assignment schemas under `CPO Operations - CoW Fleet`), `scripts/verify-docs.ps1`, `docs/SUPERADMIN_FRONTEND_HANDOFF.md`, `docs/contracts/api/cow-unit-telemetry.md`, `docs/contracts/api/cow-unit-driver-assignment.md`, and `docs/contracts/api/administrative-http-api.md`.
+- Updated `src/routes/routes_test.go` (`TestCredentialRoutesAreRegisteredAndProtected`) and added HTTP route integration coverage in `src/cowfleet/staff_router_integration_test.go`.
+
 ## 2026-12-03 - CoW fleet and Zones: CPO staff HTTP routes (23 operations)
 
 - Added `src/cowfleet/staff_router.go` (`RegisterCPORoutes`), mounted at `/api/v1/cpo/cow` via `routes.RegisterCPOFleetRoutes` in `src/routes/routes.go` and `main.go`, exposing all 23 Zones, service vans, pairable chargers, and Units endpoints; updated `docs/contracts/openapi/openapi.yaml` (310 -> 333 operations), `scripts/verify-docs.ps1`, `docs/SUPERADMIN_FRONTEND_HANDOFF.md`, `docs/contracts/api/cow-fleet-zones.md`, and added `src/cowfleet/staff_router_integration_test.go`.

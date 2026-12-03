@@ -3959,3 +3959,10 @@ No new operation and no change to existing ones. CPO staff routes for recording 
 ## 2026-12-03 - CoW Driver Unit operations (335 operations)
 
 Two Driver operations: GET `/api/v1/driver/unit` (the Driver's assigned Unit with its latest position and battery; nulls when none) and POST `/api/v1/driver/unit/telemetry` (a reading for that Unit, source DRIVER_APP; on duty and assigned only). CPO staff routes for assigning Drivers to Units are proposed in `cow-unit-driver-assignment.md` for the CPO API team.
+
+## 2026-12-03 - CoW Unit telemetry & Driver assignment CPO operations (345 operations)
+
+Nine CPO staff CoW operations under `/api/v1/cpo/cow` (`Bearer` + `X-CPO-App-ID` + active CPO + CoW grant):
+
+- Telemetry (4): POST `/api/v1/cpo/cow/units/{unit_id}/telemetry` (`cow.fleet.maintenance`, 201 `CoWUnitTelemetryReading`), GET `/api/v1/cpo/cow/units/{unit_id}/telemetry` (`cow.fleet.read`, 200 `CPOCowUnitTelemetryView`), GET `/api/v1/cpo/cow/units/{unit_id}/telemetry/history` (`cow.fleet.read`, 200 `CPOCowTelemetryHistoryPage`), GET `/api/v1/cpo/cow/telemetry` (`cow.fleet.read`, 200 `CPOCowFleetTelemetryPage`).
+- Driver assignment (5): POST `/api/v1/cpo/cow/units/{unit_id}/driver` (`cow.fleet.assign`, 200 `CoWUnitDriverView`), POST `/api/v1/cpo/cow/units/{unit_id}/driver/unassign` (`cow.fleet.assign`, 200 `CoWUnitDriverView`), GET `/api/v1/cpo/cow/units/{unit_id}/driver` (`cow.fleet.read`, 200 `CoWUnitDriverView`), GET `/api/v1/cpo/cow/units/{unit_id}/driver/history` (`cow.fleet.read`, 200 `CoWUnitDriverAssignmentPage`), GET `/api/v1/cpo/cow/drivers/{driver_id}/units/history` (`cow.fleet.read`, 200 `CoWUnitDriverAssignmentPage`). See `cow-unit-telemetry.md` and `cow-unit-driver-assignment.md`.
