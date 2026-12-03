@@ -404,7 +404,9 @@ func newCredentialRouteTestRouterWithLog(
 	dutyService := driverduty.NewService(nil)
 	RegisterDriverRoutes(router, driverAuthService, driverapplication.NewService(nil), dutyService)
 	RegisterCPODutyRoutes(router, authService, dutyService)
-	RegisterCPOFleetRoutes(router, authService, cowfleet.NewService(nil))
+	fleetService := cowfleet.NewService(nil)
+	RegisterCPOFleetRoutes(router, authService, fleetService)
+	RegisterDriverFleetRoutes(router, driverAuthService, fleetService)
 	return router
 }
 

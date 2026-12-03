@@ -245,6 +245,7 @@ func run() error {
 	routes.RegisterDriverRoutes(httpRouter, driverAuthService, applicationService, dutyService)
 	routes.RegisterCPODutyRoutes(httpRouter, authService, dutyService)
 	routes.RegisterCPOFleetRoutes(httpRouter, authService, fleetService)
+	routes.RegisterDriverFleetRoutes(httpRouter, driverAuthService, fleetService)
 	server := &http.Server{
 		Addr:              cfg.HTTPAddress,
 		Handler:           httpRouter,

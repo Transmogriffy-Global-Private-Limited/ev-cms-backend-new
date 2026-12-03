@@ -867,8 +867,9 @@ func (service *Service) SetUnitStatus(ctx context.Context, principal auth.Princi
 }
 
 // RetireUnit retires a Unit for good (cow.fleet.manage). reason is required.
-// The Zone assignment is cleared, the charger turns back to FIXED, and the
-// van and charger are free for another Unit.
+// The Zone assignment is cleared, the charger turns back to FIXED, the van and
+// charger are free for another Unit, and its Driver assignment (if any) ends
+// as UNIT_RETIRED.
 func (service *Service) RetireUnit(ctx context.Context, principal auth.Principal, unitID uuid.UUID, request StatusRequest) (UnitView, error) {
 	ctx = requireContext(ctx)
 	expected, err := expectedVersion(request.ExpectedVersion)
@@ -883,6 +884,9 @@ func (service *Service) RetireUnit(ctx context.Context, principal auth.Principal
 		row.Status, row.StatusReason, row.RetiredAt = StatusRetired, reason, &now
 		row.ZoneID, row.OperatingMode, row.ZoneAssignedAt, row.ZoneAssignedByUserID = nil, nil, nil, nil
 		if err := setDeploymentMode(tx, row.CPOID, row.ChargerID, DeploymentFixed, now); err != nil {
+			return "", "", nil, err
+		}
+		if err := endUnitAssignmentTx(tx, row.CPOID, row.ID, EndUnitRetired, principal.UserID, now); err != nil {
 			return "", "", nil, err
 		}
 		return UnitChangeRetired, "COW_UNIT_RETIRED", reason, nil

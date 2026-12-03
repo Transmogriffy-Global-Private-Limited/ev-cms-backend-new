@@ -173,3 +173,12 @@ func RegisterCPOFleetRoutes(router *gin.Engine, authService *auth.Service, fleet
 	}
 	cowfleet.RegisterCPORoutes(router.Group("/api/v1/cpo/cow"), authService, fleetService)
 }
+
+// RegisterDriverFleetRoutes mounts the Driver app's CoW Unit routes (Unit
+// position and battery readings) under /api/v1/driver.
+func RegisterDriverFleetRoutes(router *gin.Engine, driverAuthService *driverauth.Service, fleetService *cowfleet.Service) {
+	if router == nil || driverAuthService == nil || fleetService == nil {
+		return
+	}
+	cowfleet.RegisterDriverRoutes(router.Group("/api/v1/driver"), driverAuthService, fleetService)
+}

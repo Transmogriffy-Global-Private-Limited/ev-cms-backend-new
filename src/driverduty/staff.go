@@ -9,6 +9,7 @@ import (
 
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/auth"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cow"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cowfleet"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cpopermissions"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/models"
 	"github.com/google/uuid"
@@ -335,6 +336,10 @@ func (service *Service) SuspendDriver(ctx context.Context, principal auth.Princi
 					return err
 				}
 				details["ended_session_id"] = session.ID.String()
+			}
+			// A suspended Driver loses their Unit (end_reason DRIVER_SUSPENDED).
+			if err := cowfleet.EndDriverAssignmentsTx(tx, roster.CPOID, roster.DriverID, actor, now); err != nil {
+				return err
 			}
 			roster.Status, roster.SuspendedAt, roster.SuspendedByUserID, roster.SuspensionReason = StatusSuspended, &now, &actor, reason
 			if err := bumpRoster(tx, roster, now); err != nil {

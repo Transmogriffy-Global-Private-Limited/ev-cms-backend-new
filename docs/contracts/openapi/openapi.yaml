@@ -66,6 +66,8 @@ tags:
     description: The authenticated Driver's own application (fill in, documents, submit, withdraw, history); requires the CPO CoW grant.
   - name: CoW Driver Duty
     description: The approved Driver's own work status and duty shifts (start, end, history); requires the CPO CoW grant.
+  - name: CoW Driver Units
+    description: The Driver's assigned CoW Unit and its position and battery readings, sent while on duty; requires the CPO CoW grant.
   - name: CPO Operations - CoW Drivers
     description: Tenant-scoped CPO staff operations for CoW Driver roster, duty management, and duty policies.
   - name: CPO Operations - CoW Fleet
@@ -9448,6 +9450,60 @@ paths:
           description: "`cow_driver_unavailable` — CoW disabled, CPO no longer ACTIVE or Driver account not ACTIVE; or `cpo_app_id_mismatch`."
           content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
         "500": {$ref: "#/components/responses/InternalError"}
+  /api/v1/driver/unit:
+    get:
+      tags: [CoW Driver Units]
+      operationId: getDriverUnit
+      summary: The Driver's assigned Unit
+      description: |
+        The Driver's live Driver-to-Unit assignment and that Unit's latest position and battery (same shape as the CPO
+        Unit telemetry view). `assignment` and `unit` are both null when no Unit is assigned. No duty shift needed.
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CPOAppIDHeader"
+      responses:
+        "200":
+          description: The assigned Unit, or nulls.
+          content: {application/json: {schema: {$ref: "#/components/schemas/CoWDriverUnit"}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403":
+          description: "`cow_driver_unavailable` — CoW disabled, CPO no longer ACTIVE or Driver account not ACTIVE; or `cpo_app_id_mismatch`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+  /api/v1/driver/unit/telemetry:
+    post:
+      tags: [CoW Driver Units]
+      operationId: recordDriverUnitTelemetry
+      summary: Send the assigned Unit's position and/or battery
+      description: |
+        Stores one reading with `source` DRIVER_APP for the Driver's assigned Unit. The Driver must be ACTIVE on the
+        roster, on an open duty shift that has not passed `auto_end_at`, and assigned to a Unit by CPO staff.
+        Send a position (`latitude` + `longitude`, optional `accuracy_meters`), a battery level (`battery_percent`
+        OR `battery_kwh`), or both. `observed_at` defaults to now; it may be up to 24 hours back and 2 minutes ahead.
+        Each position is tagged with the smallest ACTIVE Zone covering it (straight-line distance).
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CPOAppIDHeader"
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: "#/components/schemas/CoWUnitTelemetryRequest"}}}
+      responses:
+        "201":
+          description: The stored reading.
+          content: {application/json: {schema: {$ref: "#/components/schemas/CoWUnitTelemetryReading"}}}
+        "400":
+          description: "`invalid_request`, `empty_reading`, `invalid_position`, `invalid_accuracy`, `invalid_battery`, `battery_above_capacity`, `invalid_observed_at` or `invalid_note`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403":
+          description: "`cow_driver_unavailable` — CoW disabled, CPO no longer ACTIVE or Driver account not ACTIVE; or `cpo_app_id_mismatch`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "409":
+          description: "`duty_not_active` (not on duty, or not ACTIVE on the roster), `no_unit_assigned`, `unit_retired` or `observed_before_unit`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "500": {$ref: "#/components/responses/InternalError"}
 
 components:
   headers:
@@ -15246,6 +15302,133 @@ components:
         started_at: {type: string, format: date-time}
         auto_end_at: {type: string, format: date-time}
         minutes_on_duty: {type: integer, minimum: 0}
+    CoWDriverUnit:
+      type: object
+      additionalProperties: false
+      required: [assignment, unit]
+      properties:
+        assignment:
+          type: object
+          nullable: true
+          additionalProperties: false
+          required: [id, assigned_at, note]
+          properties:
+            id: {type: string, format: uuid}
+            assigned_at: {type: string, format: date-time}
+            note: {type: string, nullable: true}
+        unit:
+          type: object
+          nullable: true
+          additionalProperties: false
+          required: [unit_id, unit_code, unit_status, assigned_zone, position, battery, needs_update, stale_after_seconds, low_battery_percent]
+          properties:
+            unit_id: {type: string, format: uuid}
+            unit_code: {type: string}
+            unit_status: {type: string, enum: [ACTIVE, MAINTENANCE, RETIRED]}
+            assigned_zone:
+              type: object
+              nullable: true
+              additionalProperties: false
+              required: [id, name, status, operating_mode]
+              properties:
+                id: {type: string, format: uuid}
+                name: {type: string}
+                status: {type: string}
+                operating_mode: {type: string, enum: [FIXED, ROAMING]}
+            position:
+              type: object
+              nullable: true
+              additionalProperties: false
+              required: [latitude, longitude, accuracy_meters, zone, reading_id, source, observed_at, age_seconds, stale, inside_assigned_zone, assigned_zone_distance_km]
+              properties:
+                latitude: {type: number}
+                longitude: {type: number}
+                accuracy_meters: {type: number, nullable: true}
+                zone:
+                  type: object
+                  nullable: true
+                  additionalProperties: false
+                  required: [id, name, version]
+                  properties:
+                    id: {type: string, format: uuid}
+                    name: {type: string}
+                    version: {type: integer, format: int64}
+                reading_id: {type: string, format: uuid}
+                source: {type: string, enum: [MANUAL_OPERATOR, DRIVER_APP]}
+                observed_at: {type: string, format: date-time}
+                age_seconds: {type: integer, format: int64}
+                stale: {type: boolean}
+                inside_assigned_zone: {type: boolean, nullable: true}
+                assigned_zone_distance_km: {type: number, nullable: true}
+            battery:
+              type: object
+              nullable: true
+              additionalProperties: false
+              required: [percent, kwh, capacity_kwh, reading_id, source, observed_at, age_seconds, stale, low]
+              properties:
+                percent: {type: number}
+                kwh: {type: number}
+                capacity_kwh: {type: number}
+                reading_id: {type: string, format: uuid}
+                source: {type: string, enum: [MANUAL_OPERATOR, DRIVER_APP]}
+                observed_at: {type: string, format: date-time}
+                age_seconds: {type: integer, format: int64}
+                stale: {type: boolean}
+                low: {type: boolean}
+            needs_update: {type: boolean}
+            stale_after_seconds: {type: integer, format: int64}
+            low_battery_percent: {type: number}
+    CoWUnitTelemetryRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        observed_at: {type: string, format: date-time, description: When the reading was true. Defaults to now.}
+        latitude: {type: number, minimum: -90, maximum: 90}
+        longitude: {type: number, minimum: -180, maximum: 180}
+        accuracy_meters: {type: number, minimum: 0, maximum: 100000, description: Above 0.}
+        battery_percent: {type: number, minimum: 0, maximum: 100}
+        battery_kwh: {type: number, minimum: 0}
+        note: {type: string, maxLength: 500}
+    CoWUnitTelemetryReading:
+      type: object
+      additionalProperties: false
+      required: [id, unit_id, source, recorded_by_user_id, recorded_by_driver_id, observed_at, recorded_at, position, battery, note]
+      properties:
+        id: {type: string, format: uuid}
+        unit_id: {type: string, format: uuid}
+        source: {type: string, enum: [MANUAL_OPERATOR, DRIVER_APP]}
+        recorded_by_user_id: {type: string, format: uuid, nullable: true}
+        recorded_by_driver_id: {type: string, format: uuid, nullable: true}
+        observed_at: {type: string, format: date-time}
+        recorded_at: {type: string, format: date-time}
+        position:
+          type: object
+          nullable: true
+          additionalProperties: false
+          required: [latitude, longitude, accuracy_meters, zone]
+          properties:
+            latitude: {type: number}
+            longitude: {type: number}
+            accuracy_meters: {type: number, nullable: true}
+            zone:
+              type: object
+              nullable: true
+              additionalProperties: false
+              required: [id, name, version]
+              properties:
+                id: {type: string, format: uuid}
+                name: {type: string}
+                version: {type: integer, format: int64}
+        battery:
+          type: object
+          nullable: true
+          additionalProperties: false
+          required: [percent, kwh, capacity_kwh]
+          properties:
+            percent: {type: number}
+            kwh: {type: number}
+            capacity_kwh: {type: number}
+        note: {type: string, nullable: true}
     DriverWork:
       type: object
       additionalProperties: false

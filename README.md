@@ -167,3 +167,11 @@ Approving a Driver application now makes the Driver ACTIVE on the CPO's roster. 
 ## CoW fleet and Zones source candidate (2026-12-03)
 
 CoW Zones (center + radius circles with their own GST profile, versioned), service vehicles (vans) and Units (one van + one mobile charger + battery capacity, assignable to a Zone in FIXED or ROAMING mode) as CPO staff machinery in `src/cowfleet`. A charger put in a Unit becomes MOBILE and can no longer get a hub or be customer-visible. No new HTTP routes in this slice; the CPO API team adds them. See `docs/contracts/api/cow-fleet-zones.md`. This paragraph documents source content, not a VPS deployment.
+
+## CoW Unit position and battery source candidate (2026-12-03)
+
+CPO staff can type in each CoW Unit's position and battery level (source `MANUAL_OPERATOR`; the Driver app stream comes later and uses the same table). Every reading is kept; the CMS shows the latest position and battery per Unit with staleness (30 minutes), low battery (below 20%) and whether the Unit is inside its assigned Zone, plus a fleet board. CPO staff machinery in `src/cowfleet`; the CPO API team adds the 4 routes. See `docs/contracts/api/cow-unit-telemetry.md`. This paragraph documents source content, not a VPS deployment.
+
+## CoW Driver-to-Unit assignment source candidate (2026-12-03)
+
+CPO staff assign one Driver to one CoW Unit (one at a time on each side, history kept; retiring the Unit or suspending the Driver ends it). The Driver app shows the Driver's assigned Unit (`GET /api/v1/driver/unit`) and sends that Unit's position and battery while on duty (`POST /api/v1/driver/unit/telemetry`, source `DRIVER_APP`). Migration `000090`, 335 operations. CPO staff machinery in `src/cowfleet/assignments.go`; the CPO staff routes are written by the CPO API team from `docs/contracts/api/cow-unit-driver-assignment.md`.

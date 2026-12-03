@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/auth"
 	cmsmiddleware "github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/middleware"
@@ -67,6 +68,12 @@ func VehicleIDParam(ctx *gin.Context) (uuid.UUID, bool) {
 }
 
 func UnitIDParam(ctx *gin.Context) (uuid.UUID, bool) { return idParam(ctx, "unit_id", errUnitNotFound) }
+
+// DriverIDParam reads the :driver_id path parameter; a value that is not a
+// UUID answers 404 driver_not_found.
+func DriverIDParam(ctx *gin.Context) (uuid.UUID, bool) {
+	return idParam(ctx, "driver_id", errAssignDriverNotFound)
+}
 
 func idParam(ctx *gin.Context, name string, notFound error) (uuid.UUID, bool) {
 	id, err := uuid.Parse(ctx.Param(name))
@@ -174,4 +181,60 @@ func ParsePoint(ctx *gin.Context) (*float64, *float64) {
 		return &value
 	}
 	return parse("latitude"), parse("longitude")
+}
+
+func optionalTime(ctx *gin.Context, name string) (*time.Time, bool) {
+	raw, ok := ctx.GetQuery(name)
+	if !ok {
+		return nil, true
+	}
+	value, err := time.Parse(time.RFC3339Nano, raw)
+	if err != nil {
+		WriteError(ctx, apiError(http.StatusBadRequest, "invalid_"+name, name+" must be an RFC 3339 time, for example 2026-12-03T10:00:00+05:30."))
+		return nil, false
+	}
+	return &value, true
+}
+
+// ParseTelemetryHistoryFilter reads kind (POSITION or BATTERY), from, to
+// (RFC 3339), limit, cursor for ListUnitTelemetryHistory.
+func ParseTelemetryHistoryFilter(ctx *gin.Context) (TelemetryHistoryFilter, bool) {
+	filter := TelemetryHistoryFilter{Kind: ctx.Query("kind"), Cursor: ctx.Query("cursor")}
+	var ok bool
+	if filter.From, ok = optionalTime(ctx, "from"); !ok {
+		return TelemetryHistoryFilter{}, false
+	}
+	if filter.To, ok = optionalTime(ctx, "to"); !ok {
+		return TelemetryHistoryFilter{}, false
+	}
+	if filter.Limit, ok = ParseLimit(ctx); !ok {
+		return TelemetryHistoryFilter{}, false
+	}
+	return filter, true
+}
+
+// ParseFleetTelemetryFilter reads status, zone_id, needs_update, low_battery,
+// q, limit, cursor for ListFleetTelemetry. A zone_id that is not a UUID
+// answers 400 invalid_zone_id.
+func ParseFleetTelemetryFilter(ctx *gin.Context) (FleetTelemetryFilter, bool) {
+	filter := FleetTelemetryFilter{Statuses: statuses(ctx), Query: ctx.Query("q"), Cursor: ctx.Query("cursor")}
+	if raw, ok := ctx.GetQuery("zone_id"); ok {
+		id, err := uuid.Parse(raw)
+		if err != nil || id == uuid.Nil {
+			WriteError(ctx, apiError(http.StatusBadRequest, "invalid_zone_id", "zone_id must be a UUID."))
+			return FleetTelemetryFilter{}, false
+		}
+		filter.ZoneID = &id
+	}
+	var ok bool
+	if filter.NeedsUpdate, ok = optionalBool(ctx, "needs_update"); !ok {
+		return FleetTelemetryFilter{}, false
+	}
+	if filter.LowBattery, ok = optionalBool(ctx, "low_battery"); !ok {
+		return FleetTelemetryFilter{}, false
+	}
+	if filter.Limit, ok = ParseLimit(ctx); !ok {
+		return FleetTelemetryFilter{}, false
+	}
+	return filter, true
 }
