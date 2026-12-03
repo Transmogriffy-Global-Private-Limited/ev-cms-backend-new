@@ -207,22 +207,31 @@ func TestCPOStaffDutyRoutesWithPostgreSQL(t *testing.T) {
 		t.Fatalf("viewer PUT duty-policy = %d, want 403", code)
 	}
 
-	// 2. ListRoster with repeatable & comma-separated status, on_duty, limit=1, cursor/next_cursor.
-	code, page1 := call(http.MethodGet, "/api/v1/cpo/cow/drivers?status=ACTIVE&status=SUSPENDED&limit=1", app, viewerToken, nil)
-	if code != http.StatusOK {
-		t.Fatalf("GET /drivers = %d %v", code, page1)
+	// 2. ListRoster with repeatable & comma-separated status, on_duty, limit=1 walking until next_cursor is null.
+	var walked int
+	cursor := ""
+	for {
+		path := "/api/v1/cpo/cow/drivers?status=ACTIVE&status=SUSPENDED&limit=1"
+		if cursor != "" {
+			path = "/api/v1/cpo/cow/drivers?status=ACTIVE,SUSPENDED&limit=1&cursor=" + cursor
+		}
+		code, page := call(http.MethodGet, path, app, viewerToken, nil)
+		if code != http.StatusOK {
+			t.Fatalf("GET %s = %d %v", path, code, page)
+		}
+		items, _ := page["items"].([]any)
+		walked += len(items)
+		next, _ := page["next_cursor"].(string)
+		if next == "" {
+			if page["next_cursor"] != nil {
+				t.Fatalf("expected next_cursor null on last page, got %v", page["next_cursor"])
+			}
+			break
+		}
+		cursor = next
 	}
-	items1, _ := page1["items"].([]any)
-	nextCursor, _ := page1["next_cursor"].(string)
-	if len(items1) != 1 || nextCursor == "" {
-		t.Fatalf("expected 1 item + next_cursor, got %v", page1)
-	}
-	code, page2 := call(http.MethodGet, "/api/v1/cpo/cow/drivers?status=ACTIVE,SUSPENDED&limit=1&cursor="+nextCursor, app, viewerToken, nil)
-	if code != http.StatusOK {
-		t.Fatalf("GET /drivers page 2 = %d %v", code, page2)
-	}
-	if items2, _ := page2["items"].([]any); len(items2) != 1 {
-		t.Fatalf("expected 1 item on page 2, got %v", page2)
+	if walked != 2 {
+		t.Fatalf("walked %d roster rows with limit=1, want 2", walked)
 	}
 	if code, body := call(http.MethodGet, "/api/v1/cpo/cow/drivers?on_duty=maybe", app, viewerToken, nil); code != http.StatusBadRequest || errorCode(body) != "invalid_on_duty" {
 		t.Fatalf("invalid on_duty = %d %v, want 400 invalid_on_duty", code, body)
@@ -231,19 +240,25 @@ func TestCPOStaffDutyRoutesWithPostgreSQL(t *testing.T) {
 		t.Fatalf("invalid limit = %d %v, want 400 invalid_limit", code, body)
 	}
 
-	// 3. GetRosterDriver: valid, non-UUID -> 404 driver_not_found, cross-CPO -> 404 driver_not_found.
+	// 3. GetRosterDriver: valid (Viewer & Owner), non-UUID -> 404 driver_not_found, cross-CPO -> 404 driver_not_found.
 	if code, body := call(http.MethodGet, "/api/v1/cpo/cow/drivers/not-a-uuid", app, ownerToken, nil); code != http.StatusNotFound || errorCode(body) != "driver_not_found" {
 		t.Fatalf("non-UUID driver_id = %d %v, want 404 driver_not_found", code, body)
 	}
 	if code, body := call(http.MethodGet, "/api/v1/cpo/cow/drivers/"+otherDriver.DriverID.String(), app, ownerToken, nil); code != http.StatusNotFound || errorCode(body) != "driver_not_found" {
 		t.Fatalf("cross-CPO driver_id = %d %v, want 404 driver_not_found", code, body)
 	}
+	if code, viewerDetail := call(http.MethodGet, "/api/v1/cpo/cow/drivers/"+driver1.DriverID.String(), app, viewerToken, nil); code != http.StatusOK || viewerDetail["status"] != StatusActive {
+		t.Fatalf("Viewer GET /drivers/{id} = %d %v", code, viewerDetail)
+	}
 	code, detail := call(http.MethodGet, "/api/v1/cpo/cow/drivers/"+driver1.DriverID.String(), app, ownerToken, nil)
 	if code != http.StatusOK || detail["status"] != StatusActive || detail["duty"] == nil {
 		t.Fatalf("GET /drivers/{id} = %d %v", code, detail)
 	}
 
-	// 4. ListDriverDuty.
+	// 4. ListDriverDuty (Viewer & Owner).
+	if code, viewerDuty := call(http.MethodGet, "/api/v1/cpo/cow/drivers/"+driver1.DriverID.String()+"/duty?limit=10", app, viewerToken, nil); code != http.StatusOK {
+		t.Fatalf("Viewer GET /drivers/{id}/duty = %d %v", code, viewerDuty)
+	}
 	code, dutyPage := call(http.MethodGet, "/api/v1/cpo/cow/drivers/"+driver1.DriverID.String()+"/duty?limit=10", app, ownerToken, nil)
 	if code != http.StatusOK {
 		t.Fatalf("GET /drivers/{id}/duty = %d %v", code, dutyPage)
@@ -252,7 +267,7 @@ func TestCPOStaffDutyRoutesWithPostgreSQL(t *testing.T) {
 		t.Fatalf("expected 1 shift in duty history, got %v", dutyPage)
 	}
 
-	// 5. EndDriverDuty: missing body / unknown field -> 400, stale version -> 409, valid -> 200.
+	// 5. EndDriverDuty: missing body / unknown field -> 400, stale version -> 409, valid -> 200, Driver history shows end_note.
 	if code, body := call(http.MethodPost, "/api/v1/cpo/cow/drivers/"+driver1.DriverID.String()+"/end-duty", app, ownerToken, nil); code != http.StatusBadRequest || errorCode(body) != "invalid_request" {
 		t.Fatalf("end-duty empty body = %d %v, want 400 invalid_request", code, body)
 	}
@@ -267,12 +282,21 @@ func TestCPOStaffDutyRoutesWithPostgreSQL(t *testing.T) {
 	if code != http.StatusOK || endedDetail["duty"] != nil {
 		t.Fatalf("end-duty valid = %d %v", code, endedDetail)
 	}
+	ownHistory, err := f.service.ListOwnDuty(t.Context(), driver1, 10, "")
+	if err != nil || len(ownHistory.Items) != 1 || ownHistory.Items[0].EndNote == nil || *ownHistory.Items[0].EndNote != "Dispatcher ended shift" {
+		t.Fatalf("Driver own history after end-duty = %+v, err=%v", ownHistory, err)
+	}
 
 	// 6. SuspendDriver (without reason -> 400 invalid_reason, valid -> 200, double-suspend -> 409).
 	if _, err := f.service.StartOwnDuty(t.Context(), driver1); err != nil {
 		t.Fatalf("restart driver1 duty: %v", err)
 	}
-	v2 := int64(endedDetail["version"].(float64))
+	// Re-read after StartOwnDuty because starting duty increments the roster version.
+	code, refreshedDetail := call(http.MethodGet, "/api/v1/cpo/cow/drivers/"+driver1.DriverID.String(), app, ownerToken, nil)
+	if code != http.StatusOK || refreshedDetail["duty"] == nil {
+		t.Fatalf("GET /drivers/{id} after StartOwnDuty = %d %v", code, refreshedDetail)
+	}
+	v2 := int64(refreshedDetail["version"].(float64))
 	if code, body := call(http.MethodPost, "/api/v1/cpo/cow/drivers/"+driver1.DriverID.String()+"/suspend", app, ownerToken, map[string]any{"expected_version": v2}); code != http.StatusBadRequest || errorCode(body) != "invalid_reason" {
 		t.Fatalf("suspend without reason = %d %v, want 400 invalid_reason", code, body)
 	}
