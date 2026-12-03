@@ -131,17 +131,57 @@ func RegisterCPORoutes(group *gin.RouterGroup, authService *auth.Service, servic
 		respond(ctx, policy, err)
 	})
 
+	type dutyPolicyBody struct {
+		ExpectedVersion          *int64 `json:"expected_version"`
+		MaxContinuousDutyMinutes *int   `json:"max_continuous_duty_minutes"`
+	}
+	settingsManage.POST("/duty-policy", func(ctx *gin.Context) {
+		principal, ok := auth.CurrentPrincipal(ctx)
+		if !ok {
+			writeError(ctx, errForbidden)
+			return
+		}
+		var body dutyPolicyBody
+		if !DecodeJSON(ctx, &body) {
+			return
+		}
+		expected := body.ExpectedVersion
+		if expected == nil {
+			expected = ptr(int64(0))
+		}
+		policy, err := service.UpdateDutyPolicy(ctx.Request.Context(), principal, PolicyRequest{
+			ExpectedVersion:          expected,
+			MaxContinuousDutyMinutes: body.MaxContinuousDutyMinutes,
+		})
+		respond(ctx, policy, err)
+	})
 	settingsManage.PUT("/duty-policy", func(ctx *gin.Context) {
 		principal, ok := auth.CurrentPrincipal(ctx)
 		if !ok {
 			writeError(ctx, errForbidden)
 			return
 		}
-		var req PolicyRequest
-		if !DecodeJSON(ctx, &req) {
+		var body dutyPolicyBody
+		if !DecodeJSON(ctx, &body) {
 			return
 		}
-		policy, err := service.UpdateDutyPolicy(ctx.Request.Context(), principal, req)
+		expected := body.ExpectedVersion
+		if expected == nil && service.database != nil && principal.CPOID != nil {
+			var rows []policyRow
+			if err := service.database.WithContext(ctx.Request.Context()).Where("cpo_id = ?", *principal.CPOID).Find(&rows).Error; err != nil {
+				writeError(ctx, err)
+				return
+			}
+			var v int64
+			if len(rows) > 0 {
+				v = rows[0].Version
+			}
+			expected = ptr(v)
+		}
+		policy, err := service.UpdateDutyPolicy(ctx.Request.Context(), principal, PolicyRequest{
+			ExpectedVersion:          expected,
+			MaxContinuousDutyMinutes: body.MaxContinuousDutyMinutes,
+		})
 		respond(ctx, policy, err)
 	})
 }
