@@ -386,24 +386,6 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "500": {$ref: "#/components/responses/InternalError"}
-    post:
-      tags: [CPO Operations - CoW Drivers]
-      operationId: createCPOCowDutyPolicy
-      summary: Set or update the CPO's max continuous duty policy
-      description: "Requires `cow.system.settings.manage`, an active CPO, and an enabled CoW module grant. Errors: 400 `invalid_request`, `invalid_expected_version`, `invalid_duty_policy`; 409 `duty_policy_version_conflict`."
-      security: [{BearerAuth: [], CPOAppID: []}]
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {$ref: "#/components/schemas/CPOCowDutyPolicyRequest"}
-      responses:
-        "200": {description: Saved CPO max continuous duty policy, content: {application/json: {schema: {$ref: "#/components/schemas/CPOCowDutyPolicy"}}}}
-        "400": {description: "Invalid request, version, or duty policy minutes", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
-        "401": {$ref: "#/components/responses/Unauthorized"}
-        "403": {$ref: "#/components/responses/Forbidden"}
-        "409": {description: Stale policy version or expected_version 0 after one was saved, content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
-        "500": {$ref: "#/components/responses/InternalError"}
     put:
       tags: [CPO Operations - CoW Drivers]
       operationId: updateCPOCowDutyPolicy
@@ -11044,6 +11026,283 @@ components:
         connector_types: {type: array, minItems: 1, maxItems: 8, uniqueItems: true, items: {type: string, minLength: 1, maxLength: 40}, nullable: true, description: "Customer-declared case-normalized connector labels; not verified against a HAL connector inventory. Null or omitted is unknown."}
         supports_ac: {type: boolean, nullable: true, description: "Customer-declared AC acceptance. Null or omitted is unknown."}
         supports_dc: {type: boolean, nullable: true, description: "Customer-declared DC acceptance. Null or omitted is unknown."}
+        max_ac_power_w: {type: integer, format: int64, minimum: 1, nullable: true, description: "Customer-declared AC intake ceiling in W; cannot coexist with supports_ac=false."}
+        max_dc_power_w: {type: integer, format: int64, minimum: 1, nullable: true, description: "Customer-declared DC intake ceiling in W; cannot coexist with supports_dc=false."}
+    UpdateCustomerVehicleRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        expected_version: {type: integer, format: int64, minimum: 1, description: 'Optional compare-and-swap guard. Omitted preserves legacy PATCH behavior.'}
+        vehicle_number: {type: string, minLength: 1, maxLength: 50}
+        vehicle_type: {type: string, maxLength: 50, nullable: true}
+        vehicle_make: {type: string, maxLength: 100, nullable: true}
+        vehicle_model: {type: string, maxLength: 100, nullable: true}
+        battery_capacity_wh: {type: integer, format: int64, minimum: 1, nullable: true, description: "Customer-declared nominal battery capacity in Wh. Null or omitted is unknown, never inferred."}
+        connector_types: {type: array, minItems: 1, maxItems: 8, uniqueItems: true, items: {type: string, minLength: 1, maxLength: 40}, nullable: true, description: "Customer-declared case-normalized connector labels; not verified against a HAL connector inventory. Null or omitted is unknown."}
+        supports_ac: {type: boolean, nullable: true, description: "Customer-declared AC acceptance. Null or omitted is unknown."}
+        supports_dc: {type: boolean, nullable: true, description: "Customer-declared DC acceptance. Null or omitted is unknown."}
+        max_ac_power_w: {type: integer, format: int64, minimum: 1, nullable: true, description: "Customer-declared AC intake ceiling in W; cannot coexist with supports_ac=false."}
+        max_dc_power_w: {type: integer, format: int64, minimum: 1, nullable: true, description: "Customer-declared DC intake ceiling in W; cannot coexist with supports_dc=false."}
+    CustomerVehicleView:
+      type: object
+      additionalProperties: false
+      required: [id, vehicle_number, version, date_added, created_at, updated_at]
+      properties:
+        id: {type: string, format: uuid}
+        version: {type: integer, format: int64, minimum: 1}
+        vehicle_number: {type: string}
+        vehicle_type: {type: string, nullable: true}
+        vehicle_make: {type: string, nullable: true}
+        vehicle_model: {type: string, nullable: true}
+        battery_capacity_wh: {type: integer, format: int64, minimum: 1, nullable: true, description: "Customer-declared nominal battery capacity in Wh. Null or omitted is unknown, never inferred."}
+        connector_types: {type: array, minItems: 1, maxItems: 8, uniqueItems: true, items: {type: string, minLength: 1, maxLength: 40}, nullable: true, description: "Customer-declared case-normalized connector labels; not verified against a HAL connector inventory. Null or omitted is unknown."}
+        supports_ac: {type: boolean, nullable: true, description: "Customer-declared AC acceptance. Null or omitted is unknown."}
+        supports_dc: {type: boolean, nullable: true, description: "Customer-declared DC acceptance. Null or omitted is unknown."}
+        max_ac_power_w: {type: integer, format: int64, minimum: 1, nullable: true, description: "Customer-declared AC intake ceiling in W; cannot coexist with supports_ac=false."}
+        max_dc_power_w: {type: integer, format: int64, minimum: 1, nullable: true, description: "Customer-declared DC intake ceiling in W; cannot coexist with supports_dc=false."}
+        last_charged: {type: string, format: date-time, nullable: true}
+        date_added: {type: string, format: date-time}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+    CustomerVehicleListResponse:
+      type: object
+      additionalProperties: false
+      required: [vehicles, has_more]
+      properties:
+        vehicles: {type: array, items: {$ref: "#/components/schemas/CustomerVehicleView"}}
+        has_more: {type: boolean}
+        next_before: {type: string, format: date-time, nullable: true}
+        next_before_id: {type: string, format: uuid, nullable: true}
+
+    CustomerRelationship:
+      type: object
+      additionalProperties: false
+      required: [id, status]
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [ACTIVE, BLOCKED]
+        user_group_id:
+          type: string
+          format: uuid
+
+    CustomerCPO:
+      type: object
+      additionalProperties: false
+      required: [id, business_name, app_id, app_id_mode]
+      properties:
+        id:
+          type: string
+          format: uuid
+        business_name:
+          type: string
+        app_id:
+          type: string
+        app_id_mode:
+          $ref: "#/components/schemas/CPOAppIDMode"
+
+    CustomerWallet:
+      type: object
+      additionalProperties: false
+      required: [id, balance, currency]
+      properties:
+        id:
+          type: string
+          format: uuid
+        balance:
+          type: string
+          pattern: "^[0-9]+\\.[0-9]{2}$"
+          description: Exact decimal rendered as a string.
+        currency:
+          type: string
+          pattern: "^[A-Z]{3}$"
+
+    CustomerSession:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - user_agent
+        - created_at
+        - last_seen_at
+        - expires_at
+        - is_current
+      properties:
+        id:
+          type: string
+          format: uuid
+        ip_address:
+          type: string
+        user_agent:
+          type: string
+          maxLength: 512
+        created_at:
+          type: string
+          format: date-time
+        last_seen_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+        is_current:
+          type: boolean
+
+    CustomerSessionListResponse:
+      type: object
+      additionalProperties: false
+      required: [sessions]
+      properties:
+        sessions:
+          type: array
+          items:
+            $ref: "#/components/schemas/CustomerSession"
+
+    CustomerHubListResponse:
+      type: object
+      additionalProperties: false
+      required: [hubs, has_more]
+      properties:
+        hubs:
+          type: array
+          items:
+            $ref: "#/components/schemas/CustomerHubSummary"
+        next_before: {type: string, format: date-time}
+        next_before_id: {type: string, format: uuid}
+        has_more: {type: boolean}
+
+    CustomerHubSummary:
+      type: object
+      additionalProperties: false
+      required: [id, name, address, latitude, longitude, open_24_hours, customer_visible, charger_count, is_favorite]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        address: {type: string}
+        latitude: {type: number}
+        longitude: {type: number}
+        open_24_hours:
+          type: boolean
+          description: Opening-hours flag for this hub.
+        customer_visible:
+          type: boolean
+          enum: [true]
+          description: Always true because unpublished hubs are not returned.
+        charger_count: {type: integer, minimum: 0}
+        is_favorite: {type: boolean}
+
+    CustomerHub:
+      allOf:
+        - $ref: "#/components/schemas/CustomerHubSummary"
+        - type: object
+          additionalProperties: false
+          required: [chargers]
+          properties:
+            chargers:
+              type: array
+              items:
+                $ref: "#/components/schemas/CustomerCharger"
+
+    CustomerCharger:
+      type: object
+      additionalProperties: false
+      required: [id, hub_id, charger_id, max_power_kw, ocpp_version, status, twenty_four_seven_open_status, rating_count, availability, availability_freshness, can_charge, chargeability_reason, is_favorite, connectors]
+      properties:
+        id: {type: string, format: uuid}
+        hub_id: {type: string, format: uuid}
+        charger_id:
+          type: string
+          pattern: "^[a-z0-9]{6}$"
+          description: Server-generated public six-character charger identity. New chargers use this same value as ocpp_identity.
+        charger_name: {type: string, maxLength: 255}
+        vendor: {type: string, maxLength: 100, nullable: true}
+        model: {type: string, maxLength: 100, nullable: true}
+        max_power_kw: {type: number, minimum: 0}
+        ocpp_version: {type: string, maxLength: 20}
+        status:
+          $ref: "#/components/schemas/ChargerStatus"
+        charger_image_url:
+          type: string
+          format: uri-reference
+          description: Relative authenticated User App image route, present only when this charger has an uploaded image.
+        charger_type: {type: string, maxLength: 100}
+        segment: {type: string, maxLength: 100}
+        sub_segment: {type: string, maxLength: 100}
+        charger_use_type: {type: string, maxLength: 100}
+        parking: {type: string, maxLength: 100}
+        hub_name: {type: string, maxLength: 255}
+        hub_address: {type: string}
+        hub_latitude: {type: number, minimum: -90, maximum: 90}
+        hub_longitude: {type: number, minimum: -180, maximum: 180}
+        twenty_four_seven_open_status:
+          type: boolean
+          description: Opening-hours flag for this charger, independent of its hub.
+        hub_open_24_hours:
+          type: boolean
+          description: Opening-hours flag for the attached hub.
+        distance_km: {type: number, minimum: 0}
+        average_rating:
+          type: number
+          minimum: 1
+          maximum: 5
+          multipleOf: 0.01
+          nullable: true
+          description: Rounded-to-two-decimals arithmetic mean of overall_rating across this current-CPO charger's session-owned ratings. Omitted when rating_count is zero; optional station_rating and charger_rating do not contribute.
+        rating_count:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Number of this current-CPO charger's session-owned ratings contributing to average_rating.
+        availability:
+          type: string
+          enum: [AVAILABLE, CHARGING, FAULTED, UNAVAILABLE, UNKNOWN]
+          description: Committed CMS HAL projection overlaid on every full customer charger response. Static CMS inactive/suspended/maintenance/decommissioned inventory is unavailable; this field never causes a synchronous HAL call.
+        availability_freshness:
+          type: string
+          enum: [FRESH, STALE, UNKNOWN]
+          description: Freshness of the committed parent charger connection projection.
+        can_charge:
+          type: boolean
+          description: Current customer-specific decision for a normal/default AUTO charging start. It is not a reservation; POST revalidates at command time and explicit selected limits are evaluated separately.
+        chargeability_reason:
+          $ref: "#/components/schemas/CustomerChargeabilityReason"
+        is_favorite: {type: boolean}
+        connectors:
+          type: array
+          items:
+            $ref: "#/components/schemas/CustomerConnector"
+
+    CustomerConnector:
+      type: object
+      additionalProperties: false
+      required: [id, connector_number, connector_type, connector_total_capacity, status, availability, freshness, can_charge, chargeability_reason]
+      properties:
+        id: {type: string, format: uuid}
+        connector_number: {type: integer, minimum: 1}
+        connector_type: {type: string, maxLength: 50}
+        connector_total_capacity: {type: number, minimum: 0}
+        status:
+          $ref: "#/components/schemas/ChargerStatus"
+        availability:
+          type: string
+          enum: [AVAILABLE, CHARGING, FAULTED, UNAVAILABLE, UNKNOWN]
+          description: Committed CMS HAL connector projection overlaid on every full customer charger response. Static CMS inactive/suspended/maintenance/decommissioned inventory is unavailable; this field never causes a synchronous HAL call.
+        freshness:
+          type: string
+          enum: [FRESH, STALE, UNKNOWN]
+        can_charge:
+          type: boolean
+          description: Current customer-specific default-start decision for this connector. It is not derived by the frontend from availability.
+        chargeability_reason:
+          $ref: "#/components/schemas/CustomerChargeabilityReason"
+
+    CustomerChargeabilityReason:
+      type: string
+      enum: [AVAILABLE, NO_CHARGEABLE_CONNECTOR, CPO_NOT_ACTIVE, COMMERCIAL_ADMISSION_BLOCKED, HAL_UNAVAILABLE, CHARGER_NOT_AVAILABLE, CONNECTOR_NOT_AVAILABLE, CHARGER_OFFLINE, CHARGER_STATE_UNKNOWN, CHARGER_STALE, CONNECTOR_STATE_UNKNOWN, CONNECTOR_STALE, CONNECTOR_FAULTED, START_IN_PROGRESS, CONNECTOR_OCCUPIED, MAPPING_UNAVAILABLE, NO_ELIGIBLE_TARIFF, UNSUPPORTED_TARIFF_PRICING, HUB_GST_UNAVAILABLE, WALLET_MINIMUM_BALANCE_NOT_MET, INSUFFICIENT_WALLET_BALANCE]
       description: Stable machine-readable explanation for the current customer chargeability decision. It intentionally exposes no wallet amounts, tenant-private inventory, or diagnostics. CHARGER_OFFLINE is distinct from unknown or stale live evidence.
 
     CustomerConnectorChargeability:
@@ -15536,10 +15795,10 @@ components:
     CPOCowDutyPolicyRequest:
       type: object
       additionalProperties: false
-      required: [max_continuous_duty_minutes]
+      required: [expected_version, max_continuous_duty_minutes]
       properties:
+        expected_version: {type: integer, format: int64, minimum: 0}
         max_continuous_duty_minutes: {type: integer, minimum: 60, maximum: 1440}
-        expected_version: {type: integer, format: int64, minimum: 0, description: Optional optimistic concurrency version; automatically resolved when omitted.}
     CPOCowZoneRequest:
       type: object
       additionalProperties: false
