@@ -246,11 +246,16 @@ type Charger struct {
 	Protocol            string                  `gorm:"type:varchar(50);not null;default:'OCPP 1.6J'" json:"protocol"`
 	TwentyFourSevenOpen bool                    `gorm:"column:twenty_four_seven_open_status;not null;default:false" json:"twenty_four_seven_open_status"`
 	CustomerVisibility  bool                    `gorm:"column:customer_visibility;not null;default:false" json:"customer_visibility"`
-	Connectors          []Connector             `gorm:"foreignKey:ChargerID" json:"connectors,omitempty"`
-	Tariffs             []Tariff                `gorm:"foreignKey:ChargerID" json:"tariffs,omitempty"`
-	Ratings             []CustomerRating        `gorm:"foreignKey:ChargerID" json:"ratings,omitempty"`
-	CreatedAt           time.Time               `gorm:"not null" json:"created_at"`
-	UpdatedAt           time.Time               `gorm:"not null" json:"updated_at"`
+	// UsageScope is the CPO's tag: ANY, HUB_ONLY or COW_ONLY (constants.ChargerUsage*).
+	UsageScope string `gorm:"type:varchar(10);not null;default:'ANY'" json:"usage_scope"`
+	// DeploymentMode is FIXED or MOBILE (in a live CoW Unit). Read-only here:
+	// only the CoW fleet machinery changes it.
+	DeploymentMode string           `gorm:"->;type:varchar(10)" json:"deployment_mode"`
+	Connectors     []Connector      `gorm:"foreignKey:ChargerID" json:"connectors,omitempty"`
+	Tariffs        []Tariff         `gorm:"foreignKey:ChargerID" json:"tariffs,omitempty"`
+	Ratings        []CustomerRating `gorm:"foreignKey:ChargerID" json:"ratings,omitempty"`
+	CreatedAt      time.Time        `gorm:"not null" json:"created_at"`
+	UpdatedAt      time.Time        `gorm:"not null" json:"updated_at"`
 }
 
 type Connector struct {

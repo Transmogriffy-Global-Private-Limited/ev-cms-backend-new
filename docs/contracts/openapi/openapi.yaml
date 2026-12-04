@@ -1047,7 +1047,7 @@ paths:
       tags: [CPO Operations - CoW Fleet]
       operationId: listCPOCowPairableChargers
       summary: List chargers eligible to be paired into a CoW unit
-      description: "Requires `cow.fleet.read`, an active CPO, and an enabled CoW module grant. Errors: 400 `invalid_query`, `invalid_limit`, `invalid_cursor`."
+      description: "Hubless, not decommissioned, not in a live Unit, and not tagged HUB_ONLY (ANY and COW_ONLY chargers are listed, with their `usage_scope`). Requires `cow.fleet.read`, an active CPO, and an enabled CoW module grant. Errors: 400 `invalid_query`, `invalid_limit`, `invalid_cursor`."
       security: [{BearerAuth: [], CPOAppID: []}]
       parameters:
         - name: q
@@ -1107,7 +1107,7 @@ paths:
       tags: [CPO Operations - CoW Fleet]
       operationId: createCPOCowUnit
       summary: Create a CoW unit by pairing a service vehicle and a charger
-      description: "Requires `cow.fleet.manage`, an active CPO, and an enabled CoW module grant. Errors: 400 `invalid_request`, `invalid_unit_code`, `invalid_vehicle_id`, `invalid_charger_id`, `invalid_battery_capacity`, `invalid_reason`; 404 `vehicle_not_found`, `charger_not_found`; 409 `vehicle_retired`, `vehicle_in_unit`, `charger_has_hub`, `charger_decommissioned`, `charger_in_unit`, `unit_code_taken`."
+      description: "Requires `cow.fleet.manage`, an active CPO, and an enabled CoW module grant. Errors: 400 `invalid_request`, `invalid_unit_code`, `invalid_vehicle_id`, `invalid_charger_id`, `invalid_battery_capacity`, `invalid_reason`; 404 `vehicle_not_found`, `charger_not_found`; 409 `vehicle_retired`, `vehicle_in_unit`, `charger_has_hub`, `charger_decommissioned`, `charger_hub_only`, `charger_in_unit`, `unit_code_taken`."
       security: [{BearerAuth: [], CPOAppID: []}]
       requestBody:
         required: true
@@ -1145,7 +1145,7 @@ paths:
       tags: [CPO Operations - CoW Fleet]
       operationId: updateCPOCowUnit
       summary: Update a CoW unit's configuration
-      description: "Requires `cow.fleet.manage`, an active CPO, and an enabled CoW module grant. Errors: 400 `invalid_request`, `invalid_expected_version`, `invalid_unit_code`, `invalid_vehicle_id`, `invalid_charger_id`, `invalid_battery_capacity`, `invalid_reason`; 404 `unit_not_found`, `vehicle_not_found`, `charger_not_found`; 409 `unit_version_conflict`, `version_exhausted`, `unit_retired`, `unit_unchanged`, `vehicle_retired`, `vehicle_in_unit`, `charger_has_hub`, `charger_decommissioned`, `charger_in_unit`, `unit_code_taken`."
+      description: "Requires `cow.fleet.manage`, an active CPO, and an enabled CoW module grant. Errors: 400 `invalid_request`, `invalid_expected_version`, `invalid_unit_code`, `invalid_vehicle_id`, `invalid_charger_id`, `invalid_battery_capacity`, `invalid_reason`; 404 `unit_not_found`, `vehicle_not_found`, `charger_not_found`; 409 `unit_version_conflict`, `version_exhausted`, `unit_retired`, `unit_unchanged`, `vehicle_retired`, `vehicle_in_unit`, `charger_has_hub`, `charger_decommissioned`, `charger_hub_only`, `charger_in_unit`, `unit_code_taken`."
       security: [{BearerAuth: [], CPOAppID: []}]
       parameters:
         - name: unit_id
@@ -6797,7 +6797,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
         "409":
-          description: "`charger_conflict`, `charger_serial_number_conflict` (non-empty serial already assigned within this CPO), or `connector_conflict`."
+          description: "`charger_conflict`, `charger_serial_number_conflict` (non-empty serial already assigned within this CPO), `connector_conflict`, or `charger_cow_only` when a COW_ONLY charger is registered with a hub_id."
           content:
             application/json:
               schema:
@@ -6932,7 +6932,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
         "409":
-          description: "Charger or connector uniqueness/reference conflict, or `charger_mobile` when a `hub_id` is set on a CoW MOBILE charger (one in a live CoW Unit)."
+          description: "Charger or connector uniqueness/reference conflict, `charger_mobile` when a `hub_id` is set on a CoW MOBILE charger (one in a live CoW Unit), `charger_cow_only` when a `hub_id` is set on (or combined with) a COW_ONLY charger, or a `usage_scope` that does not fit: `charger_on_hub` (COW_ONLY while on a hub or customer-visible) or `charger_in_cow_unit` (HUB_ONLY while in a CoW Unit)."
           content:
             application/json:
               schema:
@@ -7144,7 +7144,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
         "409":
-          description: "`hub_conflict`, `charger_already_in_hub`, `hub_tariff_root_required` when customer_visible=true is requested during creation, or `charger_mobile` when a listed charger is a CoW MOBILE charger."
+          description: "`hub_conflict`, `charger_already_in_hub`, `hub_tariff_root_required` when customer_visible=true is requested during creation, `charger_mobile` when a listed charger is a CoW MOBILE charger, or `charger_cow_only` when a listed charger is tagged COW_ONLY."
           content:
             application/json:
               schema:
@@ -7437,7 +7437,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
         "409":
-          description: "Tariff topology conflict prevents the requested reassignment, or `charger_mobile`: the charger is a CoW MOBILE charger (in a live CoW Unit) and cannot have a hub."
+          description: "Tariff topology conflict prevents the requested reassignment, `charger_mobile`: the charger is a CoW MOBILE charger (in a live CoW Unit) and cannot have a hub, or `charger_cow_only`: the charger is tagged COW_ONLY."
           content:
             application/json:
               schema:
@@ -13898,6 +13898,11 @@ components:
           minItems: 1
           items:
             $ref: "#/components/schemas/CreateConnectorRequest"
+        usage_scope:
+          type: string
+          enum: [ANY, HUB_ONLY, COW_ONLY]
+          default: ANY
+          description: "Where this charger may be deployed. ANY: a hub or a CoW Unit. HUB_ONLY: never paired into a CoW Unit. COW_ONLY: never on a hub or customer-visible in the hub network (a hub_id with COW_ONLY answers 409 `charger_cow_only`). Case-insensitive; stored uppercase."
       example:
         vendor: Delta
         model: DC Wallbox
@@ -13992,6 +13997,10 @@ components:
         protocol:
           type: string
           maxLength: 50
+        usage_scope:
+          type: string
+          enum: [ANY, HUB_ONLY, COW_ONLY]
+          description: "Changes the usage tag. It must fit where the charger is now: COW_ONLY needs no hub and no customer visibility (409 `charger_on_hub`); HUB_ONLY needs the charger out of any CoW Unit (409 `charger_in_cow_unit`). Combining hub_id with COW_ONLY answers 409 `charger_cow_only`."
         twenty_four_seven_open_status:
           type: boolean
         connectors:
@@ -14170,6 +14179,14 @@ components:
         assigned:
           type: boolean
           description: Whether the charger is assigned to a hub.
+        usage_scope:
+          type: string
+          enum: [ANY, HUB_ONLY, COW_ONLY]
+          description: The CPO's usage tag (ANY for every charger registered before the tag existed).
+        deployment_mode:
+          type: string
+          enum: [FIXED, MOBILE]
+          description: MOBILE while the charger is in a live CoW Unit, otherwise FIXED. Read-only; changed only by CoW Unit pairing.
         average_rating: {type: number, minimum: 1, maximum: 5, multipleOf: 0.01, nullable: true, description: Mean overall_rating over session-owned ratings only.}
         rating_count: {type: integer, format: int64, minimum: 0, description: Count of session-owned ratings contributing to average_rating.}
         email:
@@ -16592,7 +16609,7 @@ components:
     CPOCowUnitCharger:
       type: object
       additionalProperties: false
-      required: [id, charger_id, ocpp_identity, charger_name, max_power_kw, status, deployment_mode, connectors]
+      required: [id, charger_id, ocpp_identity, charger_name, max_power_kw, status, deployment_mode, usage_scope, connectors]
       properties:
         id: {type: string, format: uuid}
         charger_id: {type: string}
@@ -16601,6 +16618,7 @@ components:
         max_power_kw: {type: number, format: double}
         status: {type: string}
         deployment_mode: {type: string, enum: [FIXED, MOBILE]}
+        usage_scope: {type: string, enum: [ANY, HUB_ONLY, COW_ONLY], description: "The charger's usage tag. HUB_ONLY chargers are never listed as pairable and cannot be paired."}
         connectors:
           type: array
           items: {$ref: "#/components/schemas/CPOCowChargerConnector"}

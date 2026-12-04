@@ -575,3 +575,7 @@ Additive `cow_unit_driver_assignments`: `unit_id` (FK `(cpo_id, unit_id)` to `co
 ## 2026-12-04 CoW Zone pricing candidate migration 000091
 
 Additive `cow_zone_price_sheets` (one per Zone + channel FIXED/ROAMING + optional `user_group_id`; partial unique indexes for the default and each group; default always ACTIVE), `cow_zone_price_versions` (immutable, `effective_from`, `price_type`/`units` shape CHECK, ROAMING energy-only CHECK, `transport_fee`/`visit_fee` only on ROAMING defaults), `cow_zone_price_slabs` (`from_meters`, nullable `to_meters`, `minimum_charge`), `cow_roaming_policies` (CPO-wide `zone_id` NULL always ACTIVE, or Zone override) and `cow_roaming_policy_versions`. `tariffs` is unchanged. DOWN refuses once any sheet or policy exists.
+
+## 2026-12-04 Charger usage scope migration 000092
+
+`chargers.usage_scope varchar(10) NOT NULL DEFAULT 'ANY'` with `chk_chargers_usage_scope` (ANY, HUB_ONLY, COW_ONLY), `chk_chargers_usage_scope_hub_only` (HUB_ONLY is never MOBILE) and `chk_chargers_usage_scope_cow_only` (COW_ONLY has no hub and is never customer-visible), plus partial index `ix_chargers_cpo_usage_scope`. Every existing row becomes ANY. DOWN refuses once any charger is tagged HUB_ONLY or COW_ONLY. See `contracts/api/charger-usage-scope.md`.

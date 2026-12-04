@@ -2679,3 +2679,7 @@ Main `c091f4b` (slice 7, migration head `000090`, 335 operations). Slice 8 propo
 ## 2026-12-04 - CoW customer availability and charging site seam candidate source only
 
 Main `a4993c5` (migration head `000091`, 366 operations). Adds customer `GET /api/v1/app/cow/availability` (367 operations, no migration) and refactors customer start charging behind a HUB-only charging site seam with no behaviour change. Hub chargers charge exactly as before. Not deployed. See `contracts/api/cow-customer-availability.md`.
+
+## 2026-12-04 - Charger usage scope candidate source only
+
+Base main `ceb1574` (migration head `000091`, 367 operations). Adds migration `000092_charger_usage_scope` (ANY / HUB_ONLY / COW_ONLY charger tag, enforced in the database) and the matching CPO charger and CoW pairing rules. No new operations. Not deployed. See `contracts/api/charger-usage-scope.md`.

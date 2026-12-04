@@ -73,3 +73,15 @@ const (
 	WalletHoldStatusReleased    WalletHoldStatus = "RELEASED"
 	WalletHoldStatusReconciling WalletHoldStatus = "RECONCILIATION_REQUIRED"
 )
+
+// Charger usage scope: where a charger may be deployed (migration 000092).
+const (
+	ChargerUsageAny     = "ANY"
+	ChargerUsageHubOnly = "HUB_ONLY"
+	ChargerUsageCowOnly = "COW_ONLY"
+)
+
+// ValidChargerUsageScope reports whether value is a known usage scope.
+func ValidChargerUsageScope(value string) bool {
+	return value == ChargerUsageAny || value == ChargerUsageHubOnly || value == ChargerUsageCowOnly
+}

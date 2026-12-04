@@ -314,6 +314,8 @@ type CreateChargerRequest struct {
 	Protocol            string                   `json:"protocol"`
 	TwentyFourSevenOpen bool                     `json:"twenty_four_seven_open_status"`
 	Connectors          []CreateConnectorRequest `json:"connectors"`
+	// UsageScope is ANY (default), HUB_ONLY or COW_ONLY.
+	UsageScope string `json:"usage_scope,omitempty"`
 }
 
 type CreateConnectorRequest struct {
@@ -340,6 +342,8 @@ type UpdateChargerRequest struct {
 	Protocol            *string                   `json:"protocol,omitempty"`
 	TwentyFourSevenOpen *bool                     `json:"twenty_four_seven_open_status,omitempty"`
 	Connectors          *[]UpdateConnectorRequest `json:"connectors,omitempty"`
+	// UsageScope changes the tag; it must fit where the charger is now.
+	UsageScope *string `json:"usage_scope,omitempty"`
 }
 
 type UpdateConnectorRequest struct {
@@ -380,6 +384,8 @@ type ChargerView struct {
 	ChargerConnectionURLWS  string                  `json:"charger_connection_url_ws"`
 	ChargerConnectionURLWSS string                  `json:"charger_connection_url_wss"`
 	Assigned                bool                    `json:"assigned"`
+	UsageScope              string                  `json:"usage_scope"`
+	DeploymentMode          string                  `json:"deployment_mode"`
 	CreatedAt               time.Time               `json:"created_at"`
 	UpdatedAt               time.Time               `json:"updated_at"`
 	AverageRating           *float64                `json:"average_rating,omitempty"`

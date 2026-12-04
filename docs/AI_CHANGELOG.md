@@ -4643,3 +4643,7 @@ Prepared additive migration 000091 (Zone price sheets per mode with immutable sc
 Slice 9: customer app `GET /api/v1/app/cow/availability` returns `200 {"module":"cow","available":true|false}` (never 403 when CoW is off). The CPO-active + customer-active + CoW grant check moved into one helper (`cowCustomerAvailable`) shared with the CoW address routes. OpenAPI 367 operations (new tag `App User CoW` in the Customers group). Contract `contracts/api/cow-customer-availability.md`.
 
 Slice 10: pure refactor of customer `StartCharging` into `resolveChargingSite` (tariff targets, GST profile, tax snapshot; HUB only) plus a shared `admitChargingStart` (`src/customerauth/charging_site.go`). No behaviour, schema or contract change; existing charging tests unchanged and passing. A CoW Zone site is added beside the hub in a later slice.
+
+## 2026-12-04 - Charger usage scope (CoW slice 11a, not published/deployed)
+
+Chargers carry a CPO usage tag: ANY (default, every existing charger), HUB_ONLY (never paired into a CoW Unit) or COW_ONLY (never on a hub or in the customer hub network). Migration 000092 with database CHECKs and a guarded DOWN. CPO charger register/edit accept `usage_scope`; hub assignment refuses COW_ONLY (`charger_cow_only`); a tag that does not fit answers `charger_on_hub` or `charger_in_cow_unit`; CoW pairing leaves out and refuses HUB_ONLY (`charger_hub_only`). Charger responses show `usage_scope` and read-only `deployment_mode`. OpenAPI schema and error updates only (367 operations). See `contracts/api/charger-usage-scope.md`.

@@ -3570,6 +3570,9 @@ func (service *Service) CreateCharger(
 			if err := tx.First(&hub, "id = ? AND cpo_id = ?", *request.HubID, cpoID).Error; err != nil {
 				return mapHubNotFound(err)
 			}
+			if request.UsageScope == constants.ChargerUsageCowOnly {
+				return chargerCowOnlyError()
+			}
 		}
 
 		chargerID, err := generateUniqueChargerIDTx(tx)
@@ -3619,6 +3622,7 @@ func (service *Service) CreateCharger(
 			Parking:             request.Parking,
 			Protocol:            request.Protocol,
 			TwentyFourSevenOpen: request.TwentyFourSevenOpen,
+			UsageScope:          request.UsageScope,
 			CustomerVisibility:  false,
 			Status:              constants.ChargerStatusInactive,
 			OCPPVersion:         "1.6J",
@@ -3629,6 +3633,8 @@ func (service *Service) CreateCharger(
 		if err := tx.Create(&record).Error; err != nil {
 			return mapChargerWriteError(err, "create charger")
 		}
+		// A newly registered charger is never in a CoW Unit.
+		record.DeploymentMode = "FIXED"
 
 		for _, connector := range request.Connectors {
 			connectorType := strings.TrimSpace(connector.ConnectorType)
@@ -4736,6 +4742,9 @@ func (service *Service) UpdateCharger(
 			if err := rejectMobileChargers(tx, cpoID, []uuid.UUID{record.ID}); err != nil {
 				return err
 			}
+			if request.UsageScope != nil && *request.UsageScope == constants.ChargerUsageCowOnly {
+				return chargerCowOnlyError()
+			}
 			updates["hub_id"] = *request.HubID
 			record.HubID = request.HubID
 			changedFields["hub_id"] = *request.HubID
@@ -4814,6 +4823,14 @@ func (service *Service) UpdateCharger(
 			updates["twenty_four_seven_open_status"] = *request.TwentyFourSevenOpen
 			record.TwentyFourSevenOpen = *request.TwentyFourSevenOpen
 			changedFields["twenty_four_seven_open_status"] = *request.TwentyFourSevenOpen
+		}
+		if request.UsageScope != nil && *request.UsageScope != record.UsageScope {
+			if err := chargerUsageScopeFits(*request.UsageScope, record); err != nil {
+				return err
+			}
+			updates["usage_scope"] = *request.UsageScope
+			record.UsageScope = *request.UsageScope
+			changedFields["usage_scope"] = *request.UsageScope
 		}
 
 		file, err := ctx.FormFile("charger_image")
@@ -5074,6 +5091,10 @@ func normalizeCreateChargerRequest(request CreateChargerRequest) CreateChargerRe
 	request.Vendor = strings.TrimSpace(request.Vendor)
 	request.Model = strings.TrimSpace(request.Model)
 	request.SerialNumber = strings.TrimSpace(request.SerialNumber)
+	request.UsageScope = strings.ToUpper(strings.TrimSpace(request.UsageScope))
+	if request.UsageScope == "" {
+		request.UsageScope = constants.ChargerUsageAny
+	}
 
 	for i := range request.Connectors {
 		request.Connectors[i].ConnectorType = strings.TrimSpace(request.Connectors[i].ConnectorType)
@@ -5085,6 +5106,10 @@ func normalizeUpdateChargerRequest(request UpdateChargerRequest) UpdateChargerRe
 	request.Vendor = trimOptionalString(request.Vendor)
 	request.Model = trimOptionalString(request.Model)
 	request.SerialNumber = trimOptionalString(request.SerialNumber)
+	if request.UsageScope != nil {
+		value := strings.ToUpper(strings.TrimSpace(*request.UsageScope))
+		request.UsageScope = &value
+	}
 
 	if request.Connectors != nil {
 		connectors := *request.Connectors
@@ -5117,6 +5142,9 @@ func validateCreateChargerRequest(request CreateChargerRequest) error {
 	if request.MaxPowerKW < 0 {
 		return invalid("max_power_kw", "Max power kW must not be negative.")
 	}
+	if !constants.ValidChargerUsageScope(request.UsageScope) {
+		return invalid("usage_scope", "Usage scope must be ANY, HUB_ONLY or COW_ONLY.")
+	}
 	if len(request.Connectors) == 0 {
 		return invalid("connectors", "At least one connector is required.")
 	}
@@ -5143,8 +5171,12 @@ func validateUpdateChargerRequest(request UpdateChargerRequest) error {
 		request.Model == nil &&
 		request.SerialNumber == nil &&
 		request.MaxPowerKW == nil &&
-		request.Connectors == nil {
+		request.Connectors == nil &&
+		request.UsageScope == nil {
 		return invalid("charger", "At least one charger field must be supplied.")
+	}
+	if request.UsageScope != nil && !constants.ValidChargerUsageScope(*request.UsageScope) {
+		return invalid("usage_scope", "Usage scope must be ANY, HUB_ONLY or COW_ONLY.")
 	}
 
 	if request.Vendor != nil && len(*request.Vendor) > 100 {
@@ -5312,6 +5344,45 @@ func rejectMobileChargers(tx *gorm.DB, cpoID uuid.UUID, chargerIDs []uuid.UUID) 
 	if mobile > 0 {
 		return chargerMobileError()
 	}
+	var cowOnly int64
+	if err := tx.Model(&models.Charger{}).
+		Where("cpo_id = ? AND id IN ? AND usage_scope = ?", cpoID, chargerIDs, constants.ChargerUsageCowOnly).
+		Count(&cowOnly).Error; err != nil {
+		return fmt.Errorf("check charger usage scope: %w", err)
+	}
+	if cowOnly > 0 {
+		return chargerCowOnlyError()
+	}
+	return nil
+}
+
+// chargerCowOnlyError: a COW_ONLY charger can never be on a hub or shown to
+// customers in the hub network. chk_chargers_usage_scope_cow_only is the
+// database backstop.
+func chargerCowOnlyError() error {
+	return &auth.APIError{
+		Status:  http.StatusConflict,
+		Code:    "charger_cow_only",
+		Message: "This charger is tagged COW_ONLY; it cannot be assigned to a hub or shown to customers.",
+	}
+}
+
+// chargerUsageScopeFits refuses a usage scope that does not fit where the
+// charger is now: COW_ONLY needs no hub and no customer visibility; HUB_ONLY
+// needs the charger out of any CoW Unit.
+func chargerUsageScopeFits(scope string, record models.Charger) error {
+	switch scope {
+	case constants.ChargerUsageCowOnly:
+		if record.HubID != nil || record.CustomerVisibility {
+			return &auth.APIError{Status: http.StatusConflict, Code: "charger_on_hub",
+				Message: "Remove the charger from its hub and hide it from customers before tagging it COW_ONLY."}
+		}
+	case constants.ChargerUsageHubOnly:
+		if record.DeploymentMode == "MOBILE" {
+			return &auth.APIError{Status: http.StatusConflict, Code: "charger_in_cow_unit",
+				Message: "The charger is in a CoW unit; take it out of the unit before tagging it HUB_ONLY."}
+		}
+	}
 	return nil
 }
 
@@ -5320,8 +5391,14 @@ func mapChargerWriteError(err error, operation string) error {
 	if errors.As(err, &postgresError) {
 		switch postgresError.Code {
 		case "23514":
-			if postgresError.ConstraintName == "chk_chargers_mobile_unassigned" {
+			switch postgresError.ConstraintName {
+			case "chk_chargers_mobile_unassigned":
 				return chargerMobileError()
+			case "chk_chargers_usage_scope_cow_only":
+				return chargerCowOnlyError()
+			case "chk_chargers_usage_scope_hub_only":
+				return &auth.APIError{Status: http.StatusConflict, Code: "charger_in_cow_unit",
+					Message: "The charger is in a CoW unit; take it out of the unit before tagging it HUB_ONLY."}
 			}
 		case "23505":
 			// Prefer a precise message when the DB backstop fires on the
@@ -5418,6 +5495,8 @@ func (service *Service) chargerView(record models.Charger, principal auth.Princi
 			Vendor:                  record.Vendor,
 			Model:                   record.Model,
 			CustomerVisibility:      record.CustomerVisibility,
+			UsageScope:              record.UsageScope,
+			DeploymentMode:          record.DeploymentMode,
 			SerialNumber:            record.SerialNumber,
 			MaxPowerKW:              record.MaxPowerKW,
 			Status:                  record.Status,

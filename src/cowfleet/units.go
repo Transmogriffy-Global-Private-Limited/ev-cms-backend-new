@@ -57,6 +57,7 @@ var (
 	errChargerInUnit         = apiError(http.StatusConflict, "charger_in_unit", "The charger is already part of another live unit.")
 	errChargerHasHub         = apiError(http.StatusConflict, "charger_has_hub", "Remove the charger from its hub before putting it in a unit.")
 	errChargerDecommissioned = apiError(http.StatusConflict, "charger_decommissioned", "A decommissioned charger cannot be put in a unit.")
+	errChargerHubOnly        = apiError(http.StatusConflict, "charger_hub_only", "This charger is tagged HUB_ONLY; it cannot be put in a unit.")
 	errVehicleInOtherUnit    = apiError(http.StatusConflict, "vehicle_in_unit", "The vehicle is already part of another live unit.")
 )
 
@@ -105,6 +106,7 @@ type UnitCharger struct {
 	MaxPowerKW     float64            `json:"max_power_kw"`
 	Status         string             `json:"status"`
 	DeploymentMode string             `json:"deployment_mode"`
+	UsageScope     string             `json:"usage_scope"`
 	Connectors     []ChargerConnector `json:"connectors"`
 }
 
@@ -238,12 +240,13 @@ type chargerRow struct {
 	MaxPowerKW         float64    `gorm:"column:max_power_kw"`
 	Status             string     `gorm:"column:status"`
 	DeploymentMode     string     `gorm:"column:deployment_mode"`
+	UsageScope         string     `gorm:"column:usage_scope"`
 	HubID              *uuid.UUID `gorm:"column:hub_id"`
 	CustomerVisibility bool       `gorm:"column:customer_visibility"`
 	UpdatedAt          time.Time  `gorm:"column:updated_at"`
 }
 
-const chargerColumns = "id, charger_id, ocpp_identity, charger_name, max_power_kw, status, deployment_mode, hub_id, customer_visibility, updated_at"
+const chargerColumns = "id, charger_id, ocpp_identity, charger_name, max_power_kw, status, deployment_mode, usage_scope, hub_id, customer_visibility, updated_at"
 
 type unitInput struct {
 	code      string
@@ -362,6 +365,9 @@ func claimCharger(tx *gorm.DB, cpoID, chargerID, unitID uuid.UUID, now time.Time
 	if charger.Status == string(constants.ChargerStatusDecommissioned) {
 		return errChargerDecommissioned
 	}
+	if charger.UsageScope == constants.ChargerUsageHubOnly {
+		return errChargerHubOnly
+	}
 	taken, err := otherLiveUnit(tx, cpoID, "charger_id", chargerID, unitID)
 	if err != nil {
 		return err
@@ -474,7 +480,7 @@ func unitCharger(row chargerRow, connectors []ChargerConnector) UnitCharger {
 		connectors = []ChargerConnector{}
 	}
 	return UnitCharger{ID: row.ID, ChargerID: row.ChargerID, OCPPIdentity: row.OCPPIdentity, ChargerName: row.ChargerName,
-		MaxPowerKW: row.MaxPowerKW, Status: row.Status, DeploymentMode: row.DeploymentMode, Connectors: connectors}
+		MaxPowerKW: row.MaxPowerKW, Status: row.Status, DeploymentMode: row.DeploymentMode, UsageScope: row.UsageScope, Connectors: connectors}
 }
 
 func (service *Service) unitViews(database *gorm.DB, cpoID uuid.UUID, rows []unitRow, now time.Time) ([]UnitView, error) {
@@ -701,7 +707,7 @@ func (service *Service) ListPairableChargers(ctx context.Context, principal auth
 		return PairableChargerPage{}, err
 	}
 	database := service.database.WithContext(ctx)
-	sql := `SELECT ` + chargerColumns + ` FROM chargers c WHERE c.cpo_id = ? AND c.hub_id IS NULL AND c.status <> ?
+	sql := `SELECT ` + chargerColumns + ` FROM chargers c WHERE c.cpo_id = ? AND c.hub_id IS NULL AND c.status <> ? AND c.usage_scope <> 'HUB_ONLY'
         AND NOT EXISTS (SELECT 1 FROM cow_units u WHERE u.cpo_id = c.cpo_id AND u.charger_id = c.id AND u.status <> 'RETIRED')`
 	args := []any{cpoID, string(constants.ChargerStatusDecommissioned)}
 	if search != "" {
