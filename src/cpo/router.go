@@ -2092,6 +2092,7 @@ func (handler *Handler) listChargers(ctx *gin.Context) {
 	if !ok {
 		return
 	}
+	query.UsageScope = ctx.Query("usage_scope")
 
 	records, err := handler.service.ListChargersWithQuery(
 		ctx.Request.Context(),
