@@ -63,6 +63,7 @@ func RegisterRoutes(group *gin.RouterGroup, service *Service) {
 	protected.Use(service.Authenticate(), RequireAppID())
 	protected.GET("/me", handler.me)
 	protected.PATCH("/profile", handler.updateProfile)
+	protected.GET("/cow/availability", handler.cowAvailability)
 	protected.GET("/addresses", handler.cowListAddresses)
 	protected.POST("/addresses", handler.cowCreateAddress)
 	protected.GET("/addresses/:address_id", handler.cowGetAddress)

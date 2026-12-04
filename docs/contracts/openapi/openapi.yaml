@@ -72,6 +72,8 @@ tags:
     description: Customer wallet balance, history, and Razorpay recharge order and verification.
   - name: App Charging
     description: Customer-owned charging progress, active-session projection, and stop commands. HAL protocol facts are received through a separate service boundary.
+  - name: App User CoW
+    description: Whether the customer app should show its CoW section for this CPO and customer.
   - name: App User CoW Service Addresses
     description: Customer-owned CoW service addresses; requires the CPO CoW grant.
   - name: CoW Driver Authentication
@@ -121,6 +123,7 @@ x-tagGroups:
       - App User Vehicles
       - App User Wallet
       - App Charging
+      - App User CoW
       - App User CoW Service Addresses
   - name: Drivers
     tags:
@@ -135,6 +138,20 @@ x-tagGroups:
       - HAL Trace Integration
 
 paths:
+  /api/v1/app/cow/availability:
+    get:
+      tags: [App User CoW]
+      operationId: getCoWCustomerAvailability
+      summary: Tell the customer app whether CoW is available to this customer
+      description: Returns available=true only while the CPO is ACTIVE, the customer is ACTIVE and Platform has switched the CoW module on for this CPO, evaluated at request time (the same check the CoW address routes use). When CoW is off this is still 200 with available=false, never 403 cow_unavailable. Show or hide the CoW section from this value; re-check on app resume.
+      security: [{BearerAuth: []}]
+      parameters: [{$ref: "#/components/parameters/CPOAppIDHeader"}]
+      responses:
+        "200": {description: CoW availability for this customer, content: {application/json: {schema: {$ref: "#/components/schemas/CoWCustomerAvailability"}}}}
+        "400": {$ref: "#/components/responses/InvalidRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/CPOBusinessForbidden"}
+        "500": {$ref: "#/components/responses/InternalError"}
   /api/v1/app/addresses:
     get:
       tags: [App User CoW Service Addresses]
@@ -10832,6 +10849,13 @@ components:
             version: {type: integer, format: int64, minimum: 1}
             created_at: {type: string, format: date-time}
             updated_at: {type: string, format: date-time}
+    CoWCustomerAvailability:
+      type: object
+      additionalProperties: false
+      required: [module, available]
+      properties:
+        module: {type: string, enum: [cow]}
+        available: {type: boolean}
     CoWAddressPage:
       type: object
       additionalProperties: false

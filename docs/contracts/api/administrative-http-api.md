@@ -3999,3 +3999,7 @@ Nine CPO staff CoW operations under `/api/v1/cpo/cow/driver-applications` (`Bear
 
 - Application review (6): GET `/api/v1/cpo/cow/driver-applications`, GET `/api/v1/cpo/cow/driver-applications/{application_id}` (`cow.drivers.read`), POST `/start-review`, `/request-changes`, `/approve`, `/reject` (`cow.drivers.review`).
 - Document review & download (3): GET `/api/v1/cpo/cow/driver-applications/{application_id}/documents/{doc_type}/files/{side}` (`cow.drivers.read`), POST `/verify`, `/reject` (`cow.drivers.review`). See `cow-driver-applications.md`.
+
+## 2026-12-04 - CoW customer availability (367 operations)
+
+One customer app operation: GET `/api/v1/app/cow/availability` (customer `Bearer` + `X-CPO-App-ID`). Returns `200 {"module":"cow","available":true|false}`; `available` is true only while the CPO is ACTIVE, the customer is ACTIVE and Platform has switched CoW on for that CPO. CoW being off is never a `403`. The CoW address routes use the same check. See `cow-customer-availability.md`.

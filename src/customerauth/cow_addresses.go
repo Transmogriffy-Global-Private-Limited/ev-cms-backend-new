@@ -236,11 +236,14 @@ func patchCowAddress(fields *CowAddressFields, changes map[string]json.RawMessag
 	return nil
 }
 
-// The CPO status and module grant are evaluated at use time. A CPO-row SHARE
-// lock for mutations orders them against the Run 1 entitlement UPDATE lock.
-func (service *Service) requireCowCustomer(ctx context.Context, tx *gorm.DB, principal Principal, mutating bool) error {
+// cowCustomerAvailable is the single CoW customer access check: the CPO is
+// ACTIVE, the customer is ACTIVE in that CPO, and the CPO's own 'cow' module
+// entitlement is enabled. It is evaluated at use time, never cached. A CPO-row
+// SHARE lock for mutations orders it against the Run 1 entitlement UPDATE lock.
+// A missing session context is an error; every other "off" state is false.
+func (service *Service) cowCustomerAvailable(ctx context.Context, tx *gorm.DB, principal Principal, mutating bool) (bool, error) {
 	if principal.CPOID == uuid.Nil || principal.CustomerID == uuid.Nil {
-		return &APIError{Status: 403, Code: "forbidden", Message: "Customer session context required."}
+		return false, &APIError{Status: 403, Code: "forbidden", Message: "Customer session context required."}
 	}
 	type stateRow struct {
 		CPOStatus      string `gorm:"column:cpo_status"`
@@ -257,12 +260,49 @@ func (service *Service) requireCowCustomer(ctx context.Context, tx *gorm.DB, pri
 	}
 	result := tx.WithContext(ctx).Raw(sql, principal.CPOID, principal.CustomerID).Scan(&state)
 	if result.Error != nil {
-		return fmt.Errorf("verify CoW address access: %w", result.Error)
+		return false, fmt.Errorf("verify CoW customer access: %w", result.Error)
 	}
-	if result.RowsAffected != 1 || state.CPOStatus != string(constants.CPOStatusActive) || state.CustomerStatus != string(constants.CustomerStatusActive) || !state.Enabled {
+	return result.RowsAffected == 1 && state.CPOStatus == string(constants.CPOStatusActive) && state.CustomerStatus == string(constants.CustomerStatusActive) && state.Enabled, nil
+}
+
+func (service *Service) requireCowCustomer(ctx context.Context, tx *gorm.DB, principal Principal, mutating bool) error {
+	available, err := service.cowCustomerAvailable(ctx, tx, principal, mutating)
+	if err != nil {
+		return err
+	}
+	if !available {
 		return &APIError{Status: 403, Code: "cow_unavailable", Message: "CoW service addresses are not available to this customer."}
 	}
 	return nil
+}
+
+// CowAvailability tells the customer app whether to show its CoW section.
+type CowAvailability struct {
+	Module    string `json:"module"`
+	Available bool   `json:"available"`
+}
+
+// GetCowAvailability never refuses an authenticated customer for CoW being
+// off: it answers available=false instead.
+func (service *Service) GetCowAvailability(ctx context.Context, principal Principal) (CowAvailability, error) {
+	available, err := service.cowCustomerAvailable(ctx, service.database, principal, false)
+	if err != nil {
+		return CowAvailability{}, err
+	}
+	return CowAvailability{Module: "cow", Available: available}, nil
+}
+
+func (h *Handler) cowAvailability(c *gin.Context) {
+	p, ok := cowAddressPrincipal(c)
+	if !ok {
+		return
+	}
+	view, err := h.service.GetCowAvailability(c.Request.Context(), p)
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, view)
 }
 
 func (service *Service) withCowAddressWrite(ctx context.Context, principal Principal, body func(*gorm.DB) error) error {

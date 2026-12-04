@@ -1,5 +1,15 @@
 # User App Frontend Handoff
 
+## 2026-12-04 CoW availability supplement
+
+New customer app operation `GET /api/v1/app/cow/availability` (customer bearer +
+`X-CPO-App-ID`) returns `200 {"module":"cow","available":true|false}`. Use it to
+show or hide the CoW section: `true` only while the CPO and customer are ACTIVE
+and Platform has switched CoW on for this CPO. CoW off is `200 false`, never
+`403`. See [CoW customer availability](contracts/api/cow-customer-availability.md).
+Swagger lists it under Customers, tag `App User CoW`. Source Swagger is 367
+operations.
+
 ## 2026-11-27 CoW customer EV compatibility supplement (source + focused PG17 accepted)
 
 The same five `/api/v1/app/vehicles` customer routes now support optional
