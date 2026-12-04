@@ -152,6 +152,23 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/CPOBusinessForbidden"}
         "500": {$ref: "#/components/responses/InternalError"}
+  /api/v1/app/cow/chargers/{charger_id}:
+    get:
+      tags: [App User CoW]
+      operationId: getCoWCustomerCharger
+      summary: Show a CoW Unit's charger after the customer scans its QR
+      description: "Use this when the normal charger lookup answers 404 for a scanned charger ID. Returns the charger and connectors with the same availability and chargeability fields as a hub charger, the CoW Unit code, the Zone it stands in for FIXED charging, the Unit's latest GPS position and the Zone FIXED price this customer would pay (customer-group price first, Zone GST). can_charge is true only when the Unit is ACTIVE in FIXED mode, its Zone is ACTIVE, an ACTIVE Driver is assigned and on an open duty shift, and the latest GPS reading is under 30 minutes old and inside the Zone; otherwise chargeability_reason names the first rule that fails (UNIT_NOT_ACTIVE, UNIT_NOT_IN_FIXED_MODE, ZONE_NOT_ACTIVE, NO_DRIVER_ASSIGNED, DRIVER_NOT_ON_DUTY, UNIT_POSITION_MISSING, UNIT_POSITION_STALE, UNIT_OUTSIDE_ZONE) before the usual live and wallet reasons. Start charging with the normal POST /api/v1/app/charging/start. 404 charger_not_found when the charger is not in a live CoW Unit of this CPO or CoW is not available to this customer, so CoW inventory is never revealed."
+      security: [{BearerAuth: []}]
+      parameters:
+        - {$ref: "#/components/parameters/CPOAppIDHeader"}
+        - {name: charger_id, in: path, required: true, description: Public charger ID from the QR (case-insensitive), schema: {type: string}}
+      responses:
+        "200": {description: CoW charger with chargeability and Zone price, content: {application/json: {schema: {$ref: "#/components/schemas/CoWCustomerCharger"}}}}
+        "400": {description: "`invalid_charger_id`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/CPOBusinessForbidden"}
+        "404": {description: "`charger_not_found`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
   /api/v1/app/addresses:
     get:
       tags: [App User CoW Service Addresses]
@@ -9117,7 +9134,7 @@ paths:
       tags: [App Charging]
       operationId: startCustomerCharging
       summary: Create a durable charging start intent
-      description: Creates the CMS tariff/tax snapshot, affordability reservation, one-use credential, and durable HAL command identity only after exact charger/connector mapping synchronization succeeds. A new start is commercially blocked with `403 cpo_subscription_expired` when the CPO subscription is explicitly expired or its current period has elapsed. A same-customer retry of an existing active intent remains readable. A new start is admitted only when the committed CMS live-operations projection reports the requested connector as `AVAILABLE` and `FRESH`; `409 connector_not_available` is expected when that projection or a competing active intent prevents admission. After the CPO minimum-balance check, tariff/GST affordability and the HAL Wh limit use `wallet balance - CPO wallet buffer`; `409 wallet_minimum_balance_not_met` means the balance is below the configured minimum, while `409 insufficient_wallet_balance` means no positive affordable session remains. `RECONCILIATION_REQUIRED` means an invoked HAL start command has an unresolved delivery outcome; an exact command lookup that returns 404 terminalizes that start, releases its held reservation, and permits a fresh retry. `202` is not proof that charging started; only a later HAL `transaction.started` fact materializes a session.
+      description: Creates the CMS tariff/tax snapshot, affordability reservation, one-use credential, and durable HAL command identity only after exact charger/connector mapping synchronization succeeds. A new start is commercially blocked with `403 cpo_subscription_expired` when the CPO subscription is explicitly expired or its current period has elapsed. A same-customer retry of an existing active intent remains readable. A new start is admitted only when the committed CMS live-operations projection reports the requested connector as `AVAILABLE` and `FRESH`; `409 connector_not_available` is expected when that projection or a competing active intent prevents admission. After the CPO minimum-balance check, tariff/GST affordability and the HAL Wh limit use `wallet balance - CPO wallet buffer`; `409 wallet_minimum_balance_not_met` means the balance is below the configured minimum, while `409 insufficient_wallet_balance` means no positive affordable session remains. `RECONCILIATION_REQUIRED` means an invoked HAL start command has an unresolved delivery outcome; an exact command lookup that returns 404 terminalizes that start, releases its held reservation, and permits a fresh retry. `202` is not proof that charging started; only a later HAL `transaction.started` fact materializes a session. The same route starts a CoW Unit's charger in FIXED mode (charger ID from the Unit's QR). Price and GST then come from the Zone FIXED sheet, the limit and wallet rules are the hub ones, and `409 cow_unit_not_available` (the message names the failing Unit rule) or `409 zone_gst_unavailable` refuse a start when the Unit is not ready or the Zone has no GST profile.
       security: [{BearerAuth: []}]
       parameters: [{$ref: "#/components/parameters/CPOAppIDHeader"}]
       requestBody:
@@ -9131,7 +9148,7 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {description: "`cpo_app_id_mismatch`, wrong session plane, or `cpo_subscription_expired` for a new start.", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
         "404": {description: Customer charger or connector was not found.}
-        "409": {description: "`connector_not_available`, `wallet_minimum_balance_not_met`, or `insufficient_wallet_balance` prevents a new start; an active intent can also own the connector.", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "409": {description: "`connector_not_available`, `wallet_minimum_balance_not_met`, or `insufficient_wallet_balance` prevents a new start; an active intent can also own the connector. CoW Unit chargers only: `cow_unit_not_available` or `zone_gst_unavailable`.", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
         "503": {description: "`hal_unavailable` or `charger_mapping_unavailable`: HAL or the required exact charger mapping is temporarily unavailable; no active start intent is created for a preflight mapping failure.", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
 
   /api/v1/app/charging-start-intents/{start_intent_id}:
@@ -10856,6 +10873,53 @@ components:
       properties:
         module: {type: string, enum: [cow]}
         available: {type: boolean}
+    CoWCustomerCharger:
+      type: object
+      additionalProperties: false
+      required: [id, charger_id, max_power_kw, ocpp_version, status, availability, availability_freshness, can_charge, chargeability_reason, connectors, unit, zone, position, price]
+      properties:
+        id: {type: string, format: uuid}
+        charger_id: {type: string}
+        charger_name: {type: string}
+        vendor: {type: string}
+        model: {type: string}
+        max_power_kw: {type: number}
+        ocpp_version: {type: string}
+        status: {$ref: "#/components/schemas/ChargerStatus"}
+        charger_type: {type: string}
+        availability: {type: string, enum: [AVAILABLE, CHARGING, FAULTED, UNAVAILABLE, UNKNOWN]}
+        availability_freshness: {type: string, enum: [FRESH, STALE, UNKNOWN]}
+        can_charge: {type: boolean}
+        chargeability_reason: {$ref: "#/components/schemas/CustomerChargeabilityReason"}
+        connectors: {type: array, items: {$ref: "#/components/schemas/CustomerConnector"}}
+        unit:
+          type: object
+          additionalProperties: false
+          required: [code]
+          properties:
+            code: {type: string}
+        zone:
+          type: object
+          nullable: true
+          additionalProperties: false
+          required: [id, name, state]
+          properties:
+            id: {type: string, format: uuid}
+            name: {type: string}
+            state: {type: string}
+        position:
+          type: object
+          nullable: true
+          description: The Unit's latest GPS reading; null when none was recorded.
+          additionalProperties: false
+          required: [latitude, longitude, observed_at, stale, inside_zone]
+          properties:
+            latitude: {type: number}
+            longitude: {type: number}
+            observed_at: {type: string, format: date-time}
+            stale: {type: boolean, description: True when the reading is 30 minutes old or more.}
+            inside_zone: {type: boolean}
+        price: {$ref: "#/components/schemas/CustomerPriceResponse"}
     CoWAddressPage:
       type: object
       additionalProperties: false
@@ -11926,8 +11990,8 @@ components:
 
     CustomerChargeabilityReason:
       type: string
-      enum: [AVAILABLE, NO_CHARGEABLE_CONNECTOR, CPO_NOT_ACTIVE, COMMERCIAL_ADMISSION_BLOCKED, HAL_UNAVAILABLE, CHARGER_NOT_AVAILABLE, CONNECTOR_NOT_AVAILABLE, CHARGER_OFFLINE, CHARGER_STATE_UNKNOWN, CHARGER_STALE, CONNECTOR_STATE_UNKNOWN, CONNECTOR_STALE, CONNECTOR_FAULTED, START_IN_PROGRESS, CONNECTOR_OCCUPIED, MAPPING_UNAVAILABLE, NO_ELIGIBLE_TARIFF, UNSUPPORTED_TARIFF_PRICING, HUB_GST_UNAVAILABLE, WALLET_MINIMUM_BALANCE_NOT_MET, INSUFFICIENT_WALLET_BALANCE]
-      description: Stable machine-readable explanation for the current customer chargeability decision. It intentionally exposes no wallet amounts, tenant-private inventory, or diagnostics. CHARGER_OFFLINE is distinct from unknown or stale live evidence.
+      enum: [AVAILABLE, NO_CHARGEABLE_CONNECTOR, CPO_NOT_ACTIVE, COMMERCIAL_ADMISSION_BLOCKED, HAL_UNAVAILABLE, CHARGER_NOT_AVAILABLE, CONNECTOR_NOT_AVAILABLE, CHARGER_OFFLINE, CHARGER_STATE_UNKNOWN, CHARGER_STALE, CONNECTOR_STATE_UNKNOWN, CONNECTOR_STALE, CONNECTOR_FAULTED, START_IN_PROGRESS, CONNECTOR_OCCUPIED, MAPPING_UNAVAILABLE, NO_ELIGIBLE_TARIFF, UNSUPPORTED_TARIFF_PRICING, HUB_GST_UNAVAILABLE, WALLET_MINIMUM_BALANCE_NOT_MET, INSUFFICIENT_WALLET_BALANCE, UNIT_NOT_ACTIVE, UNIT_NOT_IN_FIXED_MODE, ZONE_NOT_ACTIVE, NO_DRIVER_ASSIGNED, DRIVER_NOT_ON_DUTY, UNIT_POSITION_MISSING, UNIT_POSITION_STALE, UNIT_OUTSIDE_ZONE, ZONE_GST_UNAVAILABLE]
+      description: Stable machine-readable explanation for the current customer chargeability decision. The UNIT_*, ZONE_*, NO_DRIVER_ASSIGNED and DRIVER_NOT_ON_DUTY values appear only for a CoW charger (GET /api/v1/app/cow/chargers/{charger_id}). It intentionally exposes no wallet amounts, tenant-private inventory, or diagnostics. CHARGER_OFFLINE is distinct from unknown or stale live evidence.
 
     CustomerConnectorChargeability:
       type: object
@@ -12154,7 +12218,7 @@ components:
             igst_rate: {type: string}
         unavailable_reason:
           type: string
-          enum: [no_eligible_tariff, hub_gst_unavailable, unsupported_tariff_pricing]
+          enum: [no_eligible_tariff, hub_gst_unavailable, zone_gst_unavailable, unsupported_tariff_pricing]
           description: Present only when status is UNAVAILABLE.
 
     PlatformLoginRequest:

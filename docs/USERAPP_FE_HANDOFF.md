@@ -1,5 +1,17 @@
 # User App Frontend Handoff
 
+## 2026-12-04 CoW Fixed charging supplement
+
+When a scanned charger ID answers 404 on `GET /api/v1/app/chargers/{charger_id}`,
+call `GET /api/v1/app/cow/chargers/{charger_id}` (tag `App User CoW`). It returns
+the CoW Unit's charger with the usual `can_charge` / `chargeability_reason`,
+connectors, the Unit code, its Zone, the Unit's last GPS position and the Zone
+price. Start with the normal `POST /api/v1/app/charging/start`; new 409 codes
+`cow_unit_not_available` and `zone_gst_unavailable`. New chargeability reasons
+are listed in the contract. See
+[CoW Fixed charging](contracts/api/cow-fixed-charging.md). Source Swagger is 368
+operations.
+
 ## 2026-12-04 CoW availability supplement
 
 New customer app operation `GET /api/v1/app/cow/availability` (customer bearer +

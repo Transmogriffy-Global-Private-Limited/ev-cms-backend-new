@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/constants"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cowfleet"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/liveops"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/models"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/ratingaggregate"
@@ -138,6 +139,8 @@ type CustomerChargerView struct {
 	ChargeabilityReason   string                  `json:"chargeability_reason"`
 	IsFavorite            bool                    `json:"is_favorite"`
 	Connectors            []CustomerConnectorView `json:"connectors"`
+	// cowSite is set only for a CoW Fixed charger view; it is never encoded.
+	cowSite *cowfleet.FixedChargingSite
 }
 
 const customerChargerSearchRadiusKM = 10.0

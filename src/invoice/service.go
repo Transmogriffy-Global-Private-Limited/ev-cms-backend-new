@@ -592,8 +592,34 @@ func buildSnapshot(invoiceID uuid.UUID, s models.ChargingSession, cpo models.CPO
 	location := locationSnapshot{ChargerCode: s.Charger.ChargerID, ChargerName: s.Charger.ChargerName, ChargerType: s.Charger.ChargerType, ConnectorNumber: s.Connector.ConnectorNumber, ConnectorType: s.Connector.ConnectorType, RatedPowerKW: s.Connector.ConnectorTotalCapacity}
 	if s.Charger.Hub != nil {
 		location.HubName, location.HubAddress, location.HubState = s.Charger.Hub.Name, s.Charger.Hub.Address, string(s.Charger.Hub.State)
+	} else if s.StartIntent != nil && s.StartIntent.ServiceLocationSnapshot != nil {
+		location.HubName, location.HubAddress, location.HubState = cowServiceLocation(*s.StartIntent.ServiceLocationSnapshot)
 	}
 	return issuanceSnapshot{SchemaVersion: snapshotVersion, InvoiceID: invoiceID.String(), InvoiceNumber: invoiceNumber(year, serial), FinancialYear: year, IssuedAt: issuedAt, Supplier: supplierSnapshot{Name: cpo.BusinessName, CompanyType: string(cpo.CompanyType), GSTIN: cpo.GSTIN, Address: cpo.Address, City: cpo.City, State: string(cpo.State), Pincode: cpo.Pincode}, Customer: customerSnapshot{ID: s.Customer.ID.String(), FullName: s.Customer.FullName, Email: s.Customer.Email, Phone: s.Customer.Phone}, Location: location, Charging: chargingSnapshot{SessionID: s.ID.String(), OCPPTransactionID: s.TransactionID, StartedAt: s.StartTime, EndedAt: s.EndTime, DurationSeconds: duration, MeterStartWh: s.MeterStartWh, MeterStopWh: s.MeterStopWh, LatestMeterWh: s.LatestMeterWh, InitialSoCPercent: initial, LatestSoCPercent: latest, SoCObservedAt: s.SoCObservedAt, RequestedStopInitiator: s.RequestedStopInitiator, RequestedStopReason: s.RequestedStopReason, OCPPStopReason: s.OCPPStopReason, LimitType: limitType, RequestedLimitValue: requested, EnergyLimitWh: energy, MaxDurationSeconds: maximum, EnergyLimitSource: energySource, DurationLimitSource: durationSource}, Commercial: commercialSnapshot{TotalKWh: s.TotalKWh.StringFixed(3), TotalAmount: s.TotalAmount.StringFixed(2), Currency: s.Currency, SettlementStatus: s.SettlementStatus, PaymentMethod: method, Tariff: invoiceTariffProjection(s.TariffSnapshot), Tax: invoiceTaxProjection(s.TaxSnapshot)}, InvoiceNote: note}
+}
+
+// cowServiceLocation prints a CoW Fixed charging site (frozen on the start
+// intent) where a hub charger prints its hub: "CoW Unit <code>", the Zone and
+// the Unit position the start relied on, and the Zone's state.
+func cowServiceLocation(snapshot models.JSONB) (name, address, state string) {
+	if code, _ := snapshot["unit_code"].(string); strings.TrimSpace(code) != "" {
+		name = "CoW Unit " + code
+	}
+	if zone, _ := snapshot["zone_name"].(string); strings.TrimSpace(zone) != "" {
+		address = "Zone " + zone
+	}
+	latitude, latOK := snapshot["latitude"].(float64)
+	longitude, lonOK := snapshot["longitude"].(float64)
+	if latOK && lonOK {
+		position := fmt.Sprintf("%.6f, %.6f", latitude, longitude)
+		if address == "" {
+			address = position
+		} else {
+			address += " (" + position + ")"
+		}
+	}
+	state, _ = snapshot["zone_state"].(string)
+	return name, address, state
 }
 
 func invoiceTariffProjection(snapshot models.JSONB) invoiceTariffSnapshot {

@@ -352,20 +352,22 @@ type Wallet struct {
 }
 
 type ChargingSession struct {
-	ID                     uuid.UUID               `gorm:"type:uuid;primaryKey;default:gen_random_uuid()" json:"id"`
-	CPOID                  uuid.UUID               `gorm:"type:uuid;not null;index" json:"cpo_id"`
-	StartIntentID          *uuid.UUID              `gorm:"type:uuid;uniqueIndex" json:"start_intent_id,omitempty"`
-	StartIntent            *ChargingStartIntent    `gorm:"foreignKey:StartIntentID;references:ID" json:"-"`
-	TraceID                *uuid.UUID              `gorm:"type:uuid;uniqueIndex" json:"trace_id,omitempty"`
-	HALTransactionID       *uuid.UUID              `gorm:"type:uuid;uniqueIndex" json:"hal_transaction_id,omitempty"`
-	TransactionID          int64                   `gorm:"type:bigint;not null;index" json:"transaction_id"`
-	CustomerID             uuid.UUID               `gorm:"type:uuid;not null;index" json:"customer_id"`
-	Customer               Customer                `gorm:"foreignKey:CustomerID;constraint:OnUpdate:CASCADE,OnDelete:RESTRICT" json:"customer,omitempty"`
-	ChargerID              uuid.UUID               `gorm:"type:uuid;not null;index" json:"charger_id"`
-	Charger                Charger                 `gorm:"foreignKey:ChargerID;constraint:OnUpdate:CASCADE,OnDelete:RESTRICT" json:"charger,omitempty"`
-	ConnectorID            uuid.UUID               `gorm:"type:uuid;not null;index" json:"connector_id"`
-	Connector              Connector               `gorm:"foreignKey:ConnectorID;constraint:OnUpdate:CASCADE,OnDelete:RESTRICT" json:"connector,omitempty"`
-	TariffID               uuid.UUID               `gorm:"type:uuid;not null;index" json:"tariff_id"`
+	ID               uuid.UUID            `gorm:"type:uuid;primaryKey;default:gen_random_uuid()" json:"id"`
+	CPOID            uuid.UUID            `gorm:"type:uuid;not null;index" json:"cpo_id"`
+	StartIntentID    *uuid.UUID           `gorm:"type:uuid;uniqueIndex" json:"start_intent_id,omitempty"`
+	StartIntent      *ChargingStartIntent `gorm:"foreignKey:StartIntentID;references:ID" json:"-"`
+	TraceID          *uuid.UUID           `gorm:"type:uuid;uniqueIndex" json:"trace_id,omitempty"`
+	HALTransactionID *uuid.UUID           `gorm:"type:uuid;uniqueIndex" json:"hal_transaction_id,omitempty"`
+	TransactionID    int64                `gorm:"type:bigint;not null;index" json:"transaction_id"`
+	CustomerID       uuid.UUID            `gorm:"type:uuid;not null;index" json:"customer_id"`
+	Customer         Customer             `gorm:"foreignKey:CustomerID;constraint:OnUpdate:CASCADE,OnDelete:RESTRICT" json:"customer,omitempty"`
+	ChargerID        uuid.UUID            `gorm:"type:uuid;not null;index" json:"charger_id"`
+	Charger          Charger              `gorm:"foreignKey:ChargerID;constraint:OnUpdate:CASCADE,OnDelete:RESTRICT" json:"charger,omitempty"`
+	ConnectorID      uuid.UUID            `gorm:"type:uuid;not null;index" json:"connector_id"`
+	Connector        Connector            `gorm:"foreignKey:ConnectorID;constraint:OnUpdate:CASCADE,OnDelete:RESTRICT" json:"connector,omitempty"`
+	// TariffID is NULL only for a session started on a CoW Zone site (the
+	// Zone price sheet is on its start intent); the zero UUID is never stored.
+	TariffID               uuid.UUID               `gorm:"type:uuid;default:null;index" json:"tariff_id"`
 	Tariff                 Tariff                  `gorm:"foreignKey:TariffID;constraint:OnUpdate:CASCADE,OnDelete:RESTRICT" json:"tariff,omitempty"`
 	StartTime              time.Time               `gorm:"not null" json:"start_time"`
 	EndTime                *time.Time              `json:"end_time,omitempty"`
@@ -415,30 +417,42 @@ func (ChargingReconciliationCursor) TableName() string { return "charging_reconc
 // made before a command crosses the service boundary. It is not OCPP start
 // truth and cannot materialize a session by itself.
 type ChargingStartIntent struct {
-	ID                    uuid.UUID                     `gorm:"type:uuid;primaryKey" json:"id"`
-	TraceID               *uuid.UUID                    `gorm:"type:uuid;uniqueIndex" json:"trace_id,omitempty"`
-	CPOID                 uuid.UUID                     `gorm:"type:uuid;not null;index" json:"cpo_id"`
-	CustomerID            uuid.UUID                     `gorm:"type:uuid;not null;index" json:"customer_id"`
-	ChargerID             uuid.UUID                     `gorm:"type:uuid;not null;index" json:"charger_id"`
-	ConnectorID           uuid.UUID                     `gorm:"type:uuid;not null;index" json:"connector_id"`
-	WalletID              uuid.UUID                     `gorm:"type:uuid;not null;index" json:"wallet_id"`
-	TariffID              uuid.UUID                     `gorm:"type:uuid;not null;index" json:"tariff_id"`
-	Status                constants.StartIntentStatus   `gorm:"type:varchar(32);not null;index" json:"status"`
-	CredentialHash        string                        `gorm:"type:char(64);not null;uniqueIndex" json:"-"`
-	CredentialExpiresAt   time.Time                     `gorm:"type:timestamptz;not null" json:"credential_expires_at"`
-	CommandExpiresAt      time.Time                     `gorm:"type:timestamptz;not null" json:"command_expires_at"`
-	EnergyLimitWh         int64                         `gorm:"type:bigint;not null" json:"energy_limit_wh"`
-	EnergyLimitSource     constants.ChargingLimitSource `gorm:"type:varchar(32);not null;default:'NONE'" json:"energy_limit_source"`
-	MaxDurationSeconds    int64                         `gorm:"type:bigint;not null" json:"max_duration_seconds"`
-	DurationLimitSource   constants.ChargingLimitSource `gorm:"type:varchar(32);not null;default:'NONE'" json:"duration_limit_source"`
-	LimitType             constants.ChargingLimitType   `gorm:"type:varchar(16);not null;default:'AUTO'" json:"limit_type"`
-	RequestedLimitValue   *decimal.Decimal              `gorm:"type:numeric(14,3)" json:"requested_limit_value,omitempty"`
-	TariffSnapshot        JSONB                         `gorm:"type:jsonb;not null" json:"tariff_snapshot"`
-	TaxSnapshot           JSONB                         `gorm:"type:jsonb;not null" json:"tax_snapshot"`
-	MaterializedSessionID *uuid.UUID                    `gorm:"type:uuid;uniqueIndex" json:"materialized_session_id,omitempty"`
-	HALCommandID          *uuid.UUID                    `gorm:"type:uuid" json:"hal_command_id,omitempty"`
-	CreatedAt             time.Time                     `gorm:"not null" json:"created_at"`
-	UpdatedAt             time.Time                     `gorm:"not null" json:"updated_at"`
+	ID          uuid.UUID  `gorm:"type:uuid;primaryKey" json:"id"`
+	TraceID     *uuid.UUID `gorm:"type:uuid;uniqueIndex" json:"trace_id,omitempty"`
+	CPOID       uuid.UUID  `gorm:"type:uuid;not null;index" json:"cpo_id"`
+	CustomerID  uuid.UUID  `gorm:"type:uuid;not null;index" json:"customer_id"`
+	ChargerID   uuid.UUID  `gorm:"type:uuid;not null;index" json:"charger_id"`
+	ConnectorID uuid.UUID  `gorm:"type:uuid;not null;index" json:"connector_id"`
+	WalletID    uuid.UUID  `gorm:"type:uuid;not null;index" json:"wallet_id"`
+	// TariffID is NULL for a COW_ZONE site (priced by a Zone price sheet);
+	// the zero UUID is never stored.
+	TariffID            uuid.UUID                     `gorm:"type:uuid;default:null;index" json:"tariff_id"`
+	Status              constants.StartIntentStatus   `gorm:"type:varchar(32);not null;index" json:"status"`
+	CredentialHash      string                        `gorm:"type:char(64);not null;uniqueIndex" json:"-"`
+	CredentialExpiresAt time.Time                     `gorm:"type:timestamptz;not null" json:"credential_expires_at"`
+	CommandExpiresAt    time.Time                     `gorm:"type:timestamptz;not null" json:"command_expires_at"`
+	EnergyLimitWh       int64                         `gorm:"type:bigint;not null" json:"energy_limit_wh"`
+	EnergyLimitSource   constants.ChargingLimitSource `gorm:"type:varchar(32);not null;default:'NONE'" json:"energy_limit_source"`
+	MaxDurationSeconds  int64                         `gorm:"type:bigint;not null" json:"max_duration_seconds"`
+	DurationLimitSource constants.ChargingLimitSource `gorm:"type:varchar(32);not null;default:'NONE'" json:"duration_limit_source"`
+	LimitType           constants.ChargingLimitType   `gorm:"type:varchar(16);not null;default:'AUTO'" json:"limit_type"`
+	RequestedLimitValue *decimal.Decimal              `gorm:"type:numeric(14,3)" json:"requested_limit_value,omitempty"`
+	TariffSnapshot      JSONB                         `gorm:"type:jsonb;not null" json:"tariff_snapshot"`
+	TaxSnapshot         JSONB                         `gorm:"type:jsonb;not null" json:"tax_snapshot"`
+	// Charging site evidence (CoW slice 11). HUB rows leave the CoW fields
+	// NULL; a COW_ZONE row carries the Unit, Zone version and Zone price
+	// sheet version it was priced with and the frozen service location.
+	ChargingSiteKind        string     `gorm:"type:varchar(16);not null;default:'HUB'" json:"charging_site_kind"`
+	CowUnitID               *uuid.UUID `gorm:"type:uuid" json:"cow_unit_id,omitempty"`
+	CowZoneID               *uuid.UUID `gorm:"type:uuid" json:"cow_zone_id,omitempty"`
+	CowZoneVersion          *int64     `gorm:"type:bigint" json:"cow_zone_version,omitempty"`
+	CowPriceSheetID         *uuid.UUID `gorm:"type:uuid" json:"cow_price_sheet_id,omitempty"`
+	CowPriceVersion         *int64     `gorm:"type:bigint" json:"cow_price_version,omitempty"`
+	ServiceLocationSnapshot *JSONB     `gorm:"type:jsonb" json:"service_location_snapshot,omitempty"`
+	MaterializedSessionID   *uuid.UUID `gorm:"type:uuid;uniqueIndex" json:"materialized_session_id,omitempty"`
+	HALCommandID            *uuid.UUID `gorm:"type:uuid" json:"hal_command_id,omitempty"`
+	CreatedAt               time.Time  `gorm:"not null" json:"created_at"`
+	UpdatedAt               time.Time  `gorm:"not null" json:"updated_at"`
 }
 
 type WalletHold struct {

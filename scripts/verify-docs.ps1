@@ -276,8 +276,8 @@ foreach ($group in @('SuperAdmin', 'CPO', 'Customers', 'Drivers', 'System')) {
     }
 }
 $operationCount = ([regex]::Matches($openAPI, '(?m)^\s{6}operationId:\s+')).Count
-if ($operationCount -ne 367) {
-	throw "OpenAPI contains $operationCount operations; expected 367."
+if ($operationCount -ne 368) {
+	throw "OpenAPI contains $operationCount operations; expected 368."
 }
 # The SuperAdmin handoff must not silently retain an outdated operation count.
 $feOperationMatch = [regex]::Match($superadminFEHandoff,

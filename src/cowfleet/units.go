@@ -381,8 +381,15 @@ func claimCharger(tx *gorm.DB, cpoID, chargerID, unitID uuid.UUID, now time.Time
 	return setDeploymentMode(tx, cpoID, chargerID, DeploymentMobile, now)
 }
 
+// setDeploymentMode moves a charger between FIXED and MOBILE. A MOBILE
+// charger may be ACTIVE without a hub (CoW Fixed charging); when it returns
+// to FIXED with no hub it is switched to INACTIVE, because a hubless FIXED
+// charger may never be ACTIVE (chargers_active_requires_hub).
 func setDeploymentMode(tx *gorm.DB, cpoID, chargerID uuid.UUID, mode string, now time.Time) error {
-	result := tx.Exec(`UPDATE chargers SET deployment_mode = ?, updated_at = ? WHERE cpo_id = ? AND id = ?`, mode, now, cpoID, chargerID)
+	result := tx.Exec(`UPDATE chargers SET deployment_mode = ?, updated_at = ?,
+        status = CASE WHEN ? = ? AND hub_id IS NULL AND status = ? THEN ? ELSE status END
+        WHERE cpo_id = ? AND id = ?`,
+		mode, now, mode, DeploymentFixed, string(constants.ChargerStatusActive), string(constants.ChargerStatusInactive), cpoID, chargerID)
 	if result.Error != nil {
 		code, _ := pgConstraint(result.Error)
 		if code == "23514" {

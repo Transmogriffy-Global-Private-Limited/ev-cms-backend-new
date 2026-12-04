@@ -337,11 +337,7 @@ func compatibleDurationLimitSource(intent models.ChargingStartIntent) constants.
 }
 
 func (service *Service) StartCharging(ctx context.Context, principal Principal, request ChargingStartRequest, correlationID string) (ChargingStartResponse, error) {
-	charger, err := service.loadPublishedCustomerCharger(ctx, principal, request.ChargerID)
-	if err != nil {
-		return ChargingStartResponse{}, err
-	}
-	site, err := resolveChargingSite(charger)
+	charger, site, err := service.resolveCustomerChargingTarget(ctx, principal, request.ChargerID)
 	if err != nil {
 		return ChargingStartResponse{}, err
 	}
@@ -453,21 +449,11 @@ func (service *Service) admitChargingStart(ctx context.Context, principal Princi
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&settings, "cpo_id = ?", principal.CPOID).Error; err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 			return fmt.Errorf("load CPO wallet policy: %w", err)
 		}
-		tariff, tariffOK, err := site.resolveTariff(tx, principal, now)
-		if err != nil {
-			return startChargingTariffResolutionError(err)
-		}
-		if !tariffOK {
-			return &APIError{http.StatusConflict, "no_eligible_tariff", "No tariff is available for this charger."}
-		}
-		pricing, err := tariffPricingFromTariff(tariff)
-		if err != nil {
-			return &APIError{http.StatusConflict, "unsupported_tariff_pricing", "The selected tariff does not have supported pricing semantics."}
-		}
-		gst, err := site.resolveGST(tx, principal)
+		price, err := site.resolvePrice(ctx, service, tx, principal, now)
 		if err != nil {
 			return err
 		}
+		pricing, gst := price.pricing, price.gst
 		reservedBalance, err := outstandingWalletHolds(tx, wallet.ID)
 		if err != nil {
 			return fmt.Errorf("sum outstanding wallet holds: %w", err)
@@ -490,7 +476,14 @@ func (service *Service) admitChargingStart(ctx context.Context, principal Princi
 			}
 			return &APIError{http.StatusConflict, "insufficient_wallet_balance", "The wallet balance is insufficient for charging."}
 		}
-		intent = models.ChargingStartIntent{ID: intentID, TraceID: &traceID, CPOID: principal.CPOID, CustomerID: principal.CustomerID, ChargerID: charger.ID, ConnectorID: connector.ID, WalletID: wallet.ID, TariffID: tariff.ID, Status: constants.StartIntentStatusRequested, CredentialHash: hash, CredentialExpiresAt: now.Add(chargingCredentialLifetime), CommandExpiresAt: now.Add(chargingCommandLifetime), LimitType: effectiveLimit.Type, RequestedLimitValue: effectiveLimit.RequestedValue, EnergyLimitWh: effectiveLimit.EnergyLimitWh, EnergyLimitSource: effectiveLimit.EnergyLimitSource, MaxDurationSeconds: effectiveLimit.MaxDurationSeconds, DurationLimitSource: effectiveLimit.DurationLimitSource, TariffSnapshot: pricing.snapshot(tariff), TaxSnapshot: site.taxSnapshot(gst), CreatedAt: now, UpdatedAt: now}
+		intent = models.ChargingStartIntent{ID: intentID, TraceID: &traceID, CPOID: principal.CPOID, CustomerID: principal.CustomerID, ChargerID: charger.ID, ConnectorID: connector.ID, WalletID: wallet.ID, TariffID: price.tariffID, Status: constants.StartIntentStatusRequested, CredentialHash: hash, CredentialExpiresAt: now.Add(chargingCredentialLifetime), CommandExpiresAt: now.Add(chargingCommandLifetime), LimitType: effectiveLimit.Type, RequestedLimitValue: effectiveLimit.RequestedValue, EnergyLimitWh: effectiveLimit.EnergyLimitWh, EnergyLimitSource: effectiveLimit.EnergyLimitSource, MaxDurationSeconds: effectiveLimit.MaxDurationSeconds, DurationLimitSource: effectiveLimit.DurationLimitSource, TariffSnapshot: price.tariffSnapshot, TaxSnapshot: price.taxSnapshot, CreatedAt: now, UpdatedAt: now}
+		if price.cow != nil {
+			intent.ChargingSiteKind = string(chargingSiteCowZone)
+			intent.CowUnitID, intent.CowZoneID, intent.CowPriceSheetID = &price.cow.unitID, &price.cow.zoneID, &price.cow.priceSheetID
+			intent.CowZoneVersion, intent.CowPriceVersion = &price.cow.zoneVersion, &price.cow.priceVersion
+			location := price.cow.location
+			intent.ServiceLocationSnapshot = &location
+		}
 		if err := tx.Create(&intent).Error; err != nil {
 			return err
 		}
@@ -499,7 +492,7 @@ func (service *Service) admitChargingStart(ctx context.Context, principal Princi
 		linkage := chargingTraceRoot{StartIntentID: &intentID, ChargerOCPPIdentity: charger.OCPPIdentity, OCPPConnectorNumber: connector.ConnectorNumber}
 		_ = service.recordChargingTraceWithRoot(tx, traceID, principal.CPOID, linkage, "APP", "CMS", "REQUEST", "HTTP", "PRE_START", "Charging start request accepted", correlationID, models.JSONB{"start_intent_id": intentID.String(), "connector_id": request.ConnectorID.String()})
 		_ = service.recordChargingTraceWithRoot(tx, traceID, principal.CPOID, linkage, "CMS", "CMS", "LIFECYCLE", "POSTGRES", "STARTING", "Charging admission and limits persisted", correlationID, models.JSONB{"limit_type": string(effectiveLimit.Type), "energy_limit_wh": effectiveLimit.EnergyLimitWh, "energy_limit_source": string(effectiveLimit.EnergyLimitSource), "max_duration_seconds": effectiveLimit.MaxDurationSeconds, "duration_limit_source": string(effectiveLimit.DurationLimitSource)})
-		hold := models.WalletHold{ID: uuid.New(), CPOID: principal.CPOID, WalletID: wallet.ID, StartIntentID: intent.ID, Amount: effectiveLimit.HoldAmount, Currency: tariff.Currency, Status: constants.WalletHoldStatusHeld, CreatedAt: now, UpdatedAt: now}
+		hold := models.WalletHold{ID: uuid.New(), CPOID: principal.CPOID, WalletID: wallet.ID, StartIntentID: intent.ID, Amount: effectiveLimit.HoldAmount, Currency: price.currency, Status: constants.WalletHoldStatusHeld, CreatedAt: now, UpdatedAt: now}
 		if err := tx.Create(&hold).Error; err != nil {
 			return err
 		}

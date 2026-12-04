@@ -298,25 +298,42 @@ func (service *Service) evaluateCustomerChargerChargeability(ctx context.Context
 			setChargerChargeability(view, reason)
 			continue
 		}
-		hub, hubOK := hubByID[view.HubID]
-		if !hubOK || !hub.CustomerVisible {
-			setChargerChargeability(view, chargeabilityChargerUnavailable)
-			continue
-		}
-		tariff, tariffOK, tariffErr := resolveEffectiveTariffFromRecords(tariffs, principal.CPOID, principal.Customer.UserGroupID, view.ID, view.HubID, now)
-		if tariffErr != nil || !tariffOK {
-			setChargerChargeability(view, chargeabilityNoEligibleTariff)
-			continue
-		}
-		pricing, pricingErr := tariffPricingFromTariff(tariff)
-		if pricingErr != nil {
-			setChargerChargeability(view, chargeabilityUnsupportedTariffPricing)
-			continue
-		}
-		gst, gstOK := chargeabilityHubGST(hub, gstByID)
-		if !gstOK {
-			setChargerChargeability(view, chargeabilityHubGSTUnavailable)
-			continue
+		var pricing tariffPricing
+		var gst models.GST
+		if view.cowSite != nil {
+			// CoW Fixed site: the Unit's readiness, then the Zone's FIXED price
+			// and GST, with the same reason codes as a hub where they match.
+			cowPricing, cowGST, reason, err := service.cowFixedChargeabilityCommercial(ctx, principal, *view.cowSite, now)
+			if err != nil {
+				return err
+			}
+			if reason != "" {
+				setChargerChargeability(view, reason)
+				continue
+			}
+			pricing, gst = cowPricing, cowGST
+		} else {
+			hub, hubOK := hubByID[view.HubID]
+			if !hubOK || !hub.CustomerVisible {
+				setChargerChargeability(view, chargeabilityChargerUnavailable)
+				continue
+			}
+			tariff, tariffOK, tariffErr := resolveEffectiveTariffFromRecords(tariffs, principal.CPOID, principal.Customer.UserGroupID, view.ID, view.HubID, now)
+			if tariffErr != nil || !tariffOK {
+				setChargerChargeability(view, chargeabilityNoEligibleTariff)
+				continue
+			}
+			hubPricing, pricingErr := tariffPricingFromTariff(tariff)
+			if pricingErr != nil {
+				setChargerChargeability(view, chargeabilityUnsupportedTariffPricing)
+				continue
+			}
+			hubGST, gstOK := chargeabilityHubGST(hub, gstByID)
+			if !gstOK {
+				setChargerChargeability(view, chargeabilityHubGSTUnavailable)
+				continue
+			}
+			pricing, gst = hubPricing, hubGST
 		}
 		if walletErr != nil {
 			reason := chargeabilityInsufficientWalletBalance

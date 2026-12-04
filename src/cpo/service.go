@@ -7579,7 +7579,11 @@ func (service *Service) updateChargerStatus(
 			}
 		}
 		if request.Status == constants.ChargerStatusActive && charger.HubID == nil {
-			return &auth.APIError{Status: http.StatusConflict, Code: "charger_hub_required", Message: "A charger must belong to a hub before it can be active."}
+			// A CoW MOBILE charger never has a hub; it may be ACTIVE so its
+			// Unit can sell CoW Fixed charging (chargers_active_requires_hub).
+			if charger.DeploymentMode != "MOBILE" {
+				return &auth.APIError{Status: http.StatusConflict, Code: "charger_hub_required", Message: "A charger must belong to a hub before it can be active."}
+			}
 		}
 
 		now := service.now()

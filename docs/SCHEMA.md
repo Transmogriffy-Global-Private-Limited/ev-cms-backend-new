@@ -579,3 +579,7 @@ Additive `cow_zone_price_sheets` (one per Zone + channel FIXED/ROAMING + optiona
 ## 2026-12-04 Charger usage scope migration 000092
 
 `chargers.usage_scope varchar(10) NOT NULL DEFAULT 'ANY'` with `chk_chargers_usage_scope` (ANY, HUB_ONLY, COW_ONLY), `chk_chargers_usage_scope_hub_only` (HUB_ONLY is never MOBILE) and `chk_chargers_usage_scope_cow_only` (COW_ONLY has no hub and is never customer-visible), plus partial index `ix_chargers_cpo_usage_scope`. Every existing row becomes ANY. DOWN refuses once any charger is tagged HUB_ONLY or COW_ONLY. See `contracts/api/charger-usage-scope.md`.
+
+## 2026-12-04 CoW Fixed charging migration 000093
+
+`chargers_active_requires_hub` becomes `status <> 'ACTIVE' OR hub_id IS NOT NULL OR deployment_mode = 'MOBILE'`. `charging_start_intents`: `tariff_id` nullable; new `charging_site_kind varchar(16) NOT NULL DEFAULT 'HUB'` (HUB, COW_ZONE), `cow_unit_id`, `cow_zone_id`, `cow_zone_version`, `cow_price_sheet_id`, `cow_price_version`, `service_location_snapshot jsonb`; `chk_charging_start_intents_site_shape` (HUB: tariff set, CoW fields NULL; COW_ZONE: tariff NULL, every CoW field set, object snapshot); tenant FKs to `cow_units`, `cow_zones`, `cow_zone_price_sheets`; index `ix_charging_start_intents_cow_unit`. `charging_sessions.tariff_id` nullable with `chk_charging_sessions_tariff_or_intent`. DOWN refuses once a COW_ZONE intent, a NULL-tariff session or an ACTIVE hubless charger exists. See `contracts/api/cow-fixed-charging.md`.

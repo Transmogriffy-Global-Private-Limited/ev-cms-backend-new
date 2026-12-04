@@ -2683,3 +2683,7 @@ Main `a4993c5` (migration head `000091`, 366 operations). Adds customer `GET /ap
 ## 2026-12-04 - Charger usage scope candidate source only
 
 Base main `ceb1574` (migration head `000091`, 367 operations). Adds migration `000092_charger_usage_scope` (ANY / HUB_ONLY / COW_ONLY charger tag, enforced in the database) and the matching CPO charger and CoW pairing rules. No new operations. Not deployed. See `contracts/api/charger-usage-scope.md`.
+
+## 2026-12-04 - CoW Fixed charging candidate source only
+
+On top of the charger usage scope (migration head `000092`). Adds migration `000093_cow_fixed_charging` and CoW Fixed charging through the normal customer start route, plus customer `GET /api/v1/app/cow/chargers/{charger_id}` (368 operations). Not deployed. See `contracts/api/cow-fixed-charging.md`.

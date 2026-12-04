@@ -26,7 +26,7 @@ The database enforces it (`chk_chargers_usage_scope`, `chk_chargers_usage_scope_
 | `GET /api/v1/cpo/cow/pairable-chargers` | HUB_ONLY chargers are no longer listed; items carry `usage_scope`. |
 | `POST /api/v1/cpo/cow/units`, `PATCH /api/v1/cpo/cow/units/{unit_id}` (pair or swap charger) | 409 `charger_hub_only` for a HUB_ONLY charger. Unit `charger` block carries `usage_scope`. |
 | Unit retire / charger swap | Unchanged: the old charger returns to FIXED and keeps its tag (a COW_ONLY charger then simply waits for the next Unit). |
-| Customer app | No change. COW_ONLY chargers never appear in the hub network. |
+| Customer app, hub section | No change. Every hub-section route needs a customer-visible charger on a customer-visible hub, which a COW_ONLY charger can never be, so it never appears there and its ID answers 404 like an unknown charger. |
 
 ## Screens and clients to update (list for the portal / app teams)
 
@@ -38,7 +38,7 @@ The database enforces it (`chk_chargers_usage_scope`, `chk_chargers_usage_scope_
 6. **CPO portal, CoW Unit creation and Unit edit (charger swap)**: the charger picker uses `GET /cpo/cow/pairable-chargers`, which now leaves out HUB_ONLY chargers; show the tag on each item; handle 409 `charger_hub_only`.
 7. **CPO portal, CoW Unit detail / fleet board**: show the charger's tag (from the Unit `charger` block).
 8. **SuperAdmin views of chargers**: nothing required; the field appears where the charger model is returned.
-9. **Customer app and Driver app**: nothing.
+9. **Customer app and Driver app**: nothing for the tag itself. The CoW charger page after scanning a Unit's QR comes with Fixed charging, see `cow-fixed-charging.md`.
 
 ## CPO API team (optional, small)
 
