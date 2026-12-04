@@ -3973,3 +3973,10 @@ Thirteen CPO staff CoW operations under `/api/v1/cpo/cow` (`Bearer` + `X-CPO-App
 
 - Zone price sheets & readiness (7): GET/POST `/api/v1/cpo/cow/zones/{zone_id}/price-sheets`, GET `/api/v1/cpo/cow/zones/{zone_id}/pricing-readiness`, GET `/api/v1/cpo/cow/price-sheets/{sheet_id}`, POST/GET `/api/v1/cpo/cow/price-sheets/{sheet_id}/versions`, POST `/api/v1/cpo/cow/price-sheets/{sheet_id}/status` (`cow.pricing.read` / `cow.pricing.manage`).
 - Roaming policies (6): GET/PUT `/api/v1/cpo/cow/roaming-policy`, GET/PUT `/api/v1/cpo/cow/zones/{zone_id}/roaming-policy`, POST `/api/v1/cpo/cow/zones/{zone_id}/roaming-policy/status`, GET `/api/v1/cpo/cow/roaming-policies/{policy_id}/versions` (`cow.system.settings.read` / `cow.system.settings.manage`). See `cow-zone-pricing.md`.
+
+## 2026-12-04 - CoW Driver applications and documents CPO operations (366 operations)
+
+Nine CPO staff CoW operations under `/api/v1/cpo/cow/driver-applications` (`Bearer` + `X-CPO-App-ID` + active CPO + CoW grant):
+
+- Application review (6): GET `/api/v1/cpo/cow/driver-applications`, GET `/api/v1/cpo/cow/driver-applications/{application_id}` (`cow.drivers.read`), POST `/start-review`, `/request-changes`, `/approve`, `/reject` (`cow.drivers.review`).
+- Document review & download (3): GET `/api/v1/cpo/cow/driver-applications/{application_id}/documents/{doc_type}/files/{side}` (`cow.drivers.read`), POST `/verify`, `/reject` (`cow.drivers.review`). See `cow-driver-applications.md`.

@@ -166,6 +166,16 @@ func RegisterCPODutyRoutes(router *gin.Engine, authService *auth.Service, dutySe
 	driverduty.RegisterCPORoutes(router.Group("/api/v1/cpo/cow"), authService, dutyService)
 }
 
+// RegisterCPODriverApplicationRoutes mounts the CPO-side CoW Driver
+// application review and document verification routes under
+// /api/v1/cpo/cow/driver-applications.
+func RegisterCPODriverApplicationRoutes(router *gin.Engine, authService *auth.Service, applicationService *driverapplication.Service) {
+	if router == nil || authService == nil || applicationService == nil {
+		return
+	}
+	driverapplication.RegisterCPORoutes(router.Group("/api/v1/cpo/cow/driver-applications"), authService, applicationService)
+}
+
 // RegisterCPOFleetRoutes mounts the CPO-side CoW fleet and Zone routes under
 // /api/v1/cpo/cow using its own router.Group.
 func RegisterCPOFleetRoutes(router *gin.Engine, authService *auth.Service, fleetService *cowfleet.Service) {

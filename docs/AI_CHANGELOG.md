@@ -1,5 +1,10 @@
 # AI Changelog
 
+## 2026-12-04 - CoW Driver applications and documents: CPO staff HTTP routes (9 operations)
+
+- Added `src/driverapplication/staff_router.go` (`RegisterCPORoutes`) and wired `routes.RegisterCPODriverApplicationRoutes` in `src/routes/routes.go` and `main.go` under `/api/v1/cpo/cow/driver-applications`, exposing all 6 application review endpoints and 3 document download/verify/reject endpoints (`cow.drivers.read`, `cow.drivers.review`).
+- Added the 9 operations (`CPO Operations - CoW Drivers`) and 8 schemas to `docs/contracts/openapi/openapi.yaml` (pure additions), updated `scripts/verify-docs.ps1`, `docs/SUPERADMIN_FRONTEND_HANDOFF.md`, `docs/contracts/api/cow-driver-applications.md`, `docs/contracts/api/administrative-http-api.md`, `src/routes/routes_test.go`, and added HTTP integration coverage in `src/driverapplication/staff_router_integration_test.go`.
+
 ## 2026-12-04 - CoW Zone pricing and Roaming policy: CPO staff HTTP routes (13 operations)
 
 - Added `src/cowpricing/staff_router.go` (`RegisterCPORoutes`) and wired `routes.RegisterCPOPricingRoutes` in `src/routes/routes.go` and `main.go` under `/api/v1/cpo/cow`, exposing all 13 Zone price sheet, pricing readiness, and Roaming policy endpoints (`cow.pricing.read`, `cow.pricing.manage`, `cow.system.settings.read`, `cow.system.settings.manage`).

@@ -112,6 +112,15 @@ func TestCredentialRoutesAreRegisteredAndProtected(t *testing.T) {
 		{http.MethodPost, "/api/v1/platform/cpos/00000000-0000-0000-0000-000000000001/subscription/cancel"},
 		{http.MethodGet, "/api/v1/platform/cpos/00000000-0000-0000-0000-000000000001/subscription/history"},
 		{http.MethodGet, "/api/v1/cpo/integrations"},
+		{http.MethodGet, "/api/v1/cpo/cow/driver-applications"},
+		{http.MethodGet, "/api/v1/cpo/cow/driver-applications/00000000-0000-0000-0000-000000000001"},
+		{http.MethodPost, "/api/v1/cpo/cow/driver-applications/00000000-0000-0000-0000-000000000001/start-review"},
+		{http.MethodPost, "/api/v1/cpo/cow/driver-applications/00000000-0000-0000-0000-000000000001/request-changes"},
+		{http.MethodPost, "/api/v1/cpo/cow/driver-applications/00000000-0000-0000-0000-000000000001/approve"},
+		{http.MethodPost, "/api/v1/cpo/cow/driver-applications/00000000-0000-0000-0000-000000000001/reject"},
+		{http.MethodGet, "/api/v1/cpo/cow/driver-applications/00000000-0000-0000-0000-000000000001/documents/DRIVING_LICENCE/files/front"},
+		{http.MethodPost, "/api/v1/cpo/cow/driver-applications/00000000-0000-0000-0000-000000000001/documents/DRIVING_LICENCE/verify"},
+		{http.MethodPost, "/api/v1/cpo/cow/driver-applications/00000000-0000-0000-0000-000000000001/documents/DRIVING_LICENCE/reject"},
 		{http.MethodGet, "/api/v1/cpo/cow/drivers"},
 		{http.MethodGet, "/api/v1/cpo/cow/drivers/00000000-0000-0000-0000-000000000001"},
 		{http.MethodGet, "/api/v1/cpo/cow/drivers/00000000-0000-0000-0000-000000000001/duty"},
@@ -423,8 +432,10 @@ func newCredentialRouteTestRouterWithLog(
 	if err != nil {
 		t.Fatalf("create driver auth service: %v", err)
 	}
+	appService := driverapplication.NewService(nil)
 	dutyService := driverduty.NewService(nil)
-	RegisterDriverRoutes(router, driverAuthService, driverapplication.NewService(nil), dutyService)
+	RegisterDriverRoutes(router, driverAuthService, appService, dutyService)
+	RegisterCPODriverApplicationRoutes(router, authService, appService)
 	RegisterCPODutyRoutes(router, authService, dutyService)
 	fleetService := cowfleet.NewService(nil)
 	RegisterCPOFleetRoutes(router, authService, fleetService)

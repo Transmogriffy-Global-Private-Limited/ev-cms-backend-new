@@ -103,3 +103,17 @@ Uploads and deletes need the application in DRAFT or ACTION_REQUIRED and bump th
 `Approve` answers `409 application_documents_unverified` unless nothing is missing and every present document (PAN included) is VERIFIED. A document verified in an earlier review round stays VERIFIED unless the Driver replaces it.
 
 Errors added: `400 invalid_document | application_documents_incomplete`, `404 document_not_found`, `409 invalid_document_transition | application_documents_unverified`, `413 invalid_request`, `503 driver_documents_unavailable`.
+
+## CPO HTTP routes (`/api/v1/cpo/cow/driver-applications`, `src/driverapplication/staff_router.go`)
+
+| Method and path | OperationId | Permission | Success |
+|---|---|---|---|
+| GET `/api/v1/cpo/cow/driver-applications` | `listCPODriverApplications` | `cow.drivers.read` | 200 `CPODriverApplicationPage` |
+| GET `/api/v1/cpo/cow/driver-applications/{application_id}` | `getCPODriverApplication` | `cow.drivers.read` | 200 `CPODriverApplicationDetail` |
+| POST `/api/v1/cpo/cow/driver-applications/{application_id}/start-review` | `startCPODriverApplicationReview` | `cow.drivers.review` | 200 `CPODriverApplication` |
+| POST `/api/v1/cpo/cow/driver-applications/{application_id}/request-changes` | `requestCPODriverApplicationChanges` | `cow.drivers.review` | 200 `CPODriverApplication` |
+| POST `/api/v1/cpo/cow/driver-applications/{application_id}/approve` | `approveCPODriverApplication` | `cow.drivers.review` | 200 `CPODriverApplication` |
+| POST `/api/v1/cpo/cow/driver-applications/{application_id}/reject` | `rejectCPODriverApplication` | `cow.drivers.review` | 200 `CPODriverApplication` |
+| GET `/api/v1/cpo/cow/driver-applications/{application_id}/documents/{doc_type}/files/{side}` | `downloadCPODriverApplicationDocumentFile` | `cow.drivers.read` | 200 decrypted file (`no-store`, `nosniff`) |
+| POST `/api/v1/cpo/cow/driver-applications/{application_id}/documents/{doc_type}/verify` | `verifyCPODriverApplicationDocument` | `cow.drivers.review` | 200 `CPODriverDocumentsResponse` |
+| POST `/api/v1/cpo/cow/driver-applications/{application_id}/documents/{doc_type}/reject` | `rejectCPODriverApplicationDocument` | `cow.drivers.review` | 200 `CPODriverDocumentsResponse` |

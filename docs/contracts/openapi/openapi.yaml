@@ -221,6 +221,254 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "500": {$ref: "#/components/responses/InternalError"}
 
+  /api/v1/cpo/cow/driver-applications:
+    get:
+      tags: [CPO Operations - CoW Drivers]
+      operationId: listCPODriverApplications
+      summary: List CoW driver applications for this CPO
+      description: "Requires `cow.drivers.read`, an active CPO, and an enabled CoW module grant. Errors: 400 `invalid_status`, `invalid_driver_id`, `invalid_limit`, `invalid_query`, `invalid_cursor`."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - name: status
+          in: query
+          schema: {type: array, items: {type: string}}
+          style: form
+          explode: true
+        - name: driver_id
+          in: query
+          schema: {type: string, format: uuid}
+        - name: q
+          in: query
+          schema: {type: string, maxLength: 200}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 25}
+        - name: cursor
+          in: query
+          schema: {type: string}
+      responses:
+        "200": {description: Paginated CoW driver applications, content: {application/json: {schema: {$ref: "#/components/schemas/CPODriverApplicationPage"}}}}
+        "400": {description: "Invalid query parameter", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/cpo/cow/driver-applications/{application_id}:
+    get:
+      tags: [CPO Operations - CoW Drivers]
+      operationId: getCPODriverApplication
+      summary: Get one CoW driver application with history and documents
+      description: "Requires `cow.drivers.read`, an active CPO, and an enabled CoW module grant. Errors: 404 `application_not_found`."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - name: application_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "200": {description: CoW driver application detail, content: {application/json: {schema: {$ref: "#/components/schemas/CPODriverApplicationDetail"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {description: "Application not found", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/cpo/cow/driver-applications/{application_id}/start-review:
+    post:
+      tags: [CPO Operations - CoW Drivers]
+      operationId: startCPODriverApplicationReview
+      summary: Move a submitted CoW driver application to UNDER_REVIEW
+      description: "Requires `cow.drivers.review`, an active CPO, and an enabled CoW module grant. Errors: 400 `invalid_request`, `invalid_expected_version`; 404 `application_not_found`; 409 `application_version_conflict`, `invalid_application_transition`, `application_version_exhausted`."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - name: application_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/DriverApplicationReasonRequest"}
+      responses:
+        "200": {description: Updated CoW driver application, content: {application/json: {schema: {$ref: "#/components/schemas/CPODriverApplication"}}}}
+        "400": {description: "Invalid request or version", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {description: "Application not found", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "409": {description: "Version or transition conflict", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/cpo/cow/driver-applications/{application_id}/request-changes:
+    post:
+      tags: [CPO Operations - CoW Drivers]
+      operationId: requestCPODriverApplicationChanges
+      summary: Request changes on an UNDER_REVIEW CoW driver application
+      description: "Requires `cow.drivers.review`, an active CPO, and an enabled CoW module grant. `reason` is required (3 to 1000 UTF-8 bytes) and shown to the driver. Errors: 400 `invalid_request`, `invalid_expected_version`, `invalid_reason`; 404 `application_not_found`; 409 `application_version_conflict`, `invalid_application_transition`, `application_version_exhausted`."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - name: application_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/DriverApplicationReasonRequest"}
+      responses:
+        "200": {description: Updated CoW driver application, content: {application/json: {schema: {$ref: "#/components/schemas/CPODriverApplication"}}}}
+        "400": {description: "Invalid request, version, or reason", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {description: "Application not found", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "409": {description: "Version or transition conflict", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/cpo/cow/driver-applications/{application_id}/approve:
+    post:
+      tags: [CPO Operations - CoW Drivers]
+      operationId: approveCPODriverApplication
+      summary: Approve an UNDER_REVIEW CoW driver application
+      description: "Requires `cow.drivers.review`, an active CPO, and an enabled CoW module grant. Errors: 400 `invalid_request`, `invalid_expected_version`, `invalid_reason`; 404 `application_not_found`; 409 `application_version_conflict`, `invalid_application_transition`, `application_documents_unverified`, `application_version_exhausted`."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - name: application_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/DriverApplicationReasonRequest"}
+      responses:
+        "200": {description: Approved CoW driver application, content: {application/json: {schema: {$ref: "#/components/schemas/CPODriverApplication"}}}}
+        "400": {description: "Invalid request, version, or reason", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {description: "Application not found", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "409": {description: "Version, transition, or unverified documents conflict", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/cpo/cow/driver-applications/{application_id}/reject:
+    post:
+      tags: [CPO Operations - CoW Drivers]
+      operationId: rejectCPODriverApplication
+      summary: Reject an UNDER_REVIEW CoW driver application
+      description: "Requires `cow.drivers.review`, an active CPO, and an enabled CoW module grant. `reason` is required (3 to 1000 UTF-8 bytes) and shown to the driver. Errors: 400 `invalid_request`, `invalid_expected_version`, `invalid_reason`; 404 `application_not_found`; 409 `application_version_conflict`, `invalid_application_transition`, `application_version_exhausted`."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - name: application_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/DriverApplicationReasonRequest"}
+      responses:
+        "200": {description: Rejected CoW driver application, content: {application/json: {schema: {$ref: "#/components/schemas/CPODriverApplication"}}}}
+        "400": {description: "Invalid request, version, or reason", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {description: "Application not found", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "409": {description: "Version or transition conflict", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/cpo/cow/driver-applications/{application_id}/documents/{doc_type}/files/{side}:
+    get:
+      tags: [CPO Operations - CoW Drivers]
+      operationId: downloadCPODriverApplicationDocumentFile
+      summary: Download one decrypted driver application document file
+      description: "Requires `cow.drivers.read`, an active CPO, and an enabled CoW module grant. Errors: 404 `application_not_found`, `document_not_found`; 503 `driver_documents_unavailable`."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - name: application_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - name: doc_type
+          in: path
+          required: true
+          schema: {$ref: "#/components/schemas/DriverDocumentType"}
+        - name: side
+          in: path
+          required: true
+          schema: {type: string, enum: [front, back]}
+      responses:
+        "200":
+          description: Decrypted document file bytes
+          content:
+            image/jpeg: {schema: {type: string, format: binary}}
+            image/png: {schema: {type: string, format: binary}}
+            application/pdf: {schema: {type: string, format: binary}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {description: "Application or document file not found", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {description: "Driver document encryption store unavailable", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+
+  /api/v1/cpo/cow/driver-applications/{application_id}/documents/{doc_type}/verify:
+    post:
+      tags: [CPO Operations - CoW Drivers]
+      operationId: verifyCPODriverApplicationDocument
+      summary: Mark a driver application document VERIFIED
+      description: "Requires `cow.drivers.review`, an active CPO, and an enabled CoW module grant. Application must be UNDER_REVIEW. Errors: 400 `invalid_request`, `invalid_expected_version`; 404 `application_not_found`, `document_not_found`; 409 `application_version_conflict`, `invalid_application_transition`, `invalid_document_transition`, `application_version_exhausted`."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - name: application_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - name: doc_type
+          in: path
+          required: true
+          schema: {$ref: "#/components/schemas/DriverDocumentType"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/DriverApplicationReasonRequest"}
+      responses:
+        "200": {description: Updated document review state, content: {application/json: {schema: {$ref: "#/components/schemas/CPODriverDocumentsResponse"}}}}
+        "400": {description: "Invalid request or version", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {description: "Application or document not found", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "409": {description: "Version or transition conflict", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/cpo/cow/driver-applications/{application_id}/documents/{doc_type}/reject:
+    post:
+      tags: [CPO Operations - CoW Drivers]
+      operationId: rejectCPODriverApplicationDocument
+      summary: Mark a driver application document REJECTED
+      description: "Requires `cow.drivers.review`, an active CPO, and an enabled CoW module grant. `reason` is required (3 to 1000 UTF-8 bytes) and shown to the driver. Errors: 400 `invalid_request`, `invalid_expected_version`, `invalid_reason`; 404 `application_not_found`, `document_not_found`; 409 `application_version_conflict`, `invalid_application_transition`, `invalid_document_transition`, `application_version_exhausted`."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - name: application_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - name: doc_type
+          in: path
+          required: true
+          schema: {$ref: "#/components/schemas/DriverDocumentType"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/DriverApplicationReasonRequest"}
+      responses:
+        "200": {description: Updated document review state, content: {application/json: {schema: {$ref: "#/components/schemas/CPODriverDocumentsResponse"}}}}
+        "400": {description: "Invalid request, version, or reason", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {description: "Application or document not found", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "409": {description: "Version or transition conflict", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+
   /api/v1/cpo/cow/drivers:
     get:
       tags: [CPO Operations - CoW Drivers]
@@ -10953,6 +11201,385 @@ components:
         id: {type: string, format: uuid}
         mode: {type: string, enum: [NOT_OFFERED, INCLUDED, PAID_ADDON]}
         price_minor: {type: integer, format: int64, minimum: 0}
+        currency: {type: string, pattern: "^[A-Z]{3}$"}
+        version: {type: integer, format: int64, minimum: 1}
+    CowSubscriptionAddonView:
+      type: object
+      additionalProperties: false
+      required: [cpo_id, subscription_id, plan_version_id, period_sequence, period_starts_at, period_ends_at, subscription_status, plan_offering, commercial_enforcement]
+      properties:
+        cpo_id: {type: string, format: uuid}
+        subscription_id: {type: string, format: uuid}
+        plan_version_id: {type: string, format: uuid}
+        period_sequence: {type: integer, format: int64, minimum: 1}
+        period_starts_at: {type: string, format: date-time}
+        period_ends_at: {type: string, format: date-time}
+        subscription_status: {type: string, enum: [TRIAL, ACTIVE, PAUSED, PAST_DUE]}
+        plan_offering: {$ref: "#/components/schemas/CowPlanAddonView"}
+        proposal: {$ref: "#/components/schemas/CowSubscriptionProposalView"}
+        commercial_enforcement: {type: boolean, enum: [false], description: Always false in C1; no new access gate.}
+    SubscriptionPlanTerms:
+      type: object
+      additionalProperties: false
+      required: [currency, price_minor, billing_interval, interval_count, trial_days]
+      properties:
+        currency: {type: string, pattern: "^[A-Z]{3}$"}
+        price_minor: {type: integer, format: int64, minimum: 0}
+        billing_interval: {type: string, enum: [MONTHLY, YEARLY]}
+        interval_count: {type: integer, minimum: 1, maximum: 120}
+        trial_days: {type: integer, minimum: 0, maximum: 365}
+    CreateSubscriptionPlanRequest:
+      type: object
+      additionalProperties: false
+      required: [code, name, terms]
+      properties:
+        code: {type: string, maxLength: 80, pattern: "^[a-z0-9]+(?:_[a-z0-9]+)*$"}
+        name: {type: string, minLength: 1, maxLength: 150}
+        description: {type: string, maxLength: 2000, default: ""}
+        terms: {$ref: "#/components/schemas/SubscriptionPlanTerms"}
+    UpdateSubscriptionPlanDraftRequest:
+      type: object
+      additionalProperties: false
+      required: [name, terms]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 150}
+        description: {type: string, maxLength: 2000, default: ""}
+        terms: {$ref: "#/components/schemas/SubscriptionPlanTerms"}
+    SubscriptionPlan:
+      type: object
+      additionalProperties: false
+      required: [id, code, name, description, status, created_by, created_at, updated_at]
+      properties:
+        id: {type: string, format: uuid}
+        code: {type: string}
+        name: {type: string}
+        description: {type: string}
+        status: {type: string, enum: [DRAFT, PUBLISHED, ARCHIVED]}
+        created_by: {type: string, format: uuid}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+    SubscriptionPlanVersion:
+      type: object
+      additionalProperties: false
+      required: [id, plan_id, version, status, currency, price_minor, billing_interval, interval_count, trial_days, created_at, updated_at]
+      properties:
+        id: {type: string, format: uuid}
+        plan_id: {type: string, format: uuid}
+        version: {type: integer, minimum: 1}
+        status: {type: string, enum: [DRAFT, PUBLISHED]}
+        currency: {type: string, pattern: "^[A-Z]{3}$"}
+        price_minor: {type: integer, format: int64, minimum: 0}
+        billing_interval: {type: string, enum: [MONTHLY, YEARLY]}
+        interval_count: {type: integer}
+        trial_days: {type: integer}
+        published_at: {type: string, format: date-time}
+        published_by: {type: string, format: uuid}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+    SubscriptionPlanView:
+      type: object
+      additionalProperties: false
+      required: [plan, published_versions]
+      properties:
+        plan: {$ref: "#/components/schemas/SubscriptionPlan"}
+        draft: {$ref: "#/components/schemas/SubscriptionPlanVersion"}
+        published_versions: {type: array, items: {$ref: "#/components/schemas/SubscriptionPlanVersion"}}
+    SubscriptionPlanListResponse:
+      type: object
+      additionalProperties: false
+      required: [plans]
+      properties:
+        plans: {type: array, items: {$ref: "#/components/schemas/SubscriptionPlanView"}}
+    SubscriptionActionFields:
+      type: object
+      additionalProperties: false
+      required: [reason, idempotency_key]
+      properties:
+        reason: {type: string, minLength: 1, maxLength: 500}
+        idempotency_key: {type: string, minLength: 1, maxLength: 120}
+    IssueSubscriptionRequest:
+      allOf:
+        - $ref: "#/components/schemas/SubscriptionActionFields"
+        - type: object
+          required: [plan_version_id]
+          properties:
+            plan_version_id: {type: string, format: uuid}
+            starts_at: {type: string, format: date-time, description: Optional past or current provision date.}
+    RenewSubscriptionRequest:
+      allOf:
+        - $ref: "#/components/schemas/SubscriptionActionFields"
+        - type: object
+          properties:
+            starts_at: {type: string, format: date-time, description: Optional past or current period start.}
+    ChangeSubscriptionPlanRequest:
+      allOf:
+        - $ref: "#/components/schemas/SubscriptionActionFields"
+        - type: object
+          required: [plan_version_id]
+          properties:
+            plan_version_id: {type: string, format: uuid}
+    SubscriptionTransitionRequest:
+      $ref: "#/components/schemas/SubscriptionActionFields"
+    CPOSubscription:
+      type: object
+      additionalProperties: false
+      required: [id, cpo_id, plan_version_id, status, starts_at, current_period_starts_at, current_period_ends_at, current_period_sequence, cancel_at_period_end, created_by, created_at, updated_at]
+      properties:
+        id: {type: string, format: uuid}
+        cpo_id: {type: string, format: uuid}
+        plan_version_id: {type: string, format: uuid}
+        status: {type: string, enum: [TRIAL, ACTIVE, PAUSED, PAST_DUE, CANCELLED, EXPIRED]}
+        starts_at: {type: string, format: date-time}
+        trial_ends_at: {type: string, format: date-time}
+        current_period_starts_at: {type: string, format: date-time}
+        current_period_ends_at: {type: string, format: date-time}
+        current_period_sequence: {type: integer, format: int64, minimum: 1, description: Durable subscription-period identity; legacy historical events may have unknown period.}
+        cancel_at_period_end: {type: boolean, description: Always false for manually managed subscriptions.}
+        pending_plan_version_id: {type: string, format: uuid, description: Always absent; scheduled changes are unsupported.}
+        pending_change_at: {type: string, format: date-time}
+        cancelled_at: {type: string, format: date-time}
+        ended_at: {type: string, format: date-time}
+        created_by: {type: string, format: uuid}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+    SubscriptionView:
+      type: object
+      additionalProperties: false
+      required: [subscription, plan, plan_version]
+      properties:
+        subscription: {$ref: "#/components/schemas/CPOSubscription"}
+        plan: {$ref: "#/components/schemas/SubscriptionPlan"}
+        plan_version: {$ref: "#/components/schemas/SubscriptionPlanVersion"}
+    SubscriptionOverview:
+      type: object
+      additionalProperties: false
+      required: [state]
+      properties:
+        state: {type: string, enum: [NEVER_ISSUED, CURRENT, TERMINAL]}
+        latest: {$ref: "#/components/schemas/SubscriptionView"}
+    CPOSubscriptionHistory:
+      type: object
+      additionalProperties: false
+      required: [id, subscription_id, cpo_id, next_status, next_plan_version_id, actor_user_id, reason, idempotency_key, effective_at, metadata, created_at]
+      properties:
+        id: {type: string, format: uuid}
+        subscription_id: {type: string, format: uuid}
+        cpo_id: {type: string, format: uuid}
+        previous_status: {type: string, enum: [TRIAL, ACTIVE, PAUSED, PAST_DUE, CANCELLED, EXPIRED]}
+        next_status: {type: string, enum: [TRIAL, ACTIVE, PAUSED, PAST_DUE, CANCELLED, EXPIRED]}
+        previous_plan_version_id: {type: string, format: uuid}
+        next_plan_version_id: {type: string, format: uuid}
+        actor_user_id: {type: string, format: uuid, nullable: true, description: Null for system-initiated expiry; a real users ID for SuperAdmin mutations.}
+        reason: {type: string}
+        idempotency_key: {type: string}
+        effective_at: {type: string, format: date-time}
+        metadata: {type: object, additionalProperties: true}
+        created_at: {type: string, format: date-time}
+    SubscriptionHistoryResponse:
+      type: object
+      additionalProperties: false
+      required: [history]
+      properties:
+        history: {type: array, items: {$ref: "#/components/schemas/CPOSubscriptionHistory"}}
+    HealthResponse:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [ok]
+
+    ReadinessResponse:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [ready, not_ready]
+
+    CustomerSignupRequest:
+      type: object
+      additionalProperties: false
+      required: [email, password, full_name]
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 320
+        password:
+          type: string
+          minLength: 10
+          maxLength: 128
+          writeOnly: true
+        full_name:
+          type: string
+          minLength: 1
+          maxLength: 255
+        phone:
+          type: string
+          pattern: "^\\+?[0-9]{7,15}$"
+          maxLength: 16
+
+    CustomerSignupResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - customer_id
+        - cpo_id
+        - wallet_id
+      properties:
+        customer_id:
+          type: string
+          format: uuid
+        cpo_id:
+          type: string
+          format: uuid
+        wallet_id:
+          type: string
+          format: uuid
+
+    CustomerLoginRequest:
+      type: object
+      additionalProperties: false
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 320
+        password:
+          type: string
+          minLength: 1
+          maxLength: 128
+          writeOnly: true
+
+    CustomerTokenResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - access_token
+        - access_token_expires_at
+        - refresh_token
+        - session_expires_at
+        - token_type
+        - customer_id
+        - cpo_id
+        - cpo_app_id
+      properties:
+        access_token:
+          type: string
+          description: Signed-then-encrypted CUSTOMER-scope access JWT.
+        access_token_expires_at:
+          type: string
+          format: date-time
+        refresh_token:
+          type: string
+          writeOnly: true
+          description: Opaque one-time refresh token.
+        session_expires_at:
+          type: string
+          format: date-time
+        token_type:
+          type: string
+          enum: [Bearer]
+        customer_id:
+          type: string
+          format: uuid
+        cpo_id:
+          type: string
+          format: uuid
+        cpo_app_id:
+          type: string
+
+    CustomerMeResponse:
+      type: object
+      additionalProperties: false
+      required: [user, customer, cpo, wallet]
+      properties:
+        user:
+          $ref: "#/components/schemas/CustomerUser"
+        customer:
+          $ref: "#/components/schemas/CustomerRelationship"
+        cpo:
+          $ref: "#/components/schemas/CustomerCPO"
+        wallet:
+          $ref: "#/components/schemas/CustomerWallet"
+
+    CustomerUser:
+      type: object
+      description: |
+        Compatibility-shaped app account projection. `id` is the CPO-local
+        customer account ID and equals `customer.id`; it is not a global user ID.
+      additionalProperties: false
+      required: [id, email, full_name, is_verified]
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        full_name:
+          type: string
+        phone:
+          type: string
+        is_verified:
+          type: boolean
+        usergroup_assigned:
+          type: boolean
+          description: Whether the customer currently belongs to a user group.
+        last_login_at:
+          type: string
+          format: date-time
+
+    UpdateCustomerProfileRequest:
+      type: object
+      additionalProperties: false
+      required: [full_name]
+      properties:
+        full_name:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: Trimmed CPO-local customer display name.
+          example: Asha Das
+        phone:
+          type: string
+          nullable: true
+          minLength: 7
+          maxLength: 16
+          pattern: "^\\+?[0-9]{7,15}$"
+          description: Optional normalized phone. Omit to preserve; send null to clear.
+          example: "+919876543210"
+
+    CreateCustomerVehicleRequest:
+      type: object
+      additionalProperties: false
+      required: [vehicle_number]
+      properties:
+        vehicle_number: {type: string, minLength: 1, maxLength: 50}
+        vehicle_type: {type: string, maxLength: 50, nullable: true}
+        vehicle_make: {type: string, maxLength: 100, nullable: true}
+        vehicle_model: {type: string, maxLength: 100, nullable: true}
+        battery_capacity_wh: {type: integer, format: int64, minimum: 1, nullable: true, description: "Customer-declared nominal battery capacity in Wh. Null or omitted is unknown, never inferred."}
+        connector_types: {type: array, minItems: 1, maxItems: 8, uniqueItems: true, items: {type: string, minLength: 1, maxLength: 40}, nullable: true, description: "Customer-declared case-normalized connector labels; not verified against a HAL connector inventory. Null or omitted is unknown."}
+        supports_ac: {type: boolean, nullable: true, description: "Customer-declared AC acceptance. Null or omitted is unknown."}
+        supports_dc: {type: boolean, nullable: true, description: "Customer-declared DC acceptance. Null or omitted is unknown."}
+        max_ac_power_w: {type: integer, format: int64, minimum: 1, nullable: true, description: "Customer-declared AC intake ceiling in W; cannot coexist with supports_ac=false."}
+        max_dc_power_w: {type: integer, format: int64, minimum: 1, nullable: true, description: "Customer-declared DC intake ceiling in W; cannot coexist with supports_dc=false."}
+    UpdateCustomerVehicleRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        expected_version: {type: integer, format: int64, minimum: 1, description: 'Optional compare-and-swap guard. Omitted preserves legacy PATCH behavior.'}
+        vehicle_number: {type: string, minLength: 1, maxLength: 50}
+        vehicle_type: {type: string, maxLength: 50, nullable: true}
+        vehicle_make: {type: string, maxLength: 100, nullable: true}
+        vehicle_model: {type: string, maxLength: 100, nullable: true}
+        battery_capacity_wh: {type: integer, format: int64, minimum: 1, nullable: true, description: "Customer-declared nominal battery capacity in Wh. Null or omitted is unknown, never inferred."}
         connector_types: {type: array, minItems: 1, maxItems: 8, uniqueItems: true, items: {type: string, minLength: 1, maxLength: 40}, nullable: true, description: "Customer-declared case-normalized connector labels; not verified against a HAL connector inventory. Null or omitted is unknown."}
         supports_ac: {type: boolean, nullable: true, description: "Customer-declared AC acceptance. Null or omitted is unknown."}
         supports_dc: {type: boolean, nullable: true, description: "Customer-declared DC acceptance. Null or omitted is unknown."}
@@ -16435,4 +17062,137 @@ components:
               no_show_charges_visit_fees: {type: boolean}
               changed_by_user_id: {type: string, format: uuid}
               changed_at: {type: string, format: date-time}
+        next_cursor: {type: string, nullable: true}
+    CPODriverSummary:
+      type: object
+      additionalProperties: false
+      required: [id, email, full_name, account_status]
+      properties:
+        id: {type: string, format: uuid}
+        email: {type: string, format: email}
+        full_name: {type: string}
+        account_status: {type: string, enum: [ACTIVE, SUSPENDED, CLOSED]}
+    CPODriverApplication:
+      type: object
+      additionalProperties: false
+      required: [id, attempt_no, status, version, legal_name, date_of_birth, phone, address, emergency_contact, driving_experience_years, missing_fields, submitted_at, review_started_at, decided_at, decision_reason, withdrawn_at, created_at, updated_at, allowed_actions, driver, reviewer_user_id, decided_by_user_id]
+      properties:
+        id: {type: string, format: uuid}
+        attempt_no: {type: integer, minimum: 1}
+        status: {$ref: "#/components/schemas/DriverApplicationStatus"}
+        version: {type: integer, format: int64, minimum: 1}
+        legal_name: {type: string, nullable: true}
+        date_of_birth: {type: string, format: date, nullable: true}
+        phone: {type: string, nullable: true}
+        address:
+          type: object
+          properties:
+            line1: {type: string, nullable: true}
+            line2: {type: string, nullable: true}
+            city: {type: string, nullable: true}
+            state: {type: string, nullable: true}
+            pincode: {type: string, nullable: true}
+        emergency_contact:
+          type: object
+          properties:
+            name: {type: string, nullable: true}
+            phone: {type: string, nullable: true}
+        driving_experience_years: {type: integer, nullable: true}
+        missing_fields: {type: array, items: {type: string}}
+        submitted_at: {type: string, format: date-time, nullable: true}
+        review_started_at: {type: string, format: date-time, nullable: true}
+        decided_at: {type: string, format: date-time, nullable: true}
+        decision_reason: {type: string, nullable: true}
+        withdrawn_at: {type: string, format: date-time, nullable: true}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+        allowed_actions:
+          type: array
+          items: {type: string, enum: [START_REVIEW, REQUEST_CHANGES, APPROVE, REJECT]}
+        driver: {$ref: "#/components/schemas/CPODriverSummary"}
+        reviewer_user_id: {type: string, format: uuid, nullable: true}
+        decided_by_user_id: {type: string, format: uuid, nullable: true}
+    CPODriverApplicationEvent:
+      type: object
+      additionalProperties: false
+      required: [version, from_status, to_status, actor_type, actor_user_id, actor_driver_id, reason, occurred_at]
+      properties:
+        version: {type: integer, format: int64}
+        from_status: {type: string, nullable: true}
+        to_status: {$ref: "#/components/schemas/DriverApplicationStatus"}
+        actor_type: {type: string, enum: [DRIVER, CPO_STAFF]}
+        actor_user_id: {type: string, format: uuid, nullable: true}
+        actor_driver_id: {type: string, format: uuid, nullable: true}
+        reason: {type: string, nullable: true}
+        occurred_at: {type: string, format: date-time}
+    CPODriverDocument:
+      type: object
+      additionalProperties: false
+      required: [id, doc_type, status, document_number, aadhaar_last4, expiry_date, front, back, uploaded_at, reviewed_at, reviewed_by_user_id, rejection_reason, updated_at]
+      properties:
+        id: {type: string, format: uuid}
+        doc_type: {$ref: "#/components/schemas/DriverDocumentType"}
+        status: {type: string, enum: [UPLOADED, VERIFIED, REJECTED]}
+        document_number: {type: string, nullable: true}
+        aadhaar_last4: {type: string, nullable: true}
+        expiry_date: {type: string, format: date, nullable: true}
+        front: {$ref: "#/components/schemas/DriverDocumentFile"}
+        back:
+          nullable: true
+          allOf: [{$ref: "#/components/schemas/DriverDocumentFile"}]
+        uploaded_at: {type: string, format: date-time}
+        reviewed_at: {type: string, format: date-time, nullable: true}
+        reviewed_by_user_id: {type: string, format: uuid, nullable: true}
+        rejection_reason: {type: string, nullable: true}
+        updated_at: {type: string, format: date-time}
+    CPODriverDocumentsResponse:
+      type: object
+      additionalProperties: false
+      required: [application_id, application_status, application_version, documents, missing_documents]
+      properties:
+        application_id: {type: string, format: uuid}
+        application_status: {$ref: "#/components/schemas/DriverApplicationStatus"}
+        application_version: {type: integer, format: int64}
+        documents:
+          type: array
+          items: {$ref: "#/components/schemas/CPODriverDocument"}
+        missing_documents:
+          type: array
+          items: {type: string}
+    CPODriverApplicationDetail:
+      type: object
+      additionalProperties: false
+      required: [application, history, documents, missing_documents]
+      properties:
+        application: {$ref: "#/components/schemas/CPODriverApplication"}
+        history:
+          type: array
+          items: {$ref: "#/components/schemas/CPODriverApplicationEvent"}
+        documents:
+          type: array
+          items: {$ref: "#/components/schemas/CPODriverDocument"}
+        missing_documents:
+          type: array
+          items: {type: string}
+    CPODriverApplicationSummary:
+      type: object
+      additionalProperties: false
+      required: [id, driver, attempt_no, status, version, legal_name, submitted_at, updated_at]
+      properties:
+        id: {type: string, format: uuid}
+        driver: {$ref: "#/components/schemas/CPODriverSummary"}
+        attempt_no: {type: integer, minimum: 1}
+        status: {$ref: "#/components/schemas/DriverApplicationStatus"}
+        version: {type: integer, format: int64}
+        legal_name: {type: string, nullable: true}
+        submitted_at: {type: string, format: date-time, nullable: true}
+        updated_at: {type: string, format: date-time}
+    CPODriverApplicationPage:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/CPODriverApplicationSummary"}
         next_cursor: {type: string, nullable: true}
