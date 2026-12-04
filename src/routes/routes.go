@@ -10,6 +10,7 @@ import (
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/auth"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/chargingtrace"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cowfleet"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cowpricing"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cpo"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/customerauth"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/driverapplication"
@@ -172,6 +173,15 @@ func RegisterCPOFleetRoutes(router *gin.Engine, authService *auth.Service, fleet
 		return
 	}
 	cowfleet.RegisterCPORoutes(router.Group("/api/v1/cpo/cow"), authService, fleetService)
+}
+
+// RegisterCPOPricingRoutes mounts the CPO-side CoW Zone pricing and Roaming
+// policy routes under /api/v1/cpo/cow using its own router.Group.
+func RegisterCPOPricingRoutes(router *gin.Engine, authService *auth.Service, pricingService *cowpricing.Service) {
+	if router == nil || authService == nil || pricingService == nil {
+		return
+	}
+	cowpricing.RegisterCPORoutes(router.Group("/api/v1/cpo/cow"), authService, pricingService)
 }
 
 // RegisterDriverFleetRoutes mounts the Driver app's CoW Unit routes (Unit

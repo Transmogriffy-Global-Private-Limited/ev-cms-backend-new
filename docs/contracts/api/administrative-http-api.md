@@ -3966,3 +3966,10 @@ Nine CPO staff CoW operations under `/api/v1/cpo/cow` (`Bearer` + `X-CPO-App-ID`
 
 - Telemetry (4): POST `/api/v1/cpo/cow/units/{unit_id}/telemetry` (`cow.fleet.maintenance`, 201 `CoWUnitTelemetryReading`), GET `/api/v1/cpo/cow/units/{unit_id}/telemetry` (`cow.fleet.read`, 200 `CPOCowUnitTelemetryView`), GET `/api/v1/cpo/cow/units/{unit_id}/telemetry/history` (`cow.fleet.read`, 200 `CPOCowTelemetryHistoryPage`), GET `/api/v1/cpo/cow/telemetry` (`cow.fleet.read`, 200 `CPOCowFleetTelemetryPage`).
 - Driver assignment (5): POST `/api/v1/cpo/cow/units/{unit_id}/driver` (`cow.fleet.assign`, 200 `CoWUnitDriverView`), POST `/api/v1/cpo/cow/units/{unit_id}/driver/unassign` (`cow.fleet.assign`, 200 `CoWUnitDriverView`), GET `/api/v1/cpo/cow/units/{unit_id}/driver` (`cow.fleet.read`, 200 `CoWUnitDriverView`), GET `/api/v1/cpo/cow/units/{unit_id}/driver/history` (`cow.fleet.read`, 200 `CoWUnitDriverAssignmentPage`), GET `/api/v1/cpo/cow/drivers/{driver_id}/units/history` (`cow.fleet.read`, 200 `CoWUnitDriverAssignmentPage`). See `cow-unit-telemetry.md` and `cow-unit-driver-assignment.md`.
+
+## 2026-12-04 - CoW Zone pricing and Roaming policy CPO operations (357 operations)
+
+Thirteen CPO staff CoW operations under `/api/v1/cpo/cow` (`Bearer` + `X-CPO-App-ID` + active CPO + CoW grant):
+
+- Zone price sheets & readiness (7): GET/POST `/api/v1/cpo/cow/zones/{zone_id}/price-sheets`, GET `/api/v1/cpo/cow/zones/{zone_id}/pricing-readiness`, GET `/api/v1/cpo/cow/price-sheets/{sheet_id}`, POST/GET `/api/v1/cpo/cow/price-sheets/{sheet_id}/versions`, POST `/api/v1/cpo/cow/price-sheets/{sheet_id}/status` (`cow.pricing.read` / `cow.pricing.manage`).
+- Roaming policies (6): GET/PUT `/api/v1/cpo/cow/roaming-policy`, GET/PUT `/api/v1/cpo/cow/zones/{zone_id}/roaming-policy`, POST `/api/v1/cpo/cow/zones/{zone_id}/roaming-policy/status`, GET `/api/v1/cpo/cow/roaming-policies/{policy_id}/versions` (`cow.system.settings.read` / `cow.system.settings.manage`). See `cow-zone-pricing.md`.

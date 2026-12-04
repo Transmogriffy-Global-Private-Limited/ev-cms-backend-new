@@ -1,5 +1,10 @@
 # AI Changelog
 
+## 2026-12-04 - CoW Zone pricing and Roaming policy: CPO staff HTTP routes (13 operations)
+
+- Added `src/cowpricing/staff_router.go` (`RegisterCPORoutes`) and wired `routes.RegisterCPOPricingRoutes` in `src/routes/routes.go` and `main.go` under `/api/v1/cpo/cow`, exposing all 13 Zone price sheet, pricing readiness, and Roaming policy endpoints (`cow.pricing.read`, `cow.pricing.manage`, `cow.system.settings.read`, `cow.system.settings.manage`).
+- Added the 13 operations (`CPO Operations - CoW Pricing`) and 15 schemas to `docs/contracts/openapi/openapi.yaml` (344 -> 357 operations, pure additions), updated `scripts/verify-docs.ps1`, `docs/SUPERADMIN_FRONTEND_HANDOFF.md`, `docs/contracts/api/cow-zone-pricing.md`, `docs/contracts/api/administrative-http-api.md`, `src/routes/routes_test.go`, and added HTTP integration coverage in `src/cowpricing/staff_router_integration_test.go`.
+
 ## 2026-12-03 - CoW Unit telemetry and Driver assignment: CPO staff HTTP routes (9 operations)
 
 - Added the 4 CoW Unit telemetry endpoints (`POST /units/:unit_id/telemetry`, `GET /units/:unit_id/telemetry`, `GET /units/:unit_id/telemetry/history`, `GET /telemetry`) and 5 Driver-to-Unit assignment endpoints (`POST /units/:unit_id/driver`, `POST /units/:unit_id/driver/unassign`, `GET /units/:unit_id/driver`, `GET /units/:unit_id/driver/history`, `GET /drivers/:driver_id/units/history`) under `/api/v1/cpo/cow` in `src/cowfleet/staff_router.go`.

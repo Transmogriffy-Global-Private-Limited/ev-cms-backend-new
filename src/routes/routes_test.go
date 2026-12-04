@@ -18,6 +18,7 @@ import (
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/auth"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/config"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cowfleet"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cowpricing"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cpo"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/customerauth"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/driverapplication"
@@ -151,6 +152,19 @@ func TestCredentialRoutesAreRegisteredAndProtected(t *testing.T) {
 		{http.MethodGet, "/api/v1/cpo/cow/units/00000000-0000-0000-0000-000000000001/driver"},
 		{http.MethodGet, "/api/v1/cpo/cow/units/00000000-0000-0000-0000-000000000001/driver/history"},
 		{http.MethodGet, "/api/v1/cpo/cow/drivers/00000000-0000-0000-0000-000000000001/units/history"},
+		{http.MethodGet, "/api/v1/cpo/cow/zones/00000000-0000-0000-0000-000000000001/price-sheets"},
+		{http.MethodPost, "/api/v1/cpo/cow/zones/00000000-0000-0000-0000-000000000001/price-sheets"},
+		{http.MethodGet, "/api/v1/cpo/cow/zones/00000000-0000-0000-0000-000000000001/pricing-readiness"},
+		{http.MethodGet, "/api/v1/cpo/cow/price-sheets/00000000-0000-0000-0000-000000000001"},
+		{http.MethodPost, "/api/v1/cpo/cow/price-sheets/00000000-0000-0000-0000-000000000001/versions"},
+		{http.MethodGet, "/api/v1/cpo/cow/price-sheets/00000000-0000-0000-0000-000000000001/versions"},
+		{http.MethodPost, "/api/v1/cpo/cow/price-sheets/00000000-0000-0000-0000-000000000001/status"},
+		{http.MethodGet, "/api/v1/cpo/cow/roaming-policy"},
+		{http.MethodPut, "/api/v1/cpo/cow/roaming-policy"},
+		{http.MethodGet, "/api/v1/cpo/cow/zones/00000000-0000-0000-0000-000000000001/roaming-policy"},
+		{http.MethodPut, "/api/v1/cpo/cow/zones/00000000-0000-0000-0000-000000000001/roaming-policy"},
+		{http.MethodPost, "/api/v1/cpo/cow/zones/00000000-0000-0000-0000-000000000001/roaming-policy/status"},
+		{http.MethodGet, "/api/v1/cpo/cow/roaming-policies/00000000-0000-0000-0000-000000000001/versions"},
 		{http.MethodGet, "/api/v1/cpo/integrations/RAZORPAY"},
 		{http.MethodPut, "/api/v1/cpo/integrations/RAZORPAY"},
 		{http.MethodDelete, "/api/v1/cpo/integrations/RAZORPAY"},
@@ -414,6 +428,7 @@ func newCredentialRouteTestRouterWithLog(
 	RegisterCPODutyRoutes(router, authService, dutyService)
 	fleetService := cowfleet.NewService(nil)
 	RegisterCPOFleetRoutes(router, authService, fleetService)
+	RegisterCPOPricingRoutes(router, authService, cowpricing.NewService(nil))
 	RegisterDriverFleetRoutes(router, driverAuthService, fleetService)
 	return router
 }

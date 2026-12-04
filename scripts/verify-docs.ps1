@@ -234,7 +234,16 @@ $requiredCoWPaths = @(
     '/api/v1/cpo/cow/units/{unit_id}/driver:',
     '/api/v1/cpo/cow/units/{unit_id}/driver/unassign:',
     '/api/v1/cpo/cow/units/{unit_id}/driver/history:',
-    '/api/v1/cpo/cow/drivers/{driver_id}/units/history:'
+    '/api/v1/cpo/cow/drivers/{driver_id}/units/history:',
+    '/api/v1/cpo/cow/zones/{zone_id}/price-sheets:',
+    '/api/v1/cpo/cow/zones/{zone_id}/pricing-readiness:',
+    '/api/v1/cpo/cow/price-sheets/{sheet_id}:',
+    '/api/v1/cpo/cow/price-sheets/{sheet_id}/versions:',
+    '/api/v1/cpo/cow/price-sheets/{sheet_id}/status:',
+    '/api/v1/cpo/cow/roaming-policy:',
+    '/api/v1/cpo/cow/zones/{zone_id}/roaming-policy:',
+    '/api/v1/cpo/cow/zones/{zone_id}/roaming-policy/status:',
+    '/api/v1/cpo/cow/roaming-policies/{policy_id}/versions:'
 )
 foreach ($path in $requiredCoWPaths) {
     if (-not $openAPI.Contains($path)) { throw "Missing CoW OpenAPI path: $path" }
@@ -252,8 +261,8 @@ foreach ($route in $retiredRoutes) {
 }
 
 $operationCount = ([regex]::Matches($openAPI, '(?m)^\s{6}operationId:\s+')).Count
-if ($operationCount -ne 344) {
-	throw "OpenAPI contains $operationCount operations; expected 344."
+if ($operationCount -ne 357) {
+	throw "OpenAPI contains $operationCount operations; expected 357."
 }
 # The SuperAdmin handoff must not silently retain an outdated operation count.
 $feOperationMatch = [regex]::Match($superadminFEHandoff,

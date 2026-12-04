@@ -15,6 +15,7 @@ import (
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/auth"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/config"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cowfleet"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cowpricing"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cpo"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/customerauth"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/driverapplication"
@@ -242,9 +243,11 @@ func run() error {
 	dutyService := driverduty.NewService(gormDB)
 	go dutyService.RunDutyLimits(ctx, 30*time.Second, platformService, dutyLimitInstanceKey)
 	fleetService := cowfleet.NewService(gormDB)
+	pricingService := cowpricing.NewService(gormDB)
 	routes.RegisterDriverRoutes(httpRouter, driverAuthService, applicationService, dutyService)
 	routes.RegisterCPODutyRoutes(httpRouter, authService, dutyService)
 	routes.RegisterCPOFleetRoutes(httpRouter, authService, fleetService)
+	routes.RegisterCPOPricingRoutes(httpRouter, authService, pricingService)
 	routes.RegisterDriverFleetRoutes(httpRouter, driverAuthService, fleetService)
 	server := &http.Server{
 		Addr:              cfg.HTTPAddress,

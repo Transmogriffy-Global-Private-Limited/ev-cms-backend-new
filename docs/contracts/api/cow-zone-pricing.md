@@ -1,9 +1,6 @@
 # CoW Zone pricing and Roaming policy (CoW slice 8)
 
-Status: source candidate. Migration `000091_cow_zone_pricing`. CPO staff
-machinery in `src/cowpricing`. No route is mounted by this slice; the CPO
-staff routes below are written by the CPO API team. OpenAPI is unchanged by
-this slice.
+Status: CPO HTTP routes live in `src/cowpricing/staff_router.go` (13 operations). Migration `000091_cow_zone_pricing`.
 
 ## Rules
 
@@ -96,7 +93,7 @@ price, fees, slabs, Zone GST and every pinned version (or a reason:
 Route helpers: `cowpricing.DecodeJSON`, `ZoneIDParam`, `SheetIDParam`,
 `PolicyIDParam`, `ParseLimit`, `ParsePriceSheetFilter`, `WriteError`.
 
-## Proposed CPO staff routes (CPO API team)
+## CPO staff routes (`src/cowpricing/staff_router.go`)
 
 Base `/api/v1/cpo/cow`, CPO bearer + `X-CPO-App-ID`, `NoStore`.
 
