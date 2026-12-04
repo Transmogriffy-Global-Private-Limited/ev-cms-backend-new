@@ -189,7 +189,21 @@ try {
         if ($changed.Code -ne 0) { Bad "git diff against origin/main failed (run git fetch origin first): $($changed.Out)" }
         $goFiles = @(@(($changed.Out + "`n" + $untracked.Out) -split "`n") | Where-Object { $_.Trim() -like '*.go' } | Sort-Object -Unique | ForEach-Object { Join-Path $RepoRoot $_.Trim() } | Where-Object { Test-Path -LiteralPath $_ })
         Log "gofmt: checking $($goFiles.Count) Go files changed against origin/main"
-        $fmt = if ($goFiles.Count -gt 0) { Invoke-Capture 'gofmt' (@('-l') + $goFiles) } else { [pscustomobject]@{ Code = 0; Out = '' } }
+        # A Windows checkout has CRLF line endings, which gofmt always reports. Check LF copies
+        # in a temp folder instead, so only real formatting problems are reported.
+        $fmtDir = Join-Path ([IO.Path]::GetTempPath()) "transev-gofmt-$Stamp"
+        New-Item -ItemType Directory -Path $fmtDir -Force | Out-Null
+        $fmtMap = @{}
+        $i = 0
+        foreach ($f in $goFiles) {
+            $i++
+            $copy = Join-Path $fmtDir ("{0:d4}_{1}" -f $i, [IO.Path]::GetFileName($f))
+            [IO.File]::WriteAllText($copy, ([IO.File]::ReadAllText($f) -replace "`r`n", "`n"), [Text.UTF8Encoding]::new($false))
+            $fmtMap[$copy] = $f
+        }
+        $fmt = if ($goFiles.Count -gt 0) { Invoke-Capture 'gofmt' (@('-l') + @($fmtMap.Keys)) } else { [pscustomobject]@{ Code = 0; Out = '' } }
+        if ($fmt.Out) { $fmt.Out = (@($fmt.Out -split "`n" | ForEach-Object { $k = $_.Trim(); if ($fmtMap.ContainsKey($k)) { $fmtMap[$k] } else { $k } }) -join "`n") }
+        Remove-Item -LiteralPath $fmtDir -Recurse -Force -ErrorAction SilentlyContinue
         if ($fmt.Code -ne 0 -or $fmt.Out) { Bad "gofmt: files need formatting:`n$($fmt.Out)"; $Results['gofmt'] = 'FAIL'; $script:FailLines.Add("gofmt: $($fmt.Out)") } else { Good 'gofmt: clean'; $Results['gofmt'] = 'PASS' }
         $checks = [ordered]@{
             'go vet'          = @('go', @('vet', './...'))

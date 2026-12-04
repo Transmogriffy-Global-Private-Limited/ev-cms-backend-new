@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -167,12 +168,17 @@ func createRateableSession(t *testing.T, database *gorm.DB, fixture chargingAdmi
 	}
 	now := time.Now().UTC()
 	completedAt := now
-	session := models.ChargingSession{ID: uuid.New(), CPOID: fixture.cpo.ID, TransactionID: now.UnixNano(), CustomerID: principal.CustomerID, ChargerID: fixture.charger.ID, ConnectorID: fixture.connector.ID, TariffID: tariff.ID, StartTime: now.Add(-time.Minute), EndTime: &completedAt, MeterStartWh: 0, MeterStopWh: int64PointerForRatingTest(1000), TotalKWh: decimal.NewFromInt(1), TotalAmount: decimal.NewFromInt(10), Currency: "INR", TariffSnapshot: models.JSONB{}, TaxSnapshot: models.JSONB{}, Status: status, SettlementStatus: "COMPLETED", CreatedAt: now, UpdatedAt: now}
+	session := models.ChargingSession{ID: uuid.New(), CPOID: fixture.cpo.ID, TransactionID: now.UnixNano() + rateableSessionSeq.Add(1), CustomerID: principal.CustomerID, ChargerID: fixture.charger.ID, ConnectorID: fixture.connector.ID, TariffID: tariff.ID, StartTime: now.Add(-time.Minute), EndTime: &completedAt, MeterStartWh: 0, MeterStopWh: int64PointerForRatingTest(1000), TotalKWh: decimal.NewFromInt(1), TotalAmount: decimal.NewFromInt(10), Currency: "INR", TariffSnapshot: models.JSONB{}, TaxSnapshot: models.JSONB{}, Status: status, SettlementStatus: "COMPLETED", CreatedAt: now, UpdatedAt: now}
 	if err := database.Create(&session).Error; err != nil {
 		t.Fatalf("create rateable session: %v", err)
 	}
 	return session
 }
+
+// rateableSessionSeq keeps transaction ids unique when the clock is coarse
+// (Windows): two sessions created in the same clock tick on one charger
+// would otherwise collide on uq_charging_sessions_transaction.
+var rateableSessionSeq atomic.Int64
 
 func int64PointerForRatingTest(value int64) *int64 { return &value }
 
