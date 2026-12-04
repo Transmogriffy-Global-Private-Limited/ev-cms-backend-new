@@ -26,6 +26,15 @@ func code(err error) string {
 	return "non-api:" + err.Error()
 }
 
+// apiMessage is the message of an *auth.APIError, or "".
+func apiMessage(err error) string {
+	var apiErr *auth.APIError
+	if errors.As(err, &apiErr) {
+		return apiErr.Message
+	}
+	return ""
+}
+
 func TestRadiusMeters(t *testing.T) {
 	cases := []struct {
 		km   float64

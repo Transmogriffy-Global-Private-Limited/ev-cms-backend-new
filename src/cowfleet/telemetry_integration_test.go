@@ -36,6 +36,7 @@ func TestUnitTelemetryRecordAndLatestPostgres(t *testing.T) {
 	big := must(f.service.CreateZone(ctx, tn.owner, zoneRequest("Kolkata", 22.57, 88.36, 20, tn.gst)))(t)
 	small := must(f.service.CreateZone(ctx, tn.owner, zoneRequest("Salt Lake", 22.58, 88.41, 3, tn.gst)))(t)
 	unit, _ := f.unit(tn, "COW-GPS")
+	f.priceZone(tn, big.ID, ModeRoaming)
 	unit = must(f.service.AssignUnitZone(ctx, tn.owner, unit.ID, UnitZoneRequest{ExpectedVersion: &unit.Version, ZoneID: &big.ID, OperatingMode: ModeRoaming}))(t)
 	f.advance(3 * time.Hour) // room for a back-dated reading after the Unit was created
 
@@ -83,6 +84,7 @@ func TestUnitTelemetryRecordAndLatestPostgres(t *testing.T) {
 
 	// Move the Unit to a Zone the position is outside of.
 	far := must(f.service.CreateZone(ctx, tn.owner, zoneRequest("Howrah North", 22.70, 88.20, 2, tn.gst)))(t)
+	f.priceZone(tn, far.ID, ModeFixed)
 	unit = must(f.service.GetUnit(ctx, tn.owner, unit.ID))(t)
 	unit = must(f.service.AssignUnitZone(ctx, tn.owner, unit.ID, UnitZoneRequest{ExpectedVersion: &unit.Version, ZoneID: &far.ID, OperatingMode: ModeFixed}))(t)
 	latest = must(f.service.GetUnitTelemetry(ctx, tn.owner, unit.ID))(t)
@@ -201,6 +203,7 @@ func TestFleetTelemetryBoardPostgres(t *testing.T) {
 	low, _ := f.unit(tn, "COW-B2")
 	f.unit(tn, "COW-C3")
 	gone, _ := f.unit(tn, "COW-D4")
+	f.priceZone(tn, zone.ID, ModeFixed)
 	fresh = must(f.service.AssignUnitZone(ctx, tn.owner, fresh.ID, UnitZoneRequest{ExpectedVersion: &fresh.Version, ZoneID: &zone.ID, OperatingMode: ModeFixed}))(t)
 	must(f.service.RetireUnit(ctx, tn.owner, gone.ID, StatusRequest{ExpectedVersion: &gone.Version, Reason: "Scrapped"}))(t)
 

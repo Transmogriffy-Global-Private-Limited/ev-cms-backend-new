@@ -46,7 +46,8 @@ Status: CPO HTTP routes live in `src/cowpricing/staff_router.go` (13 operations)
   GST usable, a Zone default price in force for that channel, and for
   ROAMING an effective Roaming policy. Later slices (CoW Fixed charging,
   quote, booking) refuse to sell a mode that is not ready. Assigning a Unit to
-  a Zone in a mode is not blocked by pricing.
+  a Zone in a mode that is not ready is refused with 409
+  `zone_mode_not_ready` (the message lists the missing reasons).
 - Every write checks the permission and CoW grant, takes the CPO row SHARE
   lock, the Zone SHARE lock, then the sheet/policy row lock, uses
   `expected_version` compare-and-swap and writes an audit row.

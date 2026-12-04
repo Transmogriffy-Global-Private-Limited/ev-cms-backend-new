@@ -239,6 +239,15 @@ func TestCPOFleetAndZonesRoutesWithPostgreSQL(t *testing.T) {
 	}
 
 	// 3. assign-zone then unassign-zone -> 200; GET /units?zone_id=not-a-uuid -> 400 invalid_zone_id.
+	// An unpriced Zone cannot run a mode: 409 zone_mode_not_ready, then price it.
+	if code, body := call(http.MethodPost, "/api/v1/cpo/cow/units/"+unitID+"/assign-zone", app, ownerToken, map[string]any{
+		"expected_version": 1,
+		"zone_id":          zoneID,
+		"operating_mode":   "ROAMING",
+	}); code != http.StatusConflict || errorCode(body) != ErrCodeZoneModeNotReady {
+		t.Fatalf("POST /units/{id}/assign-zone unpriced = %d %v, want 409 %s", code, body, ErrCodeZoneModeNotReady)
+	}
+	f.priceZone(ten, uuid.MustParse(zoneID), ModeRoaming)
 	code, assignedUnit := call(http.MethodPost, "/api/v1/cpo/cow/units/"+unitID+"/assign-zone", app, ownerToken, map[string]any{
 		"expected_version": 1,
 		"zone_id":          zoneID,

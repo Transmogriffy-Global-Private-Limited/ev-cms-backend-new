@@ -1173,7 +1173,7 @@ paths:
       tags: [CPO Operations - CoW Fleet]
       operationId: assignCPOCowUnitZone
       summary: Assign a CoW unit to an active zone
-      description: "Requires `cow.fleet.assign`, an active CPO, and an enabled CoW module grant. Errors: 400 `invalid_request`, `invalid_expected_version`, `invalid_zone_id`, `invalid_operating_mode`, `invalid_reason`; 404 `unit_not_found`, `zone_not_found`; 409 `unit_version_conflict`, `version_exhausted`, `unit_retired`, `unit_not_active`, `zone_not_active`, `unit_unchanged`."
+      description: "Requires `cow.fleet.assign`, an active CPO, and an enabled CoW module grant. Errors: 400 `invalid_request`, `invalid_expected_version`, `invalid_zone_id`, `invalid_operating_mode`, `invalid_reason`; 404 `unit_not_found`, `zone_not_found`; 409 `unit_version_conflict`, `version_exhausted`, `unit_retired`, `unit_not_active`, `zone_not_active`, `zone_mode_not_ready`, `unit_unchanged`. `zone_mode_not_ready` means the Zone has no Zone price in force for that operating_mode (ROAMING also needs a Roaming policy); see GET pricing-readiness."
       security: [{BearerAuth: [], CPOAppID: []}]
       parameters:
         - name: unit_id

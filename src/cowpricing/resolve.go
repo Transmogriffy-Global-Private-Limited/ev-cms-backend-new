@@ -211,8 +211,8 @@ type ZoneReadiness struct {
 // sold for FIXED and ROAMING at an instant: Zone ACTIVE, its GST profile
 // active and in the Zone's state, a Zone default price in force, and for
 // ROAMING an effective Roaming policy. A mode is enabled in a Zone only when
-// it is Ready: later slices refuse to sell FIXED or ROAMING otherwise. Unit
-// assignment itself is not blocked.
+// it is Ready: later slices refuse to sell FIXED or ROAMING otherwise, and
+// cowfleet refuses to assign a Unit to a Zone in a mode that is not Ready.
 func ZoneReadinessAt(database *gorm.DB, cpoID, zoneID uuid.UUID, at time.Time) (ZoneReadiness, error) {
 	zone, err := loadZone(database, cpoID, zoneID)
 	if err != nil {

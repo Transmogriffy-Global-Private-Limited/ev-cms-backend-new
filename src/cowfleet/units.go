@@ -11,6 +11,7 @@ import (
 
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/auth"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/constants"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cowpricing"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cpopermissions"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/models"
 	"github.com/google/uuid"
@@ -34,6 +35,11 @@ const (
 	ActionRetire         = "RETIRE"
 	ActionAssignZone     = "ASSIGN_ZONE"
 	ActionUnassignZone   = "UNASSIGN_ZONE"
+
+	// ErrCodeZoneModeNotReady (409) refuses a Zone assignment in a mode the
+	// Zone cannot sell yet: no Zone price in force for it, no usable Zone GST,
+	// or for ROAMING no Roaming policy.
+	ErrCodeZoneModeNotReady = "zone_mode_not_ready"
 )
 
 var (
@@ -895,7 +901,10 @@ func (service *Service) RetireUnit(ctx context.Context, principal auth.Principal
 
 // AssignUnitZone puts an ACTIVE Unit in an ACTIVE Zone with operating_mode
 // FIXED or ROAMING (cow.fleet.assign). It also changes the Zone or mode of a
-// Unit that is already assigned.
+// Unit that is already assigned. The Zone must be ready to sell that mode
+// (cowpricing.ZoneReadinessAt): a Zone default price in force, a usable Zone
+// GST profile and, for ROAMING, a Roaming policy. Otherwise 409
+// zone_mode_not_ready.
 func (service *Service) AssignUnitZone(ctx context.Context, principal auth.Principal, unitID uuid.UUID, request UnitZoneRequest) (UnitView, error) {
 	ctx = requireContext(ctx)
 	expected, err := expectedVersion(request.ExpectedVersion)
@@ -930,10 +939,32 @@ func (service *Service) AssignUnitZone(ctx context.Context, principal auth.Princ
 		if zones[0].Status != StatusActive {
 			return "", "", nil, errZoneNotActive
 		}
+		if err := requireZoneModeReady(tx, row.CPOID, zoneID, mode, now); err != nil {
+			return "", "", nil, err
+		}
 		actor := principal.UserID
 		row.ZoneID, row.OperatingMode, row.ZoneAssignedAt, row.ZoneAssignedByUserID = &zoneID, &mode, &now, &actor
 		return UnitChangeZone, "COW_UNIT_ZONE_ASSIGNED", reason, nil
 	})
+}
+
+// requireZoneModeReady refuses a Zone assignment in a mode the Zone cannot
+// sell yet. The message lists the cowpricing Reason* codes that are missing.
+func requireZoneModeReady(tx *gorm.DB, cpoID, zoneID uuid.UUID, mode string, now time.Time) error {
+	readiness, err := cowpricing.ZoneReadinessAt(tx, cpoID, zoneID, now)
+	if err != nil {
+		return fmt.Errorf("check zone readiness: %w", err)
+	}
+	channel := readiness.Fixed
+	if mode == ModeRoaming {
+		channel = readiness.Roaming
+	}
+	if channel.Ready {
+		return nil
+	}
+	return apiError(http.StatusConflict, ErrCodeZoneModeNotReady, fmt.Sprintf(
+		"The zone cannot run %s yet (missing: %s). Publish a Zone price in force for %s (ROAMING also needs a Roaming policy), then retry.",
+		mode, strings.Join(channel.Missing, ", "), mode))
 }
 
 // UnassignUnitZone takes a Unit out of its Zone (cow.fleet.assign). reason is

@@ -11,7 +11,6 @@ import (
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/db"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/auth"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/constants"
-	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cowfleet"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cpopermissions"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/models"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/testsupport"
@@ -26,7 +25,6 @@ type fixture struct {
 	t        *testing.T
 	database *gorm.DB
 	service  *Service
-	fleet    *cowfleet.Service
 	clock    time.Time
 	mu       sync.Mutex
 }
@@ -45,7 +43,7 @@ func newFixture(t *testing.T) *fixture {
 	if err := db.ApplyMigrations(ctx, sqlDB); err != nil {
 		t.Fatalf("apply migrations: %v", err)
 	}
-	f := &fixture{t: t, database: gormDB, service: NewService(gormDB), fleet: cowfleet.NewService(gormDB),
+	f := &fixture{t: t, database: gormDB, service: NewService(gormDB),
 		clock: time.Now().UTC().Truncate(time.Microsecond)}
 	f.service.now = func() time.Time {
 		f.mu.Lock()
@@ -129,11 +127,35 @@ func (f *fixture) staff(cpoID uuid.UUID, role constants.CPORole, deny ...string)
 	return auth.Principal{UserID: user.ID, Scope: constants.AuthScopeCPO, CPOID: &id, Role: &r}
 }
 
-func (f *fixture) zone(tn tenant, name string, gst uuid.UUID) cowfleet.ZoneView {
+// testZone is the part of a cow_zones row these tests read.
+type testZone struct {
+	ID      uuid.UUID
+	Version int64
+}
+
+// zone inserts an ACTIVE 5 km Zone straight into cow_zones. It does not use
+// the cowfleet service, because cowfleet imports this package (Unit
+// assignment checks Zone readiness) and a test import back would be a cycle.
+func (f *fixture) zone(tn tenant, name string, gst uuid.UUID) testZone {
 	f.t.Helper()
-	lat, lon, radius := 22.5+float64(uuid.New().ID()%100000)/1e7, 88.4, 5.0
-	return must(f.fleet.CreateZone(ctx, tn.owner, cowfleet.ZoneRequest{Name: name, CenterLatitude: &lat, CenterLongitude: &lon,
-		RadiusKM: &radius, State: "West Bengal", GSTID: &gst}))(f.t)
+	id, now := uuid.New(), time.Now().UTC()
+	lat := 22.5 + float64(id.ID()%100000)/1e7
+	if err := f.database.Exec(`INSERT INTO cow_zones (id, cpo_id, name, center_latitude, center_longitude, radius_meters, state, gst_id, status, version,
+            created_by_user_id, updated_by_user_id, created_at, updated_at)
+        VALUES (?, ?, ?, ?, 88.4, 5000, 'West Bengal', ?, 'ACTIVE', 1, ?, ?, ?, ?)`,
+		id, tn.cpo.ID, name, lat, gst, tn.owner.UserID, tn.owner.UserID, now, now).Error; err != nil {
+		f.t.Fatalf("create zone: %v", err)
+	}
+	return testZone{ID: id, Version: 1}
+}
+
+// closeZone sets a Zone INACTIVE, as cowfleet SetZoneStatus would.
+func (f *fixture) closeZone(zoneID uuid.UUID, reason string) {
+	f.t.Helper()
+	if err := f.database.Exec(`UPDATE cow_zones SET status = 'INACTIVE', status_reason = ?, version = version + 1, updated_at = ? WHERE id = ?`,
+		reason, time.Now().UTC(), zoneID).Error; err != nil {
+		f.t.Fatalf("close zone: %v", err)
+	}
 }
 
 func (f *fixture) userGroup(cpoID uuid.UUID, active bool) uuid.UUID {
@@ -360,7 +382,7 @@ func TestZonePricingPostgres(t *testing.T) {
 	if ready.Fixed.Ready || ready.GST != nil || ready.Fixed.Missing[0] != ReasonZoneGSTUnavailable {
 		t.Fatalf("bad GST readiness = %+v", ready)
 	}
-	must(f.fleet.SetZoneStatus(ctx, tn.owner, other.ID, cowfleet.ZoneStatusRequest{ExpectedVersion: &other.Version, Status: StatusInactive, Reason: "Closed"}))(t)
+	f.closeZone(other.ID, "Closed")
 	if _, reason, _ := ResolveZonePrice(f.database, tn.cpo.ID, other.ID, ChannelFixed, nil, f.now()); reason != ReasonZoneInactive {
 		t.Fatalf("inactive zone reason = %q", reason)
 	}

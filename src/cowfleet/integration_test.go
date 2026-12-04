@@ -11,6 +11,7 @@ import (
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/db"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/auth"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/constants"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cowpricing"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cpo"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cpopermissions"
 	cmsmail "github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/mail"
@@ -18,6 +19,7 @@ import (
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/security"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/testsupport"
 	"github.com/google/uuid"
+	"github.com/shopspring/decimal"
 	"gorm.io/gorm"
 )
 
@@ -87,7 +89,7 @@ func (f *fixture) tenant(cowOn bool) tenant {
 func (f *fixture) gst(cpoID uuid.UUID, state string, active bool) uuid.UUID {
 	f.t.Helper()
 	id := uuid.New()
-	if err := f.database.Exec(`INSERT INTO gsts (id, cpo_id, name, state, sgst_rate, cgst_rate, igst_rate, is_active) VALUES (?, ?, ?, ?, 9, 9, 18, ?)`,
+	if err := f.database.Exec(`INSERT INTO gsts (id, cpo_id, name, state, sgst_rate, cgst_rate, igst_rate, is_active) VALUES (?, ?, ?, ?, 9, 9, 0, ?)`,
 		id, cpoID, "GST "+id.String()[:8], state, active).Error; err != nil {
 		f.t.Fatal(err)
 	}
@@ -115,6 +117,33 @@ func (f *fixture) staff(cpoID uuid.UUID, role constants.CPORole, deny ...string)
 	}
 	id, r := cpoID, role
 	return auth.Principal{UserID: user.ID, Scope: constants.AuthScopeCPO, CPOID: &id, Role: &r}
+}
+
+// priceZone makes a Zone ready to sell the given modes: a Zone default price
+// for each mode and, for ROAMING, the CPO-wide Roaming policy. Prices start
+// at the pricing service's real now, so the fleet clock is moved past it.
+func (f *fixture) priceZone(tn tenant, zoneID uuid.UUID, modes ...string) {
+	f.t.Helper()
+	pricing := cowpricing.NewService(f.database)
+	amount := func(value string) *decimal.Decimal { d := decimal.RequireFromString(value); return &d }
+	for _, mode := range modes {
+		version := cowpricing.PriceVersionRequest{PriceType: "energy", PricePerUnit: amount("20")}
+		if mode == ModeRoaming {
+			version.TransportFee, version.VisitFee = amount("100"), amount("25")
+			version.Slabs = []cowpricing.SlabRequest{{FromKM: ptr(0.0), ToKM: ptr(5.0), MinimumCharge: amount("0")}, {FromKM: ptr(5.0), MinimumCharge: amount("150")}}
+			if _, err := pricing.GetCPORoamingPolicy(ctx, tn.owner); err != nil {
+				wait, geofence, yes := 15, 150, true
+				must(pricing.PutCPORoamingPolicy(ctx, tn.owner, cowpricing.RoamingPolicyRequest{NoShowWaitMinutes: &wait, ArrivalGeofenceMeters: &geofence,
+					SafetyBufferAmount: amount("25"), EnRouteCancelChargesVisitFees: &yes, NoShowChargesVisitFees: &yes}))(f.t)
+			}
+		}
+		must(pricing.CreatePriceSheet(ctx, tn.owner, zoneID, cowpricing.CreatePriceSheetRequest{Channel: mode, PriceVersionRequest: version}))(f.t)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if now := time.Now().UTC().Truncate(time.Microsecond); f.clock.Before(now) {
+		f.clock = now
+	}
 }
 
 func randomPublicID() string {
@@ -306,6 +335,7 @@ func TestFleetPermissionsAndGrantPostgres(t *testing.T) {
 	// Operator holds cow.fleet.maintenance and cow.fleet.assign but not manage.
 	unit, _ := f.unit(tn, "COW-OPS")
 	zone := must(f.service.CreateZone(ctx, tn.owner, zoneRequest("Ops", 22.5, 88.3, 2, tn.gst)))(t)
+	f.priceZone(tn, zone.ID, ModeRoaming)
 	unit = must(f.service.AssignUnitZone(ctx, operator, unit.ID, UnitZoneRequest{ExpectedVersion: &unit.Version, ZoneID: &zone.ID, OperatingMode: ModeRoaming}))(t)
 	unit = must(f.service.SetUnitStatus(ctx, operator, unit.ID, StatusRequest{ExpectedVersion: &unit.Version, Status: StatusMaintenance, Reason: "Tyre change"}))(t)
 	_, err = f.service.RetireUnit(ctx, operator, unit.ID, StatusRequest{ExpectedVersion: &unit.Version, Reason: "Sold"})
@@ -449,12 +479,30 @@ func TestUnitsPairingAndZonesPostgres(t *testing.T) {
 	foreignZone := must(f.service.CreateZone(ctx, other.owner, zoneRequest("Theirs", 22.59, 88.31, 4, other.gst)))(t)
 	_, err = f.service.AssignUnitZone(ctx, tn.owner, unit.ID, UnitZoneRequest{ExpectedVersion: &unit.Version, ZoneID: &foreignZone.ID, OperatingMode: ModeFixed})
 	wantCode(t, err, "zone_not_found")
+
+	// A Zone runs a mode only with a Zone price in force for it; ROAMING also
+	// needs a Roaming policy. Nothing is written when refused.
+	_, err = f.service.AssignUnitZone(ctx, tn.owner, unit.ID, UnitZoneRequest{ExpectedVersion: &unit.Version, ZoneID: &zone.ID, OperatingMode: ModeFixed})
+	wantCode(t, err, ErrCodeZoneModeNotReady)
+	if !strings.Contains(apiMessage(err), cowpricing.ReasonPriceMissing) {
+		t.Fatalf("not-ready message = %q", apiMessage(err))
+	}
+	f.priceZone(tn, zone.ID, ModeFixed)
+	_, err = f.service.AssignUnitZone(ctx, tn.owner, unit.ID, UnitZoneRequest{ExpectedVersion: &unit.Version, ZoneID: &zone.ID, OperatingMode: ModeRoaming})
+	wantCode(t, err, ErrCodeZoneModeNotReady)
+	if msg := apiMessage(err); !strings.Contains(msg, cowpricing.ReasonPriceMissing) || !strings.Contains(msg, cowpricing.ReasonRoamingPolicyMissing) {
+		t.Fatalf("roaming not-ready message = %q", msg)
+	}
+	if again := must(f.service.GetUnit(ctx, tn.owner, unit.ID))(t); again.Version != unit.Version || again.Zone != nil {
+		t.Fatalf("refused assignment changed the unit: %+v", again)
+	}
 	unit = must(f.service.AssignUnitZone(ctx, tn.owner, unit.ID, UnitZoneRequest{ExpectedVersion: &unit.Version, ZoneID: &zone.ID, OperatingMode: ModeFixed}))(t)
 	if unit.Zone == nil || unit.Zone.ID != zone.ID || *unit.OperatingMode != ModeFixed || unit.ZoneAssignedAt == nil {
 		t.Fatalf("assigned = %+v", unit)
 	}
 	_, err = f.service.AssignUnitZone(ctx, tn.owner, unit.ID, UnitZoneRequest{ExpectedVersion: &unit.Version, ZoneID: &zone.ID, OperatingMode: ModeFixed})
 	wantCode(t, err, "unit_unchanged")
+	f.priceZone(tn, zone.ID, ModeRoaming)
 	unit = must(f.service.AssignUnitZone(ctx, tn.owner, unit.ID, UnitZoneRequest{ExpectedVersion: &unit.Version, ZoneID: &zone.ID, OperatingMode: ModeRoaming}))(t)
 	if zv := must(f.service.GetZone(ctx, tn.owner, zone.ID))(t); zv.UnitCount != 1 {
 		t.Fatalf("zone unit count = %d", zv.UnitCount)

@@ -60,7 +60,7 @@ Every method takes an `auth.Principal`, checks the `cow.*` permission and the Co
 | `UpdateUnit(ctx, p, unitID, UnitRequest)` | `cow.fleet.manage` | full replace incl. van/charger swap; 409 `unit_unchanged`, `unit_retired` |
 | `SetUnitStatus(ctx, p, unitID, StatusRequest)` | `cow.fleet.maintenance` | ACTIVE or MAINTENANCE (reason required); keeps Zone |
 | `RetireUnit(ctx, p, unitID, StatusRequest)` | `cow.fleet.manage` | reason required; clears Zone; charger back to FIXED |
-| `AssignUnitZone(ctx, p, unitID, UnitZoneRequest)` | `cow.fleet.assign` | 404 `zone_not_found`; 409 `unit_not_active`, `zone_not_active`, `unit_unchanged` |
+| `AssignUnitZone(ctx, p, unitID, UnitZoneRequest)` | `cow.fleet.assign` | 404 `zone_not_found`; 409 `unit_not_active`, `zone_not_active`, `zone_mode_not_ready` (Zone not ready to sell that mode: see cow-zone-pricing.md), `unit_unchanged` |
 | `UnassignUnitZone(ctx, p, unitID, StatusRequest)` | `cow.fleet.assign` | 409 `unit_not_in_zone` |
 
 Shared, unauthorized helper for later slices: `ZoneAt(db, cpoID, lat, lon)` and `DistanceKM`.
