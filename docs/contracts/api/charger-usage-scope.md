@@ -40,6 +40,6 @@ The database enforces it (`chk_chargers_usage_scope`, `chk_chargers_usage_scope_
 8. **SuperAdmin views of chargers**: nothing required; the field appears where the charger model is returned.
 9. **Customer app and Driver app**: nothing for the tag itself. The CoW charger page after scanning a Unit's QR comes with Fixed charging, see `cow-fixed-charging.md`.
 
-## CPO API team (optional, small)
+## CPO API team (done)
 
-`GET /api/v1/cpo/chargers` may accept `usage_scope` (one of ANY, HUB_ONLY, COW_ONLY; 400 `invalid_usage_scope` otherwise) to filter the list: parse it in the list handler, add `chargers.usage_scope = ?` in the repository list query, add the query parameter to OpenAPI. Operation count unchanged.
+`GET /api/v1/cpo/chargers` accepts `usage_scope` (one of `ANY`, `HUB_ONLY`, `COW_ONLY`, case-insensitive; `400 invalid_usage_scope` otherwise) to filter the list via `chargers.usage_scope = ?`, and documents the query parameter and error code in OpenAPI. Operation count unchanged.

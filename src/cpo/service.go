@@ -5590,6 +5590,9 @@ func (service *Service) ListChargersWithQuery(
 		pattern := "%" + query.Search + "%"
 		databaseQuery = databaseQuery.Where("chargers.charger_id ILIKE ? OR chargers.charger_name ILIKE ? OR chargers.vendor ILIKE ? OR chargers.model ILIKE ?", pattern, pattern, pattern, pattern)
 	}
+	if query.UsageScope != "" {
+		databaseQuery = databaseQuery.Where("chargers.usage_scope = ?", query.UsageScope)
+	}
 	if query.MinAverageRating != nil {
 		databaseQuery = databaseQuery.Where("rating_aggregate.average_rating >= ?", *query.MinAverageRating)
 	}
@@ -5702,6 +5705,10 @@ func (service *Service) ListChargersWithQuery(
 }
 
 func validateChargerListQuery(query *ChargerListQuery) error {
+	query.UsageScope = strings.ToUpper(strings.TrimSpace(query.UsageScope))
+	if query.UsageScope != "" && !constants.ValidChargerUsageScope(query.UsageScope) {
+		return invalid("usage_scope", "usage_scope must be ANY, HUB_ONLY or COW_ONLY.")
+	}
 	query.SortBy = strings.ToLower(strings.TrimSpace(query.SortBy))
 	query.SortOrder = strings.ToLower(strings.TrimSpace(query.SortOrder))
 	if query.SortBy == "" {

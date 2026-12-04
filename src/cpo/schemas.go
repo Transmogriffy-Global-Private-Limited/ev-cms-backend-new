@@ -1192,6 +1192,7 @@ type CustomerRatingListResponse struct {
 // generic TenantListQuery used by unrelated CPO collections.
 type ChargerListQuery struct {
 	TenantListQuery
+	UsageScope       string
 	MinAverageRating *float64
 	MaxAverageRating *float64
 	HasRatings       *bool
