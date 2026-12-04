@@ -130,10 +130,10 @@ func TestCPODriverApplicationAndDocumentRoutesWithPostgreSQL(t *testing.T) {
 		t.Fatalf("submit app2: %v", err)
 	}
 
-	// Issue a Driver bearer token to verify strict plane separation (403 forbidden on CPO routes).
+	// Issue a Driver bearer token to verify strict plane separation (401 on CPO routes).
 	driverSessionID := uuid.New()
 	now := time.Now().UTC()
-	if err := f.database.Exec(`INSERT INTO cow_driver_sessions (id, cpo_id, driver_id, token_version, created_at, last_seen_at, expires_at)
+	if err := f.database.Exec(`INSERT INTO cow_driver_auth_sessions (id, cpo_id, driver_id, token_version, created_at, last_seen_at, expires_at)
         VALUES (?, ?, ?, 1, ?, ?, ?)`, driverSessionID, ten.cpo.ID, driver1.DriverID, now, now, now.Add(time.Hour)).Error; err != nil {
 		t.Fatalf("create driver session: %v", err)
 	}
@@ -190,7 +190,7 @@ func TestCPODriverApplicationAndDocumentRoutesWithPostgreSQL(t *testing.T) {
 	app1Path := base + "/" + app1.ID.String()
 	app2Path := base + "/" + app2.ID.String()
 
-	// 1. All 9 routes: 401 without token and 403 forbidden with Driver token.
+	// 1. All 9 routes: 401 without token and 401 with Driver token.
 	routes := []struct{ method, path string }{
 		{http.MethodGet, base},
 		{http.MethodGet, app1Path},
@@ -206,8 +206,8 @@ func TestCPODriverApplicationAndDocumentRoutesWithPostgreSQL(t *testing.T) {
 		if code, _ := call(r.method, r.path, app, "", nil); code != http.StatusUnauthorized {
 			t.Fatalf("unauthenticated %s %s = %d, want 401", r.method, r.path, code)
 		}
-		if code, _ := call(r.method, r.path, app, driverToken, nil); code != http.StatusForbidden {
-			t.Fatalf("driver token %s %s = %d, want 403", r.method, r.path, code)
+		if code, _ := call(r.method, r.path, app, driverToken, nil); code != http.StatusUnauthorized {
+			t.Fatalf("driver token %s %s = %d, want 401", r.method, r.path, code)
 		}
 	}
 

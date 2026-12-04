@@ -6,14 +6,9 @@ import (
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/auth"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cow"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cpopermissions"
+	cmsmiddleware "github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/middleware"
 	"github.com/gin-gonic/gin"
 )
-
-func noStore(ctx *gin.Context) {
-	ctx.Header("Cache-Control", "no-store")
-	ctx.Header("Pragma", "no-cache")
-	ctx.Next()
-}
 
 func respondStatus(ctx *gin.Context, status int, body any, err error) {
 	if err != nil {
@@ -38,7 +33,7 @@ func RegisterCPORoutes(group *gin.RouterGroup, authService *auth.Service, servic
 	if group == nil || authService == nil || service == nil {
 		return
 	}
-	group.Use(noStore, authService.Authenticate(), auth.RequireCPOAppID())
+	group.Use(cmsmiddleware.NoStore, authService.Authenticate(), auth.RequireCPOAppID())
 
 	perm := func(p string) gin.HandlerFunc { return cow.RequirePermission(service.database, p) }
 
