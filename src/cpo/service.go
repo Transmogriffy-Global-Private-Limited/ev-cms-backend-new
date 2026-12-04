@@ -8997,18 +8997,19 @@ func (service *Service) ListCustomerRatings(
 		return CustomerRatingListResponse{}, invalid("cursor", "created_at uses before and before_id.")
 	}
 	if query.CursorValue != nil {
-		if query.SortBy == "updated_at" {
+		switch query.SortBy {
+		case "updated_at":
 			if _, err := time.Parse(time.RFC3339Nano, *query.CursorValue); err != nil {
 				return CustomerRatingListResponse{}, invalid("cursor_value", "cursor_value must be an RFC3339 timestamp.")
 			}
-		} else if query.SortBy == "station_rating" || query.SortBy == "charger_rating" {
+		case "station_rating", "charger_rating":
 			if *query.CursorValue != "null" {
 				value, err := strconv.Atoi(*query.CursorValue)
 				if err != nil || value < 1 || value > 5 {
 					return CustomerRatingListResponse{}, invalid("cursor_value", "cursor_value must be null or a rating integer between 1 and 5.")
 				}
 			}
-		} else {
+		default:
 			value, err := strconv.Atoi(*query.CursorValue)
 			if err != nil || value < 1 || value > 5 {
 				return CustomerRatingListResponse{}, invalid("cursor_value", "cursor_value must be a rating integer between 1 and 5.")
