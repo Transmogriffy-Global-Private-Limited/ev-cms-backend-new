@@ -341,9 +341,17 @@ func (service *Service) StartCharging(ctx context.Context, principal Principal, 
 	if err != nil {
 		return ChargingStartResponse{}, err
 	}
-	if charger.HubID == nil {
-		return ChargingStartResponse{}, &APIError{http.StatusConflict, "charger_not_available", "The charger is not available for a new session."}
+	site, err := resolveChargingSite(charger)
+	if err != nil {
+		return ChargingStartResponse{}, err
 	}
+	return service.admitChargingStart(ctx, principal, request, charger, site, correlationID)
+}
+
+// admitChargingStart is the shared admission path for every charging site:
+// availability, live state, wallet hold, limits, start intent, HAL command.
+// Site-specific commercial rules come only from the resolved site.
+func (service *Service) admitChargingStart(ctx context.Context, principal Principal, request ChargingStartRequest, charger models.Charger, site chargingSite, correlationID string) (ChargingStartResponse, error) {
 	if charger.Status != constants.ChargerStatusActive {
 		return ChargingStartResponse{}, &APIError{http.StatusConflict, "charger_not_available", "The charger is not available for a new session."}
 	}
@@ -445,7 +453,7 @@ func (service *Service) StartCharging(ctx context.Context, principal Principal, 
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&settings, "cpo_id = ?", principal.CPOID).Error; err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 			return fmt.Errorf("load CPO wallet policy: %w", err)
 		}
-		tariff, tariffOK, err := resolveEffectiveTariff(tx, principal.CPOID, principal.Customer.UserGroupID, &charger.ID, charger.HubID, now)
+		tariff, tariffOK, err := site.resolveTariff(tx, principal, now)
 		if err != nil {
 			return startChargingTariffResolutionError(err)
 		}
@@ -456,12 +464,9 @@ func (service *Service) StartCharging(ctx context.Context, principal Principal, 
 		if err != nil {
 			return &APIError{http.StatusConflict, "unsupported_tariff_pricing", "The selected tariff does not have supported pricing semantics."}
 		}
-		gst, gstOK, err := resolveActiveHubGST(tx, principal.CPOID, *charger.HubID)
+		gst, err := site.resolveGST(tx, principal)
 		if err != nil {
 			return err
-		}
-		if !gstOK {
-			return &APIError{http.StatusConflict, "hub_gst_unavailable", "An active GST profile is required on this charger's hub."}
 		}
 		reservedBalance, err := outstandingWalletHolds(tx, wallet.ID)
 		if err != nil {
@@ -485,7 +490,7 @@ func (service *Service) StartCharging(ctx context.Context, principal Principal, 
 			}
 			return &APIError{http.StatusConflict, "insufficient_wallet_balance", "The wallet balance is insufficient for charging."}
 		}
-		intent = models.ChargingStartIntent{ID: intentID, TraceID: &traceID, CPOID: principal.CPOID, CustomerID: principal.CustomerID, ChargerID: charger.ID, ConnectorID: connector.ID, WalletID: wallet.ID, TariffID: tariff.ID, Status: constants.StartIntentStatusRequested, CredentialHash: hash, CredentialExpiresAt: now.Add(chargingCredentialLifetime), CommandExpiresAt: now.Add(chargingCommandLifetime), LimitType: effectiveLimit.Type, RequestedLimitValue: effectiveLimit.RequestedValue, EnergyLimitWh: effectiveLimit.EnergyLimitWh, EnergyLimitSource: effectiveLimit.EnergyLimitSource, MaxDurationSeconds: effectiveLimit.MaxDurationSeconds, DurationLimitSource: effectiveLimit.DurationLimitSource, TariffSnapshot: pricing.snapshot(tariff), TaxSnapshot: taxSnapshot(*charger.HubID, gst), CreatedAt: now, UpdatedAt: now}
+		intent = models.ChargingStartIntent{ID: intentID, TraceID: &traceID, CPOID: principal.CPOID, CustomerID: principal.CustomerID, ChargerID: charger.ID, ConnectorID: connector.ID, WalletID: wallet.ID, TariffID: tariff.ID, Status: constants.StartIntentStatusRequested, CredentialHash: hash, CredentialExpiresAt: now.Add(chargingCredentialLifetime), CommandExpiresAt: now.Add(chargingCommandLifetime), LimitType: effectiveLimit.Type, RequestedLimitValue: effectiveLimit.RequestedValue, EnergyLimitWh: effectiveLimit.EnergyLimitWh, EnergyLimitSource: effectiveLimit.EnergyLimitSource, MaxDurationSeconds: effectiveLimit.MaxDurationSeconds, DurationLimitSource: effectiveLimit.DurationLimitSource, TariffSnapshot: pricing.snapshot(tariff), TaxSnapshot: site.taxSnapshot(gst), CreatedAt: now, UpdatedAt: now}
 		if err := tx.Create(&intent).Error; err != nil {
 			return err
 		}

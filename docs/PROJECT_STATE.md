@@ -2675,3 +2675,7 @@ Main `a287ab2` (slice 6, migration head `000089`, 333 operations) is on GitHub (
 ## 2026-12-04 - CoW Zone pricing and Roaming policy candidate source only
 
 Main `c091f4b` (slice 7, migration head `000090`, 335 operations). Slice 8 proposes migration `000091` (Zone price sheets, versions, slabs, Roaming policies) and CPO staff machinery in `src/cowpricing`; OpenAPI stays at 335. Nothing in slice 8 is deployed. See `contracts/api/cow-zone-pricing.md`.
+
+## 2026-12-04 - CoW customer availability and charging site seam candidate source only
+
+Main `a4993c5` (migration head `000091`, 366 operations). Adds customer `GET /api/v1/app/cow/availability` (367 operations, no migration) and refactors customer start charging behind a HUB-only charging site seam with no behaviour change. Hub chargers charge exactly as before. Not deployed. See `contracts/api/cow-customer-availability.md`.

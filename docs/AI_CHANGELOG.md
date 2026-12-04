@@ -4637,3 +4637,9 @@ Prepared additive migration 000090 (`cow_unit_driver_assignments`: one live assi
 ## 2026-12-04 - CoW Zone pricing and Roaming policy source package (CoW slice 8, not published/deployed)
 
 Prepared additive migration 000091 (Zone price sheets per mode with immutable scheduled versions, customer-group overrides, ROAMING visit fees and distance slabs, CPO-wide and per-Zone Roaming policy, guarded DOWN), CPO staff machinery and internal resolvers in `src/cowpricing` (`ResolveZonePrice`, `ResolveRoamingPolicy`, `ZoneReadinessAt`), route helpers, and unit plus disposable PostgreSQL tests. Existing `tariffs` and hub pricing untouched. OpenAPI stays at 335 operations. See `contracts/api/cow-zone-pricing.md`.
+
+## 2026-12-04 - CoW customer availability and charging site seam (CoW slices 9 and 10, not published/deployed)
+
+Slice 9: customer app `GET /api/v1/app/cow/availability` returns `200 {"module":"cow","available":true|false}` (never 403 when CoW is off). The CPO-active + customer-active + CoW grant check moved into one helper (`cowCustomerAvailable`) shared with the CoW address routes. OpenAPI 367 operations (new tag `App User CoW` in the Customers group). Contract `contracts/api/cow-customer-availability.md`.
+
+Slice 10: pure refactor of customer `StartCharging` into `resolveChargingSite` (tariff targets, GST profile, tax snapshot; HUB only) plus a shared `admitChargingStart` (`src/customerauth/charging_site.go`). No behaviour, schema or contract change; existing charging tests unchanged and passing. A CoW Zone site is added beside the hub in a later slice.
