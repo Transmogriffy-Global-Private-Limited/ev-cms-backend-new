@@ -970,6 +970,243 @@ paths:
         "409": {description: "Unit version or not-in-zone conflict", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
         "500": {$ref: "#/components/responses/InternalError"}
 
+  /api/v1/cpo/cow/units/{unit_id}/telemetry:
+    post:
+      tags: [CPO Operations - CoW Fleet]
+      operationId: recordCPOCowUnitTelemetry
+      summary: Record a manual position or battery telemetry reading for a CoW unit
+      description: "Requires `cow.fleet.maintenance`, an active CPO, and an enabled CoW module grant. Errors: 400 `invalid_request`, `empty_reading`, `invalid_position`, `invalid_accuracy`, `invalid_battery`, `battery_above_capacity`, `invalid_observed_at`, `invalid_note`; 404 `unit_not_found`; 409 `unit_retired`, `observed_before_unit`."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - name: unit_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CoWUnitTelemetryRequest"}
+      responses:
+        "201": {description: Recorded CoW unit telemetry reading, content: {application/json: {schema: {$ref: "#/components/schemas/CoWUnitTelemetryReading"}}}}
+        "400": {description: "Invalid telemetry reading request", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {description: "Unit not found", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "409": {description: "Unit retired or observed_at before unit creation", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+    get:
+      tags: [CPO Operations - CoW Fleet]
+      operationId: getCPOCowUnitTelemetry
+      summary: Get latest position and battery telemetry for a CoW unit
+      description: "Requires `cow.fleet.read`, an active CPO, and an enabled CoW module grant. Errors: 404 `unit_not_found`."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - name: unit_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "200": {description: Latest CoW unit position and battery telemetry, content: {application/json: {schema: {$ref: "#/components/schemas/CPOCowUnitTelemetryView"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {description: "Unit not found", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/cpo/cow/units/{unit_id}/telemetry/history:
+    get:
+      tags: [CPO Operations - CoW Fleet]
+      operationId: listCPOCowUnitTelemetryHistory
+      summary: List paginated telemetry history for a CoW unit
+      description: "Requires `cow.fleet.read`, an active CPO, and an enabled CoW module grant. Errors: 400 `invalid_from`, `invalid_to`, `invalid_kind`, `invalid_time_range`, `invalid_limit`, `invalid_cursor`; 404 `unit_not_found`."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - name: unit_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - name: kind
+          in: query
+          schema: {type: string, enum: [POSITION, BATTERY]}
+        - name: from
+          in: query
+          schema: {type: string, format: date-time}
+        - name: to
+          in: query
+          schema: {type: string, format: date-time}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 25}
+        - name: cursor
+          in: query
+          schema: {type: string}
+      responses:
+        "200": {description: Paginated CoW unit telemetry history, content: {application/json: {schema: {$ref: "#/components/schemas/CPOCowTelemetryHistoryPage"}}}}
+        "400": {description: "Invalid telemetry history query", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {description: "Unit not found", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/cpo/cow/telemetry:
+    get:
+      tags: [CPO Operations - CoW Fleet]
+      operationId: listCPOCowFleetTelemetry
+      summary: List latest telemetry overview across the CPO's CoW fleet
+      description: "Requires `cow.fleet.read`, an active CPO, and an enabled CoW module grant. Errors: 400 `invalid_zone_id`, `invalid_needs_update`, `invalid_low_battery`, `invalid_status`, `invalid_query`, `invalid_limit`, `invalid_cursor`."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - name: status
+          in: query
+          schema: {type: array, items: {type: string, enum: [ACTIVE, MAINTENANCE, RETIRED]}}
+          style: form
+          explode: true
+        - name: zone_id
+          in: query
+          schema: {type: string, format: uuid}
+        - name: needs_update
+          in: query
+          schema: {type: boolean}
+        - name: low_battery
+          in: query
+          schema: {type: boolean}
+        - name: q
+          in: query
+          schema: {type: string, maxLength: 200}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 25}
+        - name: cursor
+          in: query
+          schema: {type: string}
+      responses:
+        "200": {description: Paginated fleet telemetry overview, content: {application/json: {schema: {$ref: "#/components/schemas/CPOCowFleetTelemetryPage"}}}}
+        "400": {description: "Invalid fleet telemetry query", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/cpo/cow/units/{unit_id}/driver:
+    post:
+      tags: [CPO Operations - CoW Fleet]
+      operationId: assignCPOCowUnitDriver
+      summary: Assign an active driver to an active CoW unit
+      description: "Requires `cow.fleet.assign`, an active CPO, and an enabled CoW module grant. Errors: 400 `invalid_request`, `invalid_driver_id`, `invalid_note`; 404 `unit_not_found`, `driver_not_found`; 409 `unit_not_active`, `unit_retired`, `driver_not_active`, `unit_already_has_driver`, `driver_already_assigned`."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - name: unit_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CoWUnitAssignDriverRequest"}
+      responses:
+        "200": {description: Assigned CoW unit driver, content: {application/json: {schema: {$ref: "#/components/schemas/CoWUnitDriverView"}}}}
+        "400": {description: "Invalid driver assignment request", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {description: "Unit or driver not found", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "409": {description: "Unit or driver status or assignment conflict", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+    get:
+      tags: [CPO Operations - CoW Fleet]
+      operationId: getCPOCowUnitDriver
+      summary: Get the current driver assignment of a CoW unit
+      description: "Requires `cow.fleet.read`, an active CPO, and an enabled CoW module grant. Errors: 404 `unit_not_found`."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - name: unit_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "200": {description: Current driver assignment for CoW unit, content: {application/json: {schema: {$ref: "#/components/schemas/CoWUnitDriverView"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {description: "Unit not found", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/cpo/cow/units/{unit_id}/driver/unassign:
+    post:
+      tags: [CPO Operations - CoW Fleet]
+      operationId: unassignCPOCowUnitDriver
+      summary: Unassign the current driver from a CoW unit
+      description: "Requires `cow.fleet.assign`, an active CPO, and an enabled CoW module grant. Errors: 400 `invalid_request`, `invalid_assignment_id`, `invalid_reason`; 404 `unit_not_found`; 409 `unit_has_no_driver`, `assignment_changed`."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - name: unit_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CoWUnitUnassignDriverRequest"}
+      responses:
+        "200": {description: Unassigned CoW unit driver, content: {application/json: {schema: {$ref: "#/components/schemas/CoWUnitDriverView"}}}}
+        "400": {description: "Invalid driver unassign request", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {description: "Unit not found", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "409": {description: "Unit has no active driver or assignment changed", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/cpo/cow/units/{unit_id}/driver/history:
+    get:
+      tags: [CPO Operations - CoW Fleet]
+      operationId: listCPOCowUnitDriverHistory
+      summary: List paginated driver assignment history for a CoW unit
+      description: "Requires `cow.fleet.read`, an active CPO, and an enabled CoW module grant. Errors: 400 `invalid_limit`, `invalid_cursor`; 404 `unit_not_found`."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - name: unit_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 25}
+        - name: cursor
+          in: query
+          schema: {type: string}
+      responses:
+        "200": {description: Paginated CoW unit driver assignment history, content: {application/json: {schema: {$ref: "#/components/schemas/CoWUnitDriverAssignmentPage"}}}}
+        "400": {description: "Bad limit or cursor", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {description: "Unit not found", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/cpo/cow/drivers/{driver_id}/units/history:
+    get:
+      tags: [CPO Operations - CoW Fleet]
+      operationId: listCPOCowDriverUnitHistory
+      summary: List paginated unit assignment history for a CoW driver
+      description: "Requires `cow.fleet.read`, an active CPO, and an enabled CoW module grant. Errors: 400 `invalid_limit`, `invalid_cursor`; 404 `driver_not_found`."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - name: driver_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 25}
+        - name: cursor
+          in: query
+          schema: {type: string}
+      responses:
+        "200": {description: Paginated CoW driver unit assignment history, content: {application/json: {schema: {$ref: "#/components/schemas/CoWUnitDriverAssignmentPage"}}}}
+        "400": {description: "Bad limit or cursor", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {description: "Driver not found", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+
   /api/v1/cpo/support:
     get:
       tags: [CPO Operations - Account & Notifications]
@@ -15861,4 +16098,141 @@ components:
         items:
           type: array
           items: {$ref: "#/components/schemas/CPOCowUnitHistoryView"}
+        next_cursor: {type: string, nullable: true}
+    CPOCowUnitTelemetryView:
+      type: object
+      additionalProperties: false
+      required: [unit_id, unit_code, unit_status, assigned_zone, position, battery, needs_update, stale_after_seconds, low_battery_percent]
+      properties:
+        unit_id: {type: string, format: uuid}
+        unit_code: {type: string}
+        unit_status: {type: string, enum: [ACTIVE, MAINTENANCE, RETIRED]}
+        assigned_zone:
+          type: object
+          nullable: true
+          additionalProperties: false
+          required: [id, name, status, operating_mode]
+          properties:
+            id: {type: string, format: uuid}
+            name: {type: string}
+            status: {type: string}
+            operating_mode: {type: string, enum: [FIXED, ROAMING]}
+        position:
+          type: object
+          nullable: true
+          additionalProperties: false
+          required: [latitude, longitude, accuracy_meters, zone, reading_id, source, observed_at, age_seconds, stale, inside_assigned_zone, assigned_zone_distance_km]
+          properties:
+            latitude: {type: number}
+            longitude: {type: number}
+            accuracy_meters: {type: number, nullable: true}
+            zone:
+              type: object
+              nullable: true
+              additionalProperties: false
+              required: [id, name, version]
+              properties:
+                id: {type: string, format: uuid}
+                name: {type: string}
+                version: {type: integer, format: int64}
+            reading_id: {type: string, format: uuid}
+            source: {type: string, enum: [MANUAL_OPERATOR, DRIVER_APP]}
+            observed_at: {type: string, format: date-time}
+            age_seconds: {type: integer, format: int64}
+            stale: {type: boolean}
+            inside_assigned_zone: {type: boolean, nullable: true}
+            assigned_zone_distance_km: {type: number, nullable: true}
+        battery:
+          type: object
+          nullable: true
+          additionalProperties: false
+          required: [percent, kwh, capacity_kwh, reading_id, source, observed_at, age_seconds, stale, low]
+          properties:
+            percent: {type: number}
+            kwh: {type: number}
+            capacity_kwh: {type: number}
+            reading_id: {type: string, format: uuid}
+            source: {type: string, enum: [MANUAL_OPERATOR, DRIVER_APP]}
+            observed_at: {type: string, format: date-time}
+            age_seconds: {type: integer, format: int64}
+            stale: {type: boolean}
+            low: {type: boolean}
+        needs_update: {type: boolean}
+        stale_after_seconds: {type: integer, format: int64}
+        low_battery_percent: {type: number}
+    CPOCowTelemetryHistoryPage:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/CoWUnitTelemetryReading"}
+        next_cursor: {type: string, nullable: true}
+    CPOCowFleetTelemetryPage:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/CPOCowUnitTelemetryView"}
+        next_cursor: {type: string, nullable: true}
+    CoWUnitAssignDriverRequest:
+      type: object
+      additionalProperties: false
+      required: [driver_id]
+      properties:
+        driver_id: {type: string, format: uuid}
+        note: {type: string, maxLength: 500}
+    CoWUnitUnassignDriverRequest:
+      type: object
+      additionalProperties: false
+      required: [assignment_id]
+      properties:
+        assignment_id: {type: string, format: uuid}
+        reason: {type: string, maxLength: 500}
+    CoWUnitDriverAssignment:
+      type: object
+      additionalProperties: false
+      required: [id, unit_id, unit_code, driver, assigned_at, assigned_by_user_id, note, ended_at, ended_by_user_id, end_reason, end_note]
+      properties:
+        id: {type: string, format: uuid}
+        unit_id: {type: string, format: uuid}
+        unit_code: {type: string}
+        driver:
+          type: object
+          additionalProperties: false
+          required: [id, full_name, roster_status]
+          properties:
+            id: {type: string, format: uuid}
+            full_name: {type: string}
+            roster_status: {type: string, enum: [ACTIVE, SUSPENDED]}
+        assigned_at: {type: string, format: date-time}
+        assigned_by_user_id: {type: string, format: uuid}
+        note: {type: string, nullable: true}
+        ended_at: {type: string, format: date-time, nullable: true}
+        ended_by_user_id: {type: string, format: uuid, nullable: true}
+        end_reason: {type: string, nullable: true, enum: [UNASSIGNED, UNIT_RETIRED, DRIVER_SUSPENDED]}
+        end_note: {type: string, nullable: true}
+    CoWUnitDriverView:
+      type: object
+      additionalProperties: false
+      required: [unit_id, unit_code, unit_status, assignment]
+      properties:
+        unit_id: {type: string, format: uuid}
+        unit_code: {type: string}
+        unit_status: {type: string, enum: [ACTIVE, MAINTENANCE, RETIRED]}
+        assignment:
+          nullable: true
+          allOf:
+            - {$ref: "#/components/schemas/CoWUnitDriverAssignment"}
+    CoWUnitDriverAssignmentPage:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/CoWUnitDriverAssignment"}
         next_cursor: {type: string, nullable: true}

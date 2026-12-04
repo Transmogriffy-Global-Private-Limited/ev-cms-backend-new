@@ -272,3 +272,246 @@ func TestCPOFleetAndZonesRoutesWithPostgreSQL(t *testing.T) {
 		t.Fatalf("cross-CPO GET /zones/{id} = %d %v, want 404 zone_not_found", code, body)
 	}
 }
+
+func TestCPOTelemetryAndDriverAssignmentRoutesWithPostgreSQL(t *testing.T) {
+	t.Parallel()
+	gin.SetMode(gin.TestMode)
+
+	f := newFixture(t)
+	ten := f.tenant(true)
+	otherTen := f.tenant(true)
+	unit, _ := f.unit(ten, "COW-RT-1")
+	retireUnit, _ := f.unit(ten, "COW-RT-2")
+	driver, _ := f.onDutyDriver(ten)
+	otherDriver, _ := f.onDutyDriver(otherTen)
+
+	tokens, err := security.NewTokenManager(
+		"cow-fleet-test",
+		"cow-fleet-test-api",
+		15*time.Minute,
+		[]byte(strings.Repeat("s", 32)),
+		[]byte(strings.Repeat("e", 32)),
+	)
+	if err != nil {
+		t.Fatalf("create token manager: %v", err)
+	}
+	authService, err := auth.NewService(
+		f.database,
+		config.Auth{
+			Issuer:          "cow-fleet-test",
+			Audience:        "cow-fleet-test-api",
+			AccessTTL:       15 * time.Minute,
+			SessionTTL:      time.Hour,
+			RateLimitWindow: time.Minute,
+			RateLimitMax:    100,
+		},
+		false,
+		nil,
+		tokens,
+	)
+	if err != nil {
+		t.Fatalf("create auth service: %v", err)
+	}
+
+	issueToken := func(p auth.Principal) string {
+		now := time.Now().UTC()
+		sessionID := uuid.New()
+		session := models.AuthSession{
+			ID:           sessionID,
+			UserID:       p.UserID,
+			Scope:        constants.AuthScopeCPO,
+			CPOID:        p.CPOID,
+			Role:         p.Role,
+			TokenVersion: 1,
+			CreatedAt:    now,
+			LastSeenAt:   now,
+			ExpiresAt:    now.Add(time.Hour),
+		}
+		if err := f.database.Create(&session).Error; err != nil {
+			t.Fatalf("create staff session: %v", err)
+		}
+		tok, _, err := tokens.Issue(now, p.UserID, sessionID, constants.AuthScopeCPO, p.CPOID, p.Role, 1)
+		if err != nil {
+			t.Fatalf("issue staff token: %v", err)
+		}
+		return tok
+	}
+
+	ownerToken := issueToken(ten.owner)
+	otherOwnerToken := issueToken(otherTen.owner)
+	viewerToken := issueToken(f.staff(ten.cpo.ID, constants.CPORoleViewer))
+	noReadToken := issueToken(f.staff(ten.cpo.ID, constants.CPORoleViewer, cpopermissions.CowFleetRead))
+	noAssignToken := issueToken(f.staff(ten.cpo.ID, constants.CPORoleAdmin, cpopermissions.CowFleetAssign))
+
+	router := gin.New()
+	RegisterCPORoutes(router.Group("/api/v1/cpo/cow"), authService, f.service)
+
+	call := func(method, path, appID, bearer string, body any) (int, map[string]any) {
+		var payload []byte
+		if body != nil {
+			b, err := json.Marshal(body)
+			if err != nil {
+				t.Fatalf("marshal request body: %v", err)
+			}
+			payload = b
+		}
+		req := httptest.NewRequest(method, path, bytes.NewReader(payload))
+		if body != nil {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		if bearer != "" {
+			req.Header.Set("Authorization", "Bearer "+bearer)
+		}
+		if appID != "" {
+			req.Header.Set("X-CPO-App-ID", appID)
+		}
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		var decoded map[string]any
+		_ = json.Unmarshal(rec.Body.Bytes(), &decoded)
+		if rec.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("%s %s missing Cache-Control: no-store", method, path)
+		}
+		return rec.Code, decoded
+	}
+	errorCode := func(body map[string]any) string {
+		if e, ok := body["error"].(map[string]any); ok {
+			c, _ := e["code"].(string)
+			return c
+		}
+		return ""
+	}
+
+	app := ten.cpo.AppID
+	unitPath := "/api/v1/cpo/cow/units/" + unit.ID.String()
+
+	// Auth & permissions across telemetry and driver assignment routes.
+	if code, _ := call(http.MethodPost, unitPath+"/telemetry", app, "", map[string]any{"battery_percent": 80}); code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated POST /telemetry = %d, want 401", code)
+	}
+	if code, _ := call(http.MethodPost, unitPath+"/telemetry", app, viewerToken, map[string]any{"battery_percent": 80}); code != http.StatusForbidden {
+		t.Fatalf("viewer POST /telemetry = %d, want 403", code)
+	}
+	if code, _ := call(http.MethodGet, unitPath+"/telemetry", app, noReadToken, nil); code != http.StatusForbidden {
+		t.Fatalf("noRead GET /units/{id}/telemetry = %d, want 403", code)
+	}
+	if code, _ := call(http.MethodGet, "/api/v1/cpo/cow/telemetry", app, noReadToken, nil); code != http.StatusForbidden {
+		t.Fatalf("noRead GET /telemetry = %d, want 403", code)
+	}
+	if code, _ := call(http.MethodPost, unitPath+"/driver", app, noAssignToken, map[string]any{"driver_id": driver.DriverID.String()}); code != http.StatusForbidden {
+		t.Fatalf("noAssign POST /driver = %d, want 403", code)
+	}
+	if code, _ := call(http.MethodPost, unitPath+"/driver/unassign", app, noAssignToken, map[string]any{"assignment_id": uuid.NewString()}); code != http.StatusForbidden {
+		t.Fatalf("noAssign POST /driver/unassign = %d, want 403", code)
+	}
+
+	// Telemetry write & reads.
+	if code, body := call(http.MethodPost, unitPath+"/telemetry", app, ownerToken, map[string]any{"unknown_field": true}); code != http.StatusBadRequest || errorCode(body) != "invalid_request" {
+		t.Fatalf("unknown field POST /telemetry = %d %v, want 400 invalid_request", code, body)
+	}
+	if code, body := call(http.MethodPost, unitPath+"/telemetry", app, ownerToken, map[string]any{}); code != http.StatusBadRequest || errorCode(body) != "empty_reading" {
+		t.Fatalf("empty POST /telemetry = %d %v, want 400 empty_reading", code, body)
+	}
+	if code, body := call(http.MethodPost, unitPath+"/telemetry", app, ownerToken, map[string]any{"latitude": 0, "longitude": 0}); code != http.StatusBadRequest || errorCode(body) != "invalid_position" {
+		t.Fatalf("(0,0) POST /telemetry = %d %v, want 400 invalid_position", code, body)
+	}
+
+	code, reading := call(http.MethodPost, unitPath+"/telemetry", app, ownerToken, map[string]any{
+		"latitude":        22.5726,
+		"longitude":       88.3639,
+		"accuracy_meters": 12.5,
+		"battery_percent": 78.5,
+		"note":            "Manual check",
+	})
+	if code != http.StatusCreated || reading["source"] != SourceManualOperator {
+		t.Fatalf("POST /telemetry = %d %v, want 201 MANUAL_OPERATOR", code, reading)
+	}
+
+	if code, view := call(http.MethodGet, unitPath+"/telemetry", app, viewerToken, nil); code != http.StatusOK || view["position"] == nil || view["battery"] == nil {
+		t.Fatalf("GET /units/{id}/telemetry = %d %v", code, view)
+	}
+	if code, hist := call(http.MethodGet, unitPath+"/telemetry/history?kind=POSITION", app, viewerToken, nil); code != http.StatusOK || len(hist["items"].([]any)) != 1 {
+		t.Fatalf("GET /units/{id}/telemetry/history = %d %v", code, hist)
+	}
+	if code, fleet := call(http.MethodGet, "/api/v1/cpo/cow/telemetry", app, viewerToken, nil); code != http.StatusOK || len(fleet["items"].([]any)) < 1 {
+		t.Fatalf("GET /telemetry = %d %v", code, fleet)
+	}
+
+	// Telemetry query & retired validation.
+	if code, body := call(http.MethodGet, unitPath+"/telemetry/history?from=not-a-time", app, viewerToken, nil); code != http.StatusBadRequest || errorCode(body) != "invalid_from" {
+		t.Fatalf("bad from = %d %v, want 400 invalid_from", code, body)
+	}
+	if code, body := call(http.MethodGet, unitPath+"/telemetry/history?kind=FOO", app, viewerToken, nil); code != http.StatusBadRequest || errorCode(body) != "invalid_kind" {
+		t.Fatalf("bad kind = %d %v, want 400 invalid_kind", code, body)
+	}
+	if code, body := call(http.MethodGet, "/api/v1/cpo/cow/telemetry?zone_id=not-a-uuid", app, viewerToken, nil); code != http.StatusBadRequest || errorCode(body) != "invalid_zone_id" {
+		t.Fatalf("bad zone_id = %d %v, want 400 invalid_zone_id", code, body)
+	}
+	if code, body := call(http.MethodGet, "/api/v1/cpo/cow/telemetry?needs_update=maybe", app, viewerToken, nil); code != http.StatusBadRequest || errorCode(body) != "invalid_needs_update" {
+		t.Fatalf("bad needs_update = %d %v, want 400 invalid_needs_update", code, body)
+	}
+	if code, _ := call(http.MethodPost, "/api/v1/cpo/cow/units/"+retireUnit.ID.String()+"/retire", app, ownerToken, map[string]any{"expected_version": 1, "reason": "Retire for telemetry test"}); code != http.StatusOK {
+		t.Fatalf("retire unit = %d, want 200", code)
+	}
+	if code, body := call(http.MethodPost, "/api/v1/cpo/cow/units/"+retireUnit.ID.String()+"/telemetry", app, ownerToken, map[string]any{"battery_percent": 50}); code != http.StatusConflict || errorCode(body) != "unit_retired" {
+		t.Fatalf("POST /telemetry retired = %d %v, want 409 unit_retired", code, body)
+	}
+
+	// Driver assignment flow.
+	if code, emptyView := call(http.MethodGet, unitPath+"/driver", app, viewerToken, nil); code != http.StatusOK || emptyView["assignment"] != nil {
+		t.Fatalf("initial GET /driver = %d %v, want null assignment", code, emptyView)
+	}
+	if code, body := call(http.MethodPost, unitPath+"/driver", app, ownerToken, map[string]any{"extra": true}); code != http.StatusBadRequest || errorCode(body) != "invalid_request" {
+		t.Fatalf("unknown field POST /driver = %d %v, want 400 invalid_request", code, body)
+	}
+	if code, body := call(http.MethodPost, unitPath+"/driver", app, ownerToken, map[string]any{}); code != http.StatusBadRequest || errorCode(body) != "invalid_driver_id" {
+		t.Fatalf("missing driver_id POST /driver = %d %v, want 400 invalid_driver_id", code, body)
+	}
+
+	code, assignedView := call(http.MethodPost, unitPath+"/driver", app, ownerToken, map[string]any{
+		"driver_id": driver.DriverID.String(),
+		"note":      "Morning shift",
+	})
+	if code != http.StatusOK || assignedView["assignment"] == nil {
+		t.Fatalf("POST /driver = %d %v, want 200 with assignment", code, assignedView)
+	}
+	assignmentMap := assignedView["assignment"].(map[string]any)
+	assignmentID := assignmentMap["id"].(string)
+
+	if code, body := call(http.MethodPost, unitPath+"/driver", app, ownerToken, map[string]any{"driver_id": driver.DriverID.String()}); code != http.StatusConflict || errorCode(body) != "unit_already_has_driver" {
+		t.Fatalf("duplicate POST /driver = %d %v, want 409 unit_already_has_driver", code, body)
+	}
+	if code, cur := call(http.MethodGet, unitPath+"/driver", app, viewerToken, nil); code != http.StatusOK || cur["assignment"] == nil {
+		t.Fatalf("GET /driver = %d %v", code, cur)
+	}
+	if code, uHist := call(http.MethodGet, unitPath+"/driver/history", app, viewerToken, nil); code != http.StatusOK || len(uHist["items"].([]any)) != 1 {
+		t.Fatalf("GET /units/{id}/driver/history = %d %v", code, uHist)
+	}
+	if code, dHist := call(http.MethodGet, "/api/v1/cpo/cow/drivers/"+driver.DriverID.String()+"/units/history", app, viewerToken, nil); code != http.StatusOK || len(dHist["items"].([]any)) != 1 {
+		t.Fatalf("GET /drivers/{id}/units/history = %d %v", code, dHist)
+	}
+
+	// Unassign stale/valid & tenant isolation.
+	if code, body := call(http.MethodPost, unitPath+"/driver/unassign", app, ownerToken, map[string]any{"assignment_id": uuid.NewString()}); code != http.StatusConflict || errorCode(body) != "assignment_changed" {
+		t.Fatalf("stale POST /driver/unassign = %d %v, want 409 assignment_changed", code, body)
+	}
+	if code, unassigned := call(http.MethodPost, unitPath+"/driver/unassign", app, ownerToken, map[string]any{"assignment_id": assignmentID, "reason": "Shift complete"}); code != http.StatusOK || unassigned["assignment"] != nil {
+		t.Fatalf("POST /driver/unassign = %d %v, want 200 assignment null", code, unassigned)
+	}
+	if code, body := call(http.MethodPost, unitPath+"/driver/unassign", app, ownerToken, map[string]any{"assignment_id": assignmentID}); code != http.StatusConflict || errorCode(body) != "unit_has_no_driver" {
+		t.Fatalf("second POST /driver/unassign = %d %v, want 409 unit_has_no_driver", code, body)
+	}
+
+	if code, body := call(http.MethodGet, "/api/v1/cpo/cow/units/not-a-uuid/telemetry", app, ownerToken, nil); code != http.StatusNotFound || errorCode(body) != "unit_not_found" {
+		t.Fatalf("bad uuid telemetry = %d %v, want 404 unit_not_found", code, body)
+	}
+	if code, body := call(http.MethodGet, "/api/v1/cpo/cow/drivers/not-a-uuid/units/history", app, ownerToken, nil); code != http.StatusNotFound || errorCode(body) != "driver_not_found" {
+		t.Fatalf("bad uuid driver history = %d %v, want 404 driver_not_found", code, body)
+	}
+	if code, body := call(http.MethodGet, unitPath+"/telemetry", otherTen.cpo.AppID, otherOwnerToken, nil); code != http.StatusNotFound || errorCode(body) != "unit_not_found" {
+		t.Fatalf("cross-CPO telemetry = %d %v, want 404 unit_not_found", code, body)
+	}
+	if code, body := call(http.MethodGet, "/api/v1/cpo/cow/drivers/"+otherDriver.DriverID.String()+"/units/history", app, ownerToken, nil); code != http.StatusNotFound || errorCode(body) != "driver_not_found" {
+		t.Fatalf("cross-CPO driver history = %d %v, want 404 driver_not_found", code, body)
+	}
+}

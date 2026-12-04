@@ -1,6 +1,6 @@
 # CoW Driver-to-Unit assignment and Driver Unit readings (CoW slice 7)
 
-Status: source candidate (2026-12-03). Migration `000090_cow_unit_driver_assignments`. Two new Driver app operations (335 total). CPO staff routes are proposed below for the CPO API team.
+Status: implemented (2026-12-03). Migration `000090_cow_unit_driver_assignments`. Two Driver app operations plus five CPO staff operations (`src/cowfleet/staff_router.go`).
 
 ## Rules
 
@@ -24,9 +24,9 @@ Status: source candidate (2026-12-03). Migration `000090_cow_unit_driver_assignm
 
 Both need a strict Driver session and the matching `X-CPO-App-ID`.
 
-## CPO staff methods (`src/cowfleet/assignments.go`) and proposed routes
+## CPO staff methods (`src/cowfleet/assignments.go`) and implemented routes (`src/cowfleet/staff_router.go`)
 
-| Proposed route | Method | Permission | Answer | Errors |
+| Route | Method | Permission | Answer | Errors |
 | --- | --- | --- | --- | --- |
 | `POST /api/v1/cpo/cow/units/{unit_id}/driver` body `{driver_id, note?}` | `AssignUnitDriver` | `cow.fleet.assign` | 200 `UnitDriverView` | 400 `invalid_driver_id`, `invalid_note`; 404 `unit_not_found`, `driver_not_found`; 409 `unit_not_active`, `unit_retired`, `driver_not_active`, `unit_already_has_driver`, `driver_already_assigned` |
 | `POST /api/v1/cpo/cow/units/{unit_id}/driver/unassign` body `{assignment_id, reason?}` | `UnassignUnitDriver` | `cow.fleet.assign` | 200 `UnitDriverView` (assignment null) | 400 `invalid_assignment_id`, `invalid_reason`; 404 `unit_not_found`; 409 `unit_has_no_driver`, `assignment_changed` |

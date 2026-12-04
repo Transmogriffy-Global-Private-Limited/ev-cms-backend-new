@@ -1,6 +1,6 @@
 # CoW Unit position and battery (CoW slice 6)
 
-Status: source candidate. Migration `000089_cow_unit_telemetry`. No new routes in this slice (OpenAPI stays at 333 operations); the CPO API team adds the 4 routes below.
+Status: CPO HTTP routes implemented in `src/cowfleet/staff_router.go` (4 operations). Migration `000089_cow_unit_telemetry`.
 Package: `src/cowfleet` (`telemetry.go`). No existing table or route changes.
 
 ## Rules (owner, 2026-12-02 and 2026-12-03)
@@ -38,11 +38,11 @@ Route helpers: `UnitIDParam`, `ParseTelemetryHistoryFilter` (400 `invalid_from` 
 
 Audit: `COW_UNIT_TELEMETRY_RECORDED` on entity `cow_unit` (details: `reading_id`, `source`, `observed_at`, `has_position`, `has_battery`, `zone_id`, `battery_percent`; no coordinates).
 
-## Proposed CPO HTTP routes (`/api/v1/cpo/cow`, CPO staff bearer + `X-CPO-App-ID` + `cow.*` permission + CoW grant)
+## CPO HTTP routes (`/api/v1/cpo/cow`, CPO staff bearer + `X-CPO-App-ID` + `cow.*` permission + CoW grant)
 
-| Method & Path | Service method | Success |
-| --- | --- | --- |
-| `POST /units/{unit_id}/telemetry` | `RecordUnitTelemetry` | 201 `TelemetryReadingView` |
-| `GET /units/{unit_id}/telemetry` | `GetUnitTelemetry` | 200 `UnitTelemetryView` |
-| `GET /units/{unit_id}/telemetry/history` | `ListUnitTelemetryHistory` | 200 `TelemetryHistoryPage` |
-| `GET /telemetry` | `ListFleetTelemetry` | 200 `FleetTelemetryPage` |
+| Method & Path | Service method | Permission | Success |
+| --- | --- | --- | --- |
+| `POST /units/{unit_id}/telemetry` | `RecordUnitTelemetry` | `cow.fleet.maintenance` | 201 `TelemetryReadingView` (`CoWUnitTelemetryReading`) |
+| `GET /units/{unit_id}/telemetry` | `GetUnitTelemetry` | `cow.fleet.read` | 200 `UnitTelemetryView` (`CPOCowUnitTelemetryView`) |
+| `GET /units/{unit_id}/telemetry/history` | `ListUnitTelemetryHistory` | `cow.fleet.read` | 200 `TelemetryHistoryPage` (`CPOCowTelemetryHistoryPage`) |
+| `GET /telemetry` | `ListFleetTelemetry` | `cow.fleet.read` | 200 `FleetTelemetryPage` (`CPOCowFleetTelemetryPage`) |
