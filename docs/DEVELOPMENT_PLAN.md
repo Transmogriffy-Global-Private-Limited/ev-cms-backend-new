@@ -1816,3 +1816,7 @@ CPO staff type in each Unit's position and battery (source MANUAL_OPERATOR) as a
 ## 2026-12-03 - CoW slice 7: Driver-to-Unit assignment (owner)
 
 CPO staff assign one ACTIVE Driver to one ACTIVE Unit; the Driver app reads its Unit and sends that Unit's position and battery (DRIVER_APP) only while on duty. Next: Zone pricing.
+
+## 2026-12-04 - CoW slice 8: Zone pricing and Roaming policy (owner)
+
+Zones are priced per mode in their own `cow_*` tables (hub tariffs untouched); a mode is enabled in a Zone only when it has a price in force. Next: customer CoW availability, then the site seam and CoW Fixed charging.

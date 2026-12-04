@@ -4610,3 +4610,7 @@ Prepared additive migration 000089 (`cow_unit_telemetry`: append-only readings w
 ## 2026-12-03 - CoW Driver-to-Unit assignment source package (CoW slice 7, not published/deployed)
 
 Prepared additive migration 000090 (`cow_unit_driver_assignments`: one live assignment per Unit and per Driver, ended as UNASSIGNED, UNIT_RETIRED or DRIVER_SUSPENDED, guarded DOWN), CPO staff machinery in `src/cowfleet/assignments.go` (`AssignUnitDriver`, `UnassignUnitDriver`, `GetUnitDriver`, `ListUnitDriverHistory`, `ListDriverUnitHistory`), retire and suspend ending the assignment, and two Driver app routes (`GET /api/v1/driver/unit`, `POST /api/v1/driver/unit/telemetry`, assigned and on duty only). OpenAPI 335 operations.
+
+## 2026-12-04 - CoW Zone pricing and Roaming policy source package (CoW slice 8, not published/deployed)
+
+Prepared additive migration 000091 (Zone price sheets per mode with immutable scheduled versions, customer-group overrides, ROAMING visit fees and distance slabs, CPO-wide and per-Zone Roaming policy, guarded DOWN), CPO staff machinery and internal resolvers in `src/cowpricing` (`ResolveZonePrice`, `ResolveRoamingPolicy`, `ZoneReadinessAt`), route helpers, and unit plus disposable PostgreSQL tests. Existing `tariffs` and hub pricing untouched. OpenAPI stays at 335 operations. See `contracts/api/cow-zone-pricing.md`.

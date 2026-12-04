@@ -175,3 +175,7 @@ CPO staff can type in each CoW Unit's position and battery level (source `MANUAL
 ## CoW Driver-to-Unit assignment source candidate (2026-12-03)
 
 CPO staff assign one Driver to one CoW Unit (one at a time on each side, history kept; retiring the Unit or suspending the Driver ends it). The Driver app shows the Driver's assigned Unit (`GET /api/v1/driver/unit`) and sends that Unit's position and battery while on duty (`POST /api/v1/driver/unit/telemetry`, source `DRIVER_APP`). Migration `000090`, 335 operations. CPO staff machinery in `src/cowfleet/assignments.go`; the CPO staff routes are written by the CPO API team from `docs/contracts/api/cow-unit-driver-assignment.md`.
+
+## CoW Zone pricing and Roaming policy source candidate (2026-12-04)
+
+CPO staff price each Zone per mode (FIXED and ROAMING) with versioned, schedulable price sheets: per-unit price (ROAMING per kWh only), customer-group overrides, and for ROAMING the visit fees and straight-line distance slabs. A CPO-wide Roaming policy (no-show wait, arrival geofence, safety buffer, visit-fee switches) with per-Zone overrides. A mode is enabled in a Zone only when it has a price in force (and, for ROAMING, a policy). Migration `000091`, OpenAPI unchanged (335). Machinery in `src/cowpricing`; the CPO staff routes are written by the CPO API team from `docs/contracts/api/cow-zone-pricing.md`.

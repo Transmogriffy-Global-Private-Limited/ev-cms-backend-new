@@ -2671,3 +2671,7 @@ Main `626e2bd` (slice 5 plus the CPO API team's 23 fleet and Zone routes, 333 op
 ## 2026-12-03 - Slice 6 live; CoW Driver-to-Unit assignment candidate source only
 
 Main `a287ab2` (slice 6, migration head `000089`, 333 operations) is on GitHub (owner). Slice 7 proposes migration `000090` (Driver-to-Unit assignments), CPO staff machinery, and two Driver app operations (335). Nothing in slice 7 is deployed. See `contracts/api/cow-unit-driver-assignment.md`.
+
+## 2026-12-04 - CoW Zone pricing and Roaming policy candidate source only
+
+Main `c091f4b` (slice 7, migration head `000090`, 335 operations). Slice 8 proposes migration `000091` (Zone price sheets, versions, slabs, Roaming policies) and CPO staff machinery in `src/cowpricing`; OpenAPI stays at 335. Nothing in slice 8 is deployed. See `contracts/api/cow-zone-pricing.md`.

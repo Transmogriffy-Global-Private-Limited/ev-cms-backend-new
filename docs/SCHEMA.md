@@ -571,3 +571,7 @@ Additive `cow_unit_telemetry` (append-only readings of a CoW Unit): `source` MAN
 ## 2026-12-03 CoW Driver-to-Unit assignment candidate migration 000090
 
 Additive `cow_unit_driver_assignments`: `unit_id` (FK `(cpo_id, unit_id)` to `cow_units`), `driver_id` (FK `(cpo_id, driver_id)` to `cow_driver_workforce`), `assigned_at`, `assigned_by_user_id`, optional `note`; ended rows carry `ended_at`, `end_reason` (`UNASSIGNED` with `ended_by_user_id`, `UNIT_RETIRED`, `DRIVER_SUSPENDED`) and optional `end_note`. Partial unique indexes keep one live (`ended_at IS NULL`) row per Unit and per Driver. DOWN refuses once any row exists.
+
+## 2026-12-04 CoW Zone pricing candidate migration 000091
+
+Additive `cow_zone_price_sheets` (one per Zone + channel FIXED/ROAMING + optional `user_group_id`; partial unique indexes for the default and each group; default always ACTIVE), `cow_zone_price_versions` (immutable, `effective_from`, `price_type`/`units` shape CHECK, ROAMING energy-only CHECK, `transport_fee`/`visit_fee` only on ROAMING defaults), `cow_zone_price_slabs` (`from_meters`, nullable `to_meters`, `minimum_charge`), `cow_roaming_policies` (CPO-wide `zone_id` NULL always ACTIVE, or Zone override) and `cow_roaming_policy_versions`. `tariffs` is unchanged. DOWN refuses once any sheet or policy exists.

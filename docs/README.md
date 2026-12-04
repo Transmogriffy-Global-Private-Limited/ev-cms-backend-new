@@ -146,3 +146,8 @@ checks do not prove live SMTP or future HAL behavior.
 
 - Rules, table, Driver app routes, CPO staff methods and proposed routes: [CoW Driver-to-Unit assignment](contracts/api/cow-unit-driver-assignment.md)
 - Work ledger: [WI-20261203 slice 7](work/active/WI-20261203-cow-unit-driver-assignment-slice7.md)
+
+## CoW Zone pricing and Roaming policy (CoW slice 8, source candidate, not deployed)
+
+- Rules, tables, CPO staff methods and proposed routes: [CoW Zone pricing](contracts/api/cow-zone-pricing.md)
+- Work ledger: [WI-20261204 slice 8](work/active/WI-20261204-cow-zone-pricing-slice8.md)

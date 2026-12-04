@@ -857,3 +857,7 @@ No new CPO staff endpoint in this slice. Drivers authenticate on their own plane
 ## 2026-12-03 CoW Driver-to-Unit assignment: CPO staff machinery ready, routes to be written
 
 `src/cowfleet/assignments.go` adds `AssignUnitDriver`, `UnassignUnitDriver` (`cow.fleet.assign`) and `GetUnitDriver`, `ListUnitDriverHistory`, `ListDriverUnitHistory` (`cow.fleet.read`). Use `cowfleet.DecodeJSON`, `UnitIDParam`, `ParseLimit` and `cowfleet.WriteError`. Proposed routes and error tables: `contracts/api/cow-unit-driver-assignment.md`. `CoWUnitTelemetryRequest` and `CoWUnitTelemetryReading` now exist in OpenAPI and can be reused for the slice 6 staff routes.
+
+## 2026-12-04 CoW Zone pricing and Roaming policy: CPO staff machinery ready, routes to be written
+
+`src/cowpricing` adds price sheets (`ListZonePriceSheets`, `CreatePriceSheet`, `GetPriceSheet`, `PublishPriceVersion`, `ListPriceVersions`, `SetPriceSheetStatus`, `GetZoneReadiness` on `cow.pricing.*`) and the Roaming policy (`GetCPORoamingPolicy`, `PutCPORoamingPolicy`, `GetZoneRoamingPolicy`, `PutZoneRoamingPolicy`, `SetZoneRoamingPolicyStatus`, `ListRoamingPolicyVersions` on `cow.system.settings.*`). Use `cowpricing.DecodeJSON`, `ZoneIDParam`, `SheetIDParam`, `PolicyIDParam`, `ParseLimit`, `ParsePriceSheetFilter` and `cowpricing.WriteError`. Proposed routes and error tables: `contracts/api/cow-zone-pricing.md`.
