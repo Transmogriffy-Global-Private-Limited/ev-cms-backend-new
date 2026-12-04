@@ -215,8 +215,9 @@ without reading Go source.
 The machine-readable equivalent is `../openapi/openapi.yaml`. While the service
 is running:
 
-- interactive Swagger UI: `GET /docs/`
+- interactive Swagger UI: `GET /docs/` (actor selector in the top bar)
 - raw OpenAPI 3.1: `GET /openapi.yaml`
+- one actor's view: `GET /docs/specs/{group}.yaml`
 
 The runtime/spec drift test fails when an implemented method/path is absent from
 OpenAPI or OpenAPI advertises an operation the router does not implement.
@@ -371,8 +372,26 @@ Returns the embedded canonical OpenAPI document as
 ### `GET /docs` and `GET /docs/`
 
 Authentication: none. `/docs` redirects temporarily to `/docs/`. The latter
-serves embedded Swagger UI assets and loads `/openapi.yaml`. No public CDN is
-required.
+serves embedded Swagger UI assets. No public CDN is required.
+
+The Swagger UI top bar has a definition selector with one entry per actor
+group in the contract's `x-tagGroups` (SuperAdmin, CPO, Customers, Drivers,
+System), then "All operations", which loads `/openapi.yaml`. Tags start
+collapsed and a tag filter box is shown. Deep links use the group name, for
+example `/docs/?urls.primaryName=CPO`.
+
+### `GET /docs/specs/{group}.yaml`
+
+Authentication: none. Registered and disabled together with `/docs/`.
+
+Returns one actor view of the embedded contract as
+`application/yaml; charset=utf-8` with `Cache-Control: no-cache`. `{group}` is
+`superadmin`, `cpo`, `customers`, `drivers`, or `system`. A view keeps `info`,
+`servers`, `security`, and all `components`, but only the tags of that group and
+the operations carrying one of them. Views are derived at startup from the same
+embedded file; `/openapi.yaml` stays the only canonical document. Staff
+Authentication appears in both the SuperAdmin and CPO views. Other methods
+return `405`; unknown groups return `404`.
 
 ## 4. Customer/App-User Authentication
 

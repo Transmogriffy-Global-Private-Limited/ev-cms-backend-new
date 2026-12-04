@@ -19,6 +19,11 @@ explorer would fail in restricted or offline development environments.
 - Serve the contract publicly at `/openapi.yaml`.
 - Serve embedded Swagger UI assets at `/docs/`, configured against the
   same-origin specification.
+- Group tags by actor with `x-tagGroups` in the canonical file. Swagger UI
+  has no nested tags, so `/docs/` lists each group as its own definition in
+  the top-bar selector, served from `/docs/specs/{group}.yaml`. Those views
+  are filtered at startup from the embedded file and are never edited or
+  stored separately (2026-12-04).
 - Register the UI and raw-schema routes only when `API_DOCS_ENABLED=true`.
   Preserve `true` as the compatibility default; disabled deployments return
   ordinary `404` responses while application routes remain available.

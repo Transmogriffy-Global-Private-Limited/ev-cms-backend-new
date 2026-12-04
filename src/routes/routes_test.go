@@ -589,6 +589,7 @@ func TestOpenAPIContractMatchesRuntimeRoutesAndServesUI(t *testing.T) {
 		{"/openapi.yaml", http.StatusOK, "openapi: 3.1.0"},
 		{"/docs", http.StatusTemporaryRedirect, ""},
 		{"/docs/", http.StatusOK, "Swagger UI"},
+		{"/docs/specs/cpo.yaml", http.StatusOK, "openapi: 3.1.0"},
 	}
 	for _, test := range tests {
 		recorder := httptest.NewRecorder()
@@ -700,7 +701,7 @@ func TestAPIDocumentationRoutesCanBeDisabled(t *testing.T) {
 	t.Parallel()
 
 	router := New(pingerStub{}, nil, nil, nil, nil, nil, nil, nil, false, false, io.Discard, false)
-	for _, path := range []string{"/docs", "/docs/", "/openapi.yaml"} {
+	for _, path := range []string{"/docs", "/docs/", "/docs/specs/cpo.yaml", "/openapi.yaml"} {
 		recorder := httptest.NewRecorder()
 		request := httptest.NewRequest(http.MethodGet, path, nil)
 		router.ServeHTTP(recorder, request)

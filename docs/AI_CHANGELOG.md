@@ -1,5 +1,11 @@
 # AI Changelog
 
+## 2026-12-04 - Swagger UI grouped by actor
+
+- `docs/contracts/openapi/openapi.yaml`: added `x-tagGroups` (SuperAdmin, CPO, Customers, Drivers, System), reordered the `tags` list by group, and declared the 7 tags operations already used without a declaration (App User Network, App User Vehicles, App User Wallet, App User CoW Service Addresses, CPO Operations - Live, CPO Charger Operations, HAL Trace Integration). No path, operationId, schema, or operation tag changed; still 366 operations.
+- `docs/contracts/openapi/handler.go`: Swagger UI shows its top bar with a definition selector (one entry per group, then "All operations"), tags start collapsed, and the tag filter is on. Per-group views are filtered at startup from the embedded file and served at `GET /docs/specs/{group}.yaml` inside the existing `/docs/` route, so `API_DOCS_ENABLED=false` disables them too. `gopkg.in/yaml.v3` is now a direct dependency (already in go.sum).
+- Tests: `docs/contracts/openapi/handler_test.go` (every used tag declared and grouped; every view validates and every operation is in a view; UI page and views served) and the docs-route checks in `src/routes/routes_test.go`. Docs: administrative HTTP API, ADR 0004, CPO backend handoff.
+
 ## 2026-12-04 - CoW Driver applications and documents: CPO staff HTTP routes (9 operations)
 
 - Added `src/driverapplication/staff_router.go` (`RegisterCPORoutes`) and wired `routes.RegisterCPODriverApplicationRoutes` in `src/routes/routes.go` and `main.go` under `/api/v1/cpo/cow/driver-applications`, exposing all 6 application review endpoints and 3 document download/verify/reject endpoints (`cow.drivers.read`, `cow.drivers.review`).

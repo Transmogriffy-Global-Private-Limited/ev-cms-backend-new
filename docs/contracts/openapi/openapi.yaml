@@ -30,14 +30,8 @@ servers:
   - url: /
     description: Same origin as the API documentation page
 tags:
-  - name: Health
-    description: Process liveness and PostgreSQL readiness.
   - name: Authentication
     description: Password, email OTP, token, password, and session operations.
-  - name: App User Authentication
-    description: Public signup and complete customer credential/session operations.
-  - name: User App
-    description: Customer-owned application resources, including durable customer-to-CPO support.
   - name: Superadmin - Platform CPOs
     description: Platform-superadmin CPO provisioning and lifecycle control.
   - name: Superadmin - Platform Operations
@@ -54,12 +48,32 @@ tags:
     description: Tenant-scoped tariff and GST profile operations.
   - name: CPO Operations - Integrations
     description: CPO ADMIN write-only integration credential management.
-  - name: App Charging
-    description: Customer-owned charging progress, active-session projection, and stop commands. HAL protocol facts are received through a separate service boundary.
   - name: CPO Operations - Charging Sessions
     description: Tenant-scoped charging session operations.
-  - name: HAL Service Integration
-    description: Authenticated OCPP HAL fact receiver. Not callable with a customer or staff bearer.
+  - name: CPO Operations - Live
+    description: Tenant-scoped live fleet summary, live charger state, operational events, and live-session snapshots and streams.
+  - name: CPO Charger Operations
+    description: Tenant-scoped OCPP charger commands (reset, unlock, availability, cache, trigger, configuration) and their durable operation history.
+  - name: CPO Operations - CoW Drivers
+    description: Tenant-scoped CPO staff operations for CoW Driver roster, duty management, and duty policies.
+  - name: CPO Operations - CoW Fleet
+    description: Tenant-scoped CPO staff operations for CoW service zones, service vans, pairable chargers, and CoW units.
+  - name: CPO Operations - CoW Pricing
+    description: Tenant-scoped CPO staff operations for CoW Zone price sheets, pricing readiness, and Roaming policies.
+  - name: App User Authentication
+    description: Public signup and complete customer credential/session operations.
+  - name: User App
+    description: Customer-owned application resources, including durable customer-to-CPO support.
+  - name: App User Network
+    description: Customer discovery and prices of published hubs and chargers, plus favorite hubs and chargers.
+  - name: App User Vehicles
+    description: Customer-owned vehicle records.
+  - name: App User Wallet
+    description: Customer wallet balance, history, and Razorpay recharge order and verification.
+  - name: App Charging
+    description: Customer-owned charging progress, active-session projection, and stop commands. HAL protocol facts are received through a separate service boundary.
+  - name: App User CoW Service Addresses
+    description: Customer-owned CoW service addresses; requires the CPO CoW grant.
   - name: CoW Driver Authentication
     description: CoW Driver login plane (CPO-scoped Driver accounts); requires the CPO CoW grant.
   - name: CoW Driver Application
@@ -68,12 +82,57 @@ tags:
     description: The approved Driver's own work status and duty shifts (start, end, history); requires the CPO CoW grant.
   - name: CoW Driver Units
     description: The Driver's assigned CoW Unit and its position and battery readings, sent while on duty; requires the CPO CoW grant.
-  - name: CPO Operations - CoW Drivers
-    description: Tenant-scoped CPO staff operations for CoW Driver roster, duty management, and duty policies.
-  - name: CPO Operations - CoW Fleet
-    description: Tenant-scoped CPO staff operations for CoW service zones, service vans, pairable chargers, and CoW units.
-  - name: CPO Operations - CoW Pricing
-    description: Tenant-scoped CPO staff operations for CoW Zone price sheets, pricing readiness, and Roaming policies.
+  - name: Health
+    description: Process liveness and PostgreSQL readiness.
+  - name: HAL Service Integration
+    description: Authenticated OCPP HAL fact receiver. Not callable with a customer or staff bearer.
+  - name: HAL Trace Integration
+    description: Authenticated OCPP HAL trace-event receiver. Not callable with a customer or staff bearer.
+# Actor groups shown one level above the tags. Swagger UI at /docs/ offers each
+# group as its own definition in the top-bar selector. Every tag used by an
+# operation must be declared above and listed in at least one group; staff
+# Authentication is shared by SuperAdmin and CPO staff, so it is in both.
+x-tagGroups:
+  - name: SuperAdmin
+    tags:
+      - Authentication
+      - Superadmin - Platform CPOs
+      - Superadmin - Platform Operations
+      - Superadmin - Governance
+      - Superadmin - Manual Subscriptions
+  - name: CPO
+    tags:
+      - Authentication
+      - CPO Operations - Account & Notifications
+      - CPO Operations - Network
+      - CPO Operations - Pricing & Tax
+      - CPO Operations - Integrations
+      - CPO Operations - Charging Sessions
+      - CPO Operations - Live
+      - CPO Charger Operations
+      - CPO Operations - CoW Drivers
+      - CPO Operations - CoW Fleet
+      - CPO Operations - CoW Pricing
+  - name: Customers
+    tags:
+      - App User Authentication
+      - User App
+      - App User Network
+      - App User Vehicles
+      - App User Wallet
+      - App Charging
+      - App User CoW Service Addresses
+  - name: Drivers
+    tags:
+      - CoW Driver Authentication
+      - CoW Driver Application
+      - CoW Driver Duty
+      - CoW Driver Units
+  - name: System
+    tags:
+      - Health
+      - HAL Service Integration
+      - HAL Trace Integration
 
 paths:
   /api/v1/app/addresses:

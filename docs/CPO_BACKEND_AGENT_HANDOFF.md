@@ -180,12 +180,13 @@ total HTTP operations across all planes. Runtime/OpenAPI parity is tested. The
 canonical CMS-side CPO operational capability manual is
 `docs/integrations/cpo-hal-operational-capability-manual.md`.
 
-Swagger UI renders the CPO plane as four adjacent, consistently prefixed
-sections: CPO Operations - Account & Notifications, CPO Operations - Network,
-CPO Operations - Pricing & Tax, and CPO Operations - Integrations. Swagger UI
-supports flat tags rather than a nested parent tag; the shared prefix keeps
-these CPO-only operations together without mixing in platform or User App
-operations.
+Swagger UI groups tags one level higher by actor. The `x-tagGroups` list in
+`openapi.yaml` names five groups (SuperAdmin, CPO, Customers, Drivers, System)
+and the `/docs/` top bar offers each as its own definition, plus "All
+operations". The CPO group holds staff Authentication and every `CPO
+Operations - ...` and `CPO Charger Operations` tag. A new CPO route reuses one
+of those tags; a new tag must be declared under `tags` and added to its group
+in `x-tagGroups`, or `TestEveryOperationTagIsDeclaredAndGroupedByActor` fails.
 
 ### Administrative authentication
 

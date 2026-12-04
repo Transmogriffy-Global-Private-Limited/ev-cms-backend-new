@@ -200,6 +200,7 @@ $requiredRoutes = @(
     '/api/v1/cpo/user-groups',
     '/api/v1/cpo/user-groups/{user_group_id}/tariffs',
     '/docs/',
+    '/docs/specs/{group}.yaml',
     '/openapi.yaml'
 )
 foreach ($route in $requiredRoutes) {
@@ -269,6 +270,11 @@ foreach ($route in $retiredRoutes) {
     }
 }
 
+foreach ($group in @('SuperAdmin', 'CPO', 'Customers', 'Drivers', 'System')) {
+    if (-not [regex]::IsMatch($openAPI, "(?m)^x-tagGroups:[\s\S]*^  - name: $group\r?$")) {
+        throw "OpenAPI x-tagGroups is missing the $group group."
+    }
+}
 $operationCount = ([regex]::Matches($openAPI, '(?m)^\s{6}operationId:\s+')).Count
 if ($operationCount -ne 366) {
 	throw "OpenAPI contains $operationCount operations; expected 366."
