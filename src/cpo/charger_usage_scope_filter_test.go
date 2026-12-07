@@ -227,4 +227,16 @@ func TestListChargersUsageScopeFilterWithPostgreSQL(t *testing.T) {
 		out.Chargers[0].ZoneName == nil || *out.Chargers[0].ZoneName != "Salt Lake CoW Zone" {
 		t.Fatalf("COW_ONLY charger with zone = %d %#v", code, out.Chargers)
 	}
+
+	detailReq := httptest.NewRequest(http.MethodGet, "/api/v1/cpo/chargers/"+cowOnly.ChargerID, nil)
+	detailReq.Header.Set("Authorization", "Bearer "+token)
+	detailReq.Header.Set(auth.CPOAppIDHeader, cpoRecord.AppID)
+	detailRec := httptest.NewRecorder()
+	router.ServeHTTP(detailRec, detailReq)
+	var detailResp ChargerResponse
+	_ = json.Unmarshal(detailRec.Body.Bytes(), &detailResp)
+	if detailRec.Code != http.StatusOK || detailResp.ZoneID == nil || *detailResp.ZoneID != zoneID ||
+		detailResp.ZoneName == nil || *detailResp.ZoneName != "Salt Lake CoW Zone" {
+		t.Fatalf("GET /cpo/chargers/{id} with zone = %d %#v", detailRec.Code, detailResp)
+	}
 }

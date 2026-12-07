@@ -428,9 +428,6 @@ func TestUnitsPairingAndZonesPostgres(t *testing.T) {
 	_, err = f.service.CreateUnit(ctx, tn.owner, UnitRequest{Code: "COW-X", VehicleID: &vehicle.ID, ChargerID: &foreign, BatteryCapacityKWH: ptr(60.0)})
 	wantCode(t, err, "charger_not_found")
 
-	if err := f.database.Exec(`UPDATE chargers SET usage_scope = 'COW_ONLY' WHERE id = ?`, charger).Error; err != nil {
-		t.Fatal(err)
-	}
 	pairable := must(f.service.ListPairableChargers(ctx, tn.owner, "", 0, ""))(t)
 	if len(pairable.Items) != 1 || pairable.Items[0].ID != charger || len(pairable.Items[0].Connectors) != 1 {
 		t.Fatalf("pairable = %+v", pairable)

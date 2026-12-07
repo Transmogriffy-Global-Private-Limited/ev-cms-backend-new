@@ -4532,6 +4532,9 @@ func (service *Service) GetCharger(
 	if err := service.enrichOneChargerRating(ctx, *principal.CPOID, &response); err != nil {
 		return ChargerResponse{}, err
 	}
+	if err := service.enrichOneChargerZone(ctx, *principal.CPOID, &response); err != nil {
+		return ChargerResponse{}, err
+	}
 
 	if service.liveOperations != nil {
 		live, err := service.liveOperations.GetChargerDetail(ctx, *principal.CPOID, record.ID)
@@ -5005,6 +5008,9 @@ func (service *Service) UpdateCharger(
 
 	response := service.chargerView(record, principal)
 	if err := service.enrichOneChargerRating(ctx, *principal.CPOID, &response); err != nil {
+		return ChargerResponse{}, err
+	}
+	if err := service.enrichOneChargerZone(ctx, *principal.CPOID, &response); err != nil {
 		return ChargerResponse{}, err
 	}
 	return response, nil
@@ -5549,6 +5555,15 @@ func (service *Service) enrichChargerRatings(ctx context.Context, cpoID uuid.UUI
 func (service *Service) enrichOneChargerRating(ctx context.Context, cpoID uuid.UUID, view *ChargerResponse) error {
 	views := []ChargerResponse{*view}
 	if err := service.enrichChargerRatings(ctx, cpoID, views); err != nil {
+		return err
+	}
+	*view = views[0]
+	return nil
+}
+
+func (service *Service) enrichOneChargerZone(ctx context.Context, cpoID uuid.UUID, view *ChargerResponse) error {
+	views := []ChargerResponse{*view}
+	if err := service.enrichChargerZones(ctx, cpoID, views); err != nil {
 		return err
 	}
 	*view = views[0]
