@@ -1,6 +1,6 @@
 # CoW Zone pricing and Roaming policy (CoW slice 8)
 
-Status: CPO HTTP routes live in `src/cowpricing/staff_router.go` (13 operations). Migration `000091_cow_zone_pricing`.
+Status: live. CPO HTTP routes in `src/cowpricing/staff_router.go` (13 operations). Migration `000091_cow_zone_pricing`.
 
 ## Rules
 

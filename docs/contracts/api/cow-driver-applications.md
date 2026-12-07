@@ -1,13 +1,13 @@
-# CoW Driver applications (Run 3A slice 2)
+# CoW Driver applications
 
-**Status:** source candidate. Not accepted, committed, migrated or deployed until the owner says so.
+**Status:** live. Migrations `000085` (applications) and `000086` (documents). CPO staff routes are mounted under `/api/v1/cpo/cow/driver-applications` (`src/driverapplication/staff_router.go`).
 
 A Driver (slice 1 account) fills in an application and submits it; CPO staff review it and approve, reject or ask for changes. There are **no CPO invitations** (owner, 2026-12-02): Drivers sign up themselves. This slice grants no duty, dispatch, fleet or charging authority, and APPROVED does not make a Driver operational (onboarding is Run 3C; documents are Run 3B).
 
 ## Ownership split (owner, 2026-12-02)
 
 - **Driver routes** (`/api/v1/driver/application...`) are built and owned in `src/driverapplication/router.go`.
-- **CPO staff routes are not in this slice.** `src/driverapplication` exposes the CPO staff service methods; the CPO API team adds the `/api/v1/cpo/...` handlers, OpenAPI and route tests. The staff methods authorize themselves, so a handler only decodes, calls and renders.
+- **CPO staff routes** are thin handlers in `src/driverapplication/staff_router.go` over the CPO staff service methods below. The staff methods authorize themselves, so a handler only decodes, calls and renders.
 
 ## State graph
 
@@ -45,7 +45,7 @@ Submission requires every field except `address.line2`, and the applicant must b
 
 A suspended or closed Driver account, an inactive CPO or a disabled grant answers `403 cow_driver_unavailable`.
 
-## CPO staff service methods (for the CPO API team)
+## CPO staff service methods
 
 All take an `auth.Principal` from the CPO staff middleware and return `*auth.APIError` for expected failures.
 

@@ -1,6 +1,6 @@
 # CoW Driver-to-Unit assignment and Driver Unit readings (CoW slice 7)
 
-Status: implemented (2026-12-03). Migration `000090_cow_unit_driver_assignments`. Two Driver app operations plus five CPO staff operations (`src/cowfleet/staff_router.go`).
+Status: live. Migration `000090_cow_unit_driver_assignments`. Two Driver app operations plus five CPO staff operations (`src/cowfleet/staff_router.go`).
 
 ## Rules
 

@@ -1,6 +1,6 @@
-# CoW Run 2B - Existing Customer Vehicle Compatibility Contract
+# CoW Customer Vehicle Compatibility Contract
 
-**Status:** Windows source and focused disposable PG17 acceptance passed on 2026-11-27; not yet VPS2 migrated or deployed. Git publication separately controlled.
+**Status:** live. Migration `000082`.
 
 ## Ownership and API inventory
 
@@ -50,11 +50,3 @@ Forward migration `000082` adds only nullable columns to existing `vehicles`, pl
 ## Explicit non-goals and safety
 
 No actual connector match, charger ability, HAL evidence, booking/dispatch, ServiceJob, payment, SOC or charging power calculation is implemented here. On future dispatch, physically compatible charger inventory, fresh HAL evidence and customer declarations must be reconciled by an explicit compatibility engine; unknowns do not prove compatibility. When a safety-critical fact remains unknown, defer eligibility rather than inventing a match. Raw customer input cannot select a CPO, customer, charger HAL operation or charging transaction.
-
-## Acceptance boundary
-
-Source review alone is not acceptance. Required: `gofmt`, focused unit and route/OpenAPI parity, `go test -p 1 -count=1 ./...`, `go vet -p 1 ./...`, `go build -p 1 ./...`, documentation verifier (PowerShell), `git diff --check`, and replay of migrations plus focused lifecycle, tenant isolation, direct SQL constraint, stale-update and snapshot tests in a **disposable** PostgreSQL database. Existing VPS2 release is independent and must not be restarted/migrated as part of source inspection. Publication, live migration and physical charger acceptance each require separate authorization/evidence.
-
-## Release evidence boundary (27 November 2026)
-
-The owner-provided terminal output verifies source formatting/full Go tests/vet/build/docs/route-OpenAPI parity and fresh private PG17 migration-through-82/focused tests/down-guard/cleanup. The complete local per-step logs have not been directly reviewed here. This is not authenticated customer HTTP E2E, populated PostgreSQL 19 migration acceptance, hardware/charger verification, or evidence of live VPS2 deployment.

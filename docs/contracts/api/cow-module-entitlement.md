@@ -1,6 +1,6 @@
-# CoW module entitlement, access and permissions - Run 1
+# CoW module entitlement, access and permissions
 
-**Implementation:** `f2be703b1d200eb0173c64ba655124496fb2755c` on `anubhab-work`; unchanged by Run 2A `77d2d85885d2fa4db8559ccbeb7c8049a0d9f974`. **Source accepted and published; VPS2 deployment not verified.**
+**Status:** live. Migration `000080`.
 
 ## Existing and added HTTP contracts
 
@@ -72,8 +72,8 @@ cow.audit.read
 
 For FE controls, query the CPO access projection and consume its `effective_permissions`; never derive CoW eligibility from a role alone. Future mutation services must enforce entitlement and membership/permission at the transaction boundary, not trust an earlier middleware result. Customer app sessions are separate from CPO administrative sessions.
 
-## Durability, testing and limits
+## Durability and limits
 
-Migration `000080` stores the per-CPO versioned module grant and append-only grant events; real toggles commit the row/event/Platform audit together under a CPO lock. DOWN refuses destructive loss of history. The source passed isolated PG17 entitlement lifecycle, version conflict, tenant isolation, audit and guarded migration acceptance before the Run 1 commit. No hosted deployment claim follows from source tests.
+Migration `000080` stores the per-CPO versioned module grant and append-only grant events; real toggles commit the row/event/Platform audit together under a CPO lock. DOWN refuses destructive loss of history.
 
-Run 2A adds customer saved service addresses (not a new CPO staff endpoint); see [address FE contract](cow-customer-service-addresses.md). No CoW driver, fleet, ServiceJob, dispatch, pricing, payment, charging command, or HAL operation becomes callable merely because its key exists. The canonical machine contract is [OpenAPI](../openapi/openapi.yaml).
+Customer saved service addresses are a customer-app surface, not a CPO staff endpoint; see [address FE contract](cow-customer-service-addresses.md). No CoW driver, fleet, ServiceJob, dispatch, pricing, payment, charging command, or HAL operation becomes callable merely because its key exists. The canonical machine contract is [OpenAPI](../openapi/openapi.yaml).

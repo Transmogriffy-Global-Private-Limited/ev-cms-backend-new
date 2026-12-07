@@ -1,6 +1,6 @@
-# CoW Run 2A Frontend Contract: Saved Service Addresses
+# CoW Frontend Contract: Saved Service Addresses
 
-**Contract baseline**: Go EV-CMS `anubhab-work` commit `f2be703b1d200eb0173c64ba655124496fb2755c` plus guarded Run 2A source candidate. **Not deployed**. This document is self-contained for implementing only the address screen and reusable service-input selectors; no live quote/job API exists here.
+**Status:** live. Migration `000081`. This document is self-contained for implementing only the address screen and reusable service-input selectors; no live quote/job API exists here.
 
 ## Authentication and availability
 
@@ -65,7 +65,7 @@ Error envelope is `{ "error": { "code": "...", "message": "..." } }`. Handle cod
 
 ## Old interfaces: retained, not duplicated
 
-The existing authenticated `/api/v1/app/profile` and `/api/v1/app/vehicles` endpoints are unchanged by Run 2A. The normal CMS vehicle shape (`vehicle_number`, `vehicle_type`, `vehicle_make`, `vehicle_model`) remains the canonical saved vehicle API; do not assume it carries battery capacity or connector compatibility. No existing CPO staff or SuperAdmin HTTP operation changes in this run. The top-level published OpenAPI count rises **263 -> 269**.
+The existing authenticated `/api/v1/app/profile` and `/api/v1/app/vehicles` endpoints remain the canonical saved profile and vehicle APIs. Optional customer-declared EV charging metadata on vehicles is described in [cow-customer-vehicle-compatibility.md](cow-customer-vehicle-compatibility.md); it is a declaration, not physical proof. Saved addresses change no CPO staff or SuperAdmin HTTP operation.
 
 ## Service-context semantics for future UI
 

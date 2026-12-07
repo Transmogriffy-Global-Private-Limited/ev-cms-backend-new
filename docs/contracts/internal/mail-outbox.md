@@ -151,6 +151,6 @@ The platform-superadmin mail operations are safe metadata commands:
 
 These commands never decrypt or return the stored message payload.
 
-## CoW Driver OTP templates (2026-12-02 source candidate)
+## CoW Driver OTP templates
 
 `DRIVER_SIGNUP_OTP` and `DRIVER_LOGIN_OTP` require code and expiry; `DRIVER_PASSWORD_RESET_OTP` also requires `challenge_id`. All three are enqueued through the canonical enqueue operation with the Driver CPO as context, carry no action link and are excluded from Platform mail metrics. Migration 000084 owns the widened database catalogue. See `contracts/api/cow-driver-authentication.md`.

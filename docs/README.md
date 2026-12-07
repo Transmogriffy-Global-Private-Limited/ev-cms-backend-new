@@ -41,9 +41,9 @@ This directory is the durable project memory for the EV CMS backend.
 | Stable external and internal contracts | `contracts/` |
 | Machine-readable HTTP source of truth | `contracts/openapi/openapi.yaml` |
 | Development VPS hosting and activation | `guides/operations/dev-hosting.md` |
-| CoW CPO module grant, permission catalog and FE access contract (Run 1) | `contracts/api/cow-module-entitlement.md` |
+| CoW CPO module grant, permission catalog and FE access contract | `contracts/api/cow-module-entitlement.md` |
 | CoW customer availability (show/hide the app CoW section) | `contracts/api/cow-customer-availability.md` |
-| CoW customer service addresses and snapshot input contract (Run 2A) | `contracts/api/cow-customer-service-addresses.md` |
+| CoW customer service addresses and snapshot input contract | `contracts/api/cow-customer-service-addresses.md` |
 | CoW customer-declared EV compatibility and snapshot fields | `contracts/api/cow-customer-vehicle-compatibility.md` |
 | Accepted CoW source work items | `work/archive/WI-20261126-cow-run1-entitlements.md` and `work/archive/WI-20261126-cow-run2a-service-addresses.md` |
 

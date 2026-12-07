@@ -1,6 +1,6 @@
 # CoW fleet and Zones (CoW slice 5)
 
-Status: source candidate. Migration `000088_cow_fleet_zones`. The 23 CPO fleet and Zone routes are mounted under `/api/v1/cpo/cow` via `src/cowfleet/staff_router.go` (333 OpenAPI operations total).
+Status: live. Migration `000088_cow_fleet_zones`. The 23 CPO fleet and Zone routes are mounted under `/api/v1/cpo/cow` via `src/cowfleet/staff_router.go`.
 Package: `src/cowfleet`. Existing package touched: `src/cpo` (hub guard for MOBILE chargers).
 
 ## Rules (owner, 2026-12-03)
@@ -67,7 +67,7 @@ Shared, unauthorized helper for later slices: `ZoneAt(db, cpoID, lat, lon)` and 
 
 Route helpers in the package: `ZoneIDParam`, `VehicleIDParam`, `UnitIDParam` (non-UUID answers the record's 404), `ParseZoneFilter`, `ParseVehicleFilter`, `ParseUnitFilter`, `ParsePoint`, `ParseLimit`, `DecodeJSON` (one object, 32 KiB, no unknown fields; `400 invalid_request`) and `WriteError` (CMS error envelope).
 
-## Proposed CPO HTTP routes (`/api/v1/cpo/cow`, CPO staff bearer + `X-CPO-App-ID` + `cow.*` permission + CoW grant)
+## CPO HTTP routes (`/api/v1/cpo/cow`, CPO staff bearer + `X-CPO-App-ID` + `cow.*` permission + CoW grant)
 
 | Method & Path | Service method | Success |
 | --- | --- | --- |

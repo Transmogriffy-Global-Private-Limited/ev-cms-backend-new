@@ -1,21 +1,5 @@
 # Administrative HTTP API: Complete Developer Contract
 
-## 2026-11-27 - CoW Run 2B local source and focused PostgreSQL 17 acceptance; VPS2 pending
-
-- **Verified by owner on Windows:** exact 16-path CoW Run 2B candidate at base `4ba588c8324bddc3a2f06405eae0eb075d403422` passed Go 1.25.3 full tests (`-p 1 -count=1`), vet, build, PowerShell documentation verifier, Gin/OpenAPI route-parity test and `git diff --check`. The submitted output ended `RUN2B_SOURCE_GATES=PASS`.
-- **Disposable database:** the checked runner reported a new private localhost-only PostgreSQL 17 cluster; all 80 migration records through `000082`, migration replay, four required focused integration tests, checks/tenant FK, legacy nulls and version semantics, invalid direct SQL rejection, guarded DOWN refusal and private-cluster removal all passed. User output ended `COW_RUN2B_PG17_ACCEPTANCE=PASS`. Detailed local `SUMMARY.json`/step logs have not been independently inspected here.
-- The existing `vehicles` table/five customer routes are extended additively with nullable customer-declared EV charging metadata and a positive `version`; saved and temporary CoW vehicle snapshots copy declarations independently. No fabricated charger compatibility, new customer vehicle registry, ServiceJob, HAL action or new HTTP operation. Existing customer/CPO tenant authority preserved.
-- **Not VPS2 verified:** migration `000082` has not run on the populated PostgreSQL 19 development database, the new binary has not been deployed, and authenticated customer HTTP E2E, parallel PATCH-race stress, physical charger/HAL, SMTP and longer-running worker/recovery evidence remain separate. The 26 Nov Run 1/2A VPS2 release remains the last documented live state.
-- Contract: `docs/contracts/api/cow-customer-vehicle-compatibility.md`; source work item: `docs/work/archive/WI-20261127-cow-run2b-vehicle-compatibility.md`. Git publication and VPS2 activation require separate explicit approval and verification.
-
-
-## 2026-11-26 CoW source contract additions
-
-- Platform: `GET` and `PUT /api/v1/platform/cpos/{cpo_id}/modules/cow`; current Platform administrator controls default-off, versioned CPO grants, with `{enabled,expected_version,reason}` on PUT, 409 stale version, audited real transitions. See [CoW module contract](cow-module-entitlement.md).
-- CPO staff: `GET /api/v1/cpo/cow/access` discovers current eligibility and effectively allowed CoW keys (only current session tenant, no arbitrary CPO selection). Existing access/me, permission-catalog and staff projections carry extra known `cow.*` keys without JSON shape breaks.
-- Customer app: `GET`/`POST /api/v1/app/addresses`, `GET`/`PATCH`/`DELETE /api/v1/app/addresses/{address_id}`, and `POST /api/v1/app/addresses/{address_id}/make-default`. Owner-only, CPO-enabled address data with optimistic version checks; see [complete customer address contract](cow-customer-service-addresses.md).
-- Nine new operations across Run 1/2A, **269** source operations in total. No ServiceJob, booking, driver, payment, charging or HAL CoW operation is exposed by these contracts. VPS2 must be verified separately.
-
 ## CPO staff authority and charging records
 
 `GET /api/v1/cpo/customers` always includes `total_usage_kwh`, including zero.
@@ -918,7 +902,7 @@ The customer HTTP contract deliberately uses the descriptive `vehicle_type`,
 `vehicles.type`, `vehicles.make`, and `vehicles.model` columns; no storage or
 existing CPO vehicle API field is renamed.
 
-Run 2B additionally accepts optional customer-declared `battery_capacity_wh`,
+The vehicle create and PATCH bodies also accept optional customer-declared `battery_capacity_wh`,
 `connector_types`, `supports_ac`, `supports_dc`, `max_ac_power_w`, and
 `max_dc_power_w` in both create and PATCH. Nullable values mean **unknown**;
 `false` means declared unsupported. Positive Wh/W values, 1-8 distinct
@@ -929,7 +913,7 @@ optionally include positive `expected_version`: a stale version returns
 A semantic change increments `version` once; an actual no-op does not.
 The existing customer-owned vehicle endpoints/tenant scope and hard-delete
 semantics are unchanged. This metadata is **not** HAL-derived physical proof.
-See [the standalone Run 2B customer EV compatibility contract]
+See [the standalone CoW customer EV compatibility contract]
 (cow-customer-vehicle-compatibility.md) for input, output, error and snapshot
 semantics. CPO staff vehicle-list projection is unchanged.
 
@@ -3951,7 +3935,7 @@ The contract does not provide:
 - OpenAPI-generated SDKs.
 
 Database tables for several future domains do not imply callable APIs.
-# Rating discovery and review-history extension (deployed 2026-09-22)
+## Rating discovery and review history
 
 `GET /api/v1/cpo/chargers` accepts `q`, `min_average_rating`,
 `max_average_rating`, `has_ratings`, `sort_by` (`created_at`,
@@ -3982,59 +3966,30 @@ charger score sorts accept an integer from 1 through 5 or literal `null` for
 the final absent-score segment. `created_at` uses the legacy `before` pair;
 `null` is not a valid overall-rating cursor.
 
-## 2026-12-01 - CoW commercial C1 Platform-only candidate operations
+## Charging on Wheels (CoW) operations
 
-The C1 source package defines GET `/api/v1/platform/plans/{plan_id}/addons/cow`, PUT `/api/v1/platform/plans/{plan_id}/draft/addons/cow`, and GET/PUT `/api/v1/platform/cpos/{cpo_id}/subscription/addons/cow`. These require Platform authentication and only manipulate/read **non-authorizing** Plan offerings/period proposals. All previous CoW technical grants, normal customer charging and subscription period behavior are preserved. See `cow-commercial-addon-foundation.md` and canonical OpenAPI for exact input/response/error contracts. Do not call these routes on an unupgraded runtime.
+CoW is a CMS-only module (migrations `000080` to `000093`). It is off by
+default for every CPO and is switched on by Platform. The detail of every
+operation is in its CoW contract and in the canonical OpenAPI; this section
+only maps the surface. The canonical OpenAPI has 368 operations in total.
 
-## 2026-12-02 - CoW Driver login plane candidate operations
+| Plane | Operations | Contracts |
+|---|---|---|
+| Platform (`/api/v1/platform`) | 6: GET/PUT `/api/v1/platform/cpos/{cpo_id}/modules/cow` (versioned CoW grant, `{enabled,expected_version,reason}`, `409` on a stale version); GET `/api/v1/platform/plans/{plan_id}/addons/cow`, PUT `/api/v1/platform/plans/{plan_id}/draft/addons/cow`, GET/PUT `/api/v1/platform/cpos/{cpo_id}/subscription/addons/cow` (commercial offerings only; they never grant access) | `cow-module-entitlement.md`, `cow-commercial-addon-foundation.md` |
+| CPO staff (`/api/v1/cpo/cow`, `Bearer` + `X-CPO-App-ID` + active CPO + CoW grant + the route's `cow.*` permission) | 63: access discovery (GET `/api/v1/cpo/cow/access`, the current session tenant's eligibility and allowed `cow.*` keys), Driver applications and documents review (9), Driver roster and duty (`/drivers`, `/duty-policy`), vehicles, Units (including telemetry and Driver assignment), Zones and zone lookup, pairable chargers, Zone price sheets and Roaming policies | `cow-driver-applications.md`, `cow-driver-duty.md`, `cow-fleet-zones.md`, `cow-unit-telemetry.md`, `cow-unit-driver-assignment.md`, `cow-zone-pricing.md` |
+| Driver (`/api/v1/driver`, Driver `Bearer` + `X-CPO-App-ID`) | 31: login plane (16; all need the CoW grant except the three session-termination routes), application (5), documents (4), work and duty (4), assigned Unit and its telemetry (2) | `cow-driver-authentication.md`, `cow-driver-applications.md`, `cow-driver-duty.md`, `cow-unit-telemetry.md` |
+| Customer app (`/api/v1/app`, customer `Bearer` + `X-CPO-App-ID`) | 8: addresses (6: GET/POST `/api/v1/app/addresses`, GET/PATCH/DELETE `/api/v1/app/addresses/{address_id}`, POST `/api/v1/app/addresses/{address_id}/make-default`; owner-only, optimistic versions), GET `/api/v1/app/cow/availability`, GET `/api/v1/app/cow/chargers/{charger_id}` | `cow-customer-service-addresses.md`, `cow-customer-availability.md`, `cow-fixed-charging.md` |
 
-Sixteen Driver operations under `/api/v1/driver`: `/api/v1/driver/auth/signup`, `/signup/verify`, `/signup/resend`, `/api/v1/driver/auth/login`, `/login/verify`, `/login/resend`, `/api/v1/driver/auth/refresh`, `/password/forgot`, `/password/reset/resend`, `/password/reset`, `/password/change`, GET `/api/v1/driver/me`, GET `/api/v1/driver/auth/sessions`, DELETE `/api/v1/driver/auth/sessions/{session_id}`, POST `/api/v1/driver/auth/logout`, POST `/api/v1/driver/auth/logout-all`. All need `X-CPO-App-ID` and the CPO CoW grant except the three termination routes. See `contracts/api/cow-driver-authentication.md` and the canonical OpenAPI.
+Rules that change existing, non-CoW routes:
 
-## 2026-12-02 - CoW Driver applications candidate operations
-
-Five Driver operations: GET/PUT `/api/v1/driver/application`, POST `/api/v1/driver/application/submit`, POST `/api/v1/driver/application/withdraw`, GET `/api/v1/driver/application/history`. No new CPO staff or Platform route in this slice.
-
-## 2026-12-02 - CoW Driver documents candidate operations
-
-Four Driver operations: GET `/api/v1/driver/application/documents`, PUT and DELETE `/api/v1/driver/application/documents/{doc_type}`, GET `/api/v1/driver/application/documents/{doc_type}/files/{side}`. No new CPO staff or Platform route in this slice.
-
-## 2026-12-02 - CoW Driver duty candidate operations
-
-Four Driver operations: GET `/api/v1/driver/work`, POST `/api/v1/driver/duty/start`, POST `/api/v1/driver/duty/end`, GET `/api/v1/driver/duty/history`. No new CPO staff or Platform route in this slice.
-
-## 2026-12-03 - CoW fleet and Zones candidate (no new operations)
-
-No new operation. `PATCH /api/v1/cpo/chargers/{charger_id}` (with `hub_id`), `POST /api/v1/cpo/hubs` (with `charger_ids`) and `POST /api/v1/cpo/hubs/{hub_id}/chargers` answer `409 charger_mobile` when the charger is a CoW MOBILE charger (in a live CoW Unit). CPO staff fleet and Zone routes are proposed in `cow-fleet-zones.md` for the CPO API team.
-
-## 2026-12-03 - CoW Unit position and battery candidate (no new operations)
-
-No new operation and no change to existing ones. CPO staff routes for recording and reading CoW Unit position and battery (`/api/v1/cpo/cow/units/{unit_id}/telemetry`, `/units/{unit_id}/telemetry/history`, `/telemetry`) are proposed in `cow-unit-telemetry.md` for the CPO API team.
-
-## 2026-12-03 - CoW Driver Unit operations (335 operations)
-
-Two Driver operations: GET `/api/v1/driver/unit` (the Driver's assigned Unit with its latest position and battery; nulls when none) and POST `/api/v1/driver/unit/telemetry` (a reading for that Unit, source DRIVER_APP; on duty and assigned only). CPO staff routes for assigning Drivers to Units are proposed in `cow-unit-driver-assignment.md` for the CPO API team.
-
-## 2026-12-03 - CoW Unit telemetry & Driver assignment CPO operations (344 operations)
-
-Nine CPO staff CoW operations under `/api/v1/cpo/cow` (`Bearer` + `X-CPO-App-ID` + active CPO + CoW grant):
-
-- Telemetry (4): POST `/api/v1/cpo/cow/units/{unit_id}/telemetry` (`cow.fleet.maintenance`, 201 `CoWUnitTelemetryReading`), GET `/api/v1/cpo/cow/units/{unit_id}/telemetry` (`cow.fleet.read`, 200 `CPOCowUnitTelemetryView`), GET `/api/v1/cpo/cow/units/{unit_id}/telemetry/history` (`cow.fleet.read`, 200 `CPOCowTelemetryHistoryPage`), GET `/api/v1/cpo/cow/telemetry` (`cow.fleet.read`, 200 `CPOCowFleetTelemetryPage`).
-- Driver assignment (5): POST `/api/v1/cpo/cow/units/{unit_id}/driver` (`cow.fleet.assign`, 200 `CoWUnitDriverView`), POST `/api/v1/cpo/cow/units/{unit_id}/driver/unassign` (`cow.fleet.assign`, 200 `CoWUnitDriverView`), GET `/api/v1/cpo/cow/units/{unit_id}/driver` (`cow.fleet.read`, 200 `CoWUnitDriverView`), GET `/api/v1/cpo/cow/units/{unit_id}/driver/history` (`cow.fleet.read`, 200 `CoWUnitDriverAssignmentPage`), GET `/api/v1/cpo/cow/drivers/{driver_id}/units/history` (`cow.fleet.read`, 200 `CoWUnitDriverAssignmentPage`). See `cow-unit-telemetry.md` and `cow-unit-driver-assignment.md`.
-
-## 2026-12-04 - CoW Zone pricing and Roaming policy CPO operations (357 operations)
-
-Thirteen CPO staff CoW operations under `/api/v1/cpo/cow` (`Bearer` + `X-CPO-App-ID` + active CPO + CoW grant):
-
-- Zone price sheets & readiness (7): GET/POST `/api/v1/cpo/cow/zones/{zone_id}/price-sheets`, GET `/api/v1/cpo/cow/zones/{zone_id}/pricing-readiness`, GET `/api/v1/cpo/cow/price-sheets/{sheet_id}`, POST/GET `/api/v1/cpo/cow/price-sheets/{sheet_id}/versions`, POST `/api/v1/cpo/cow/price-sheets/{sheet_id}/status` (`cow.pricing.read` / `cow.pricing.manage`).
-- Roaming policies (6): GET/PUT `/api/v1/cpo/cow/roaming-policy`, GET/PUT `/api/v1/cpo/cow/zones/{zone_id}/roaming-policy`, POST `/api/v1/cpo/cow/zones/{zone_id}/roaming-policy/status`, GET `/api/v1/cpo/cow/roaming-policies/{policy_id}/versions` (`cow.system.settings.read` / `cow.system.settings.manage`). See `cow-zone-pricing.md`.
-
-## 2026-12-04 - CoW Driver applications and documents CPO operations (366 operations)
-
-Nine CPO staff CoW operations under `/api/v1/cpo/cow/driver-applications` (`Bearer` + `X-CPO-App-ID` + active CPO + CoW grant):
-
-- Application review (6): GET `/api/v1/cpo/cow/driver-applications`, GET `/api/v1/cpo/cow/driver-applications/{application_id}` (`cow.drivers.read`), POST `/start-review`, `/request-changes`, `/approve`, `/reject` (`cow.drivers.review`).
-- Document review & download (3): GET `/api/v1/cpo/cow/driver-applications/{application_id}/documents/{doc_type}/files/{side}` (`cow.drivers.read`), POST `/verify`, `/reject` (`cow.drivers.review`). See `cow-driver-applications.md`.
-
-## 2026-12-04 - CoW customer availability (367 operations)
-
-One customer app operation: GET `/api/v1/app/cow/availability` (customer `Bearer` + `X-CPO-App-ID`). Returns `200 {"module":"cow","available":true|false}`; `available` is true only while the CPO is ACTIVE, the customer is ACTIVE and Platform has switched CoW on for that CPO. CoW being off is never a `403`. The CoW address routes use the same check. See `cow-customer-availability.md`.
+- `GET /api/v1/app/cow/availability` returns `200 {"module":"cow","available":true|false}`.
+  `available` is true only while the CPO and the customer are ACTIVE and
+  Platform has switched CoW on. CoW being off is never a `403`; the address
+  routes use the same check.
+- `PATCH /api/v1/cpo/chargers/{charger_id}` (with `hub_id`),
+  `POST /api/v1/cpo/hubs` (with `charger_ids`) and
+  `POST /api/v1/cpo/hubs/{hub_id}/chargers` answer `409 charger_mobile` for a
+  charger that is the MOBILE charger of a live CoW Unit.
+- Chargers carry `usage_scope` (`HUB_ONLY`, `COW_ONLY`, `ANY`); see
+  `charger-usage-scope.md`. Customer vehicles carry optional CoW charging
+  metadata; see `cow-customer-vehicle-compatibility.md`.

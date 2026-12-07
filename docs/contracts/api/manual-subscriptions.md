@@ -61,9 +61,9 @@ Refresh affected REST resources after platform realtime events. Current event
 names and safe payloads are documented in
 `docs/contracts/realtime/platform-events.md`.
 
-## Foundation corrections (2026-11-24 source candidate, not deployed)
+## Subscription overview, command receipts and lifecycle queue
 
-- A terminal-aware, read-only overview is proposed for Platform at
+- A terminal-aware, read-only overview exists for Platform at
   `GET /api/v1/platform/cpos/{cpo_id}/subscription/overview` and for CPO at
   `GET /api/v1/cpo/subscription/overview`. Existing current-only GETs retain
   their 404 behavior. `NEVER_ISSUED` is distinct from terminal history.
@@ -75,11 +75,11 @@ names and safe payloads are documented in
   per subscription period, and attributes automatic expiry to SYSTEM (null
   `actor_user_id`), not a fabricated human. Worker mail enqueue is not proof
   of successful message delivery or payment.
-- Run 4 adds migration `000077` with a durable pending-work queue: discovery
+- Migration `000077` adds a durable pending-work queue: discovery
   and cursor advancement commit atomically with work insertion. Leased work
   survives a crash; failed items retry with bounded backoff independently of
   newer arrivals. Claim fencing prevents late workers from discarding newer
-  reservations. These are source contracts pending PostgreSQL acceptance.
+  reservations.
 - Subscription collection remains an external, manually attested operation;
   monthly/yearly plan interval math is unchanged. Neither these repairs nor
   an `ACTIVE` subscription constitute verification of a bank transfer.
@@ -88,10 +88,6 @@ names and safe payloads are documented in
   remain explicit owner-policy gates. Do not assert a policy change from this
   technical specification.
 
-**Release note:** This section describes the candidate implementation contract.
-It must not be represented as deployed until the branch has passed tests,
-approved migration rehearsal, and controlled release verification.
+## CoW commercial add-on (not a financial entitlement)
 
-## 2026-12-01: CoW commercial C1 candidate, not financial entitlement
-
-The historical statement that published Plan versions contain no active module catalog remains true for the deployed baseline. C1 introduces one CoW-specific draft child offering and current-parent-period proposal under separate authenticated Platform routes. This is **not** a paid subscription module entitlement or a payment confirmation, and it does not influence existing subscription expiry, renewal, worker behavior or CoW access. No payment receipt or bank verification is represented. See `cow-commercial-addon-foundation.md`. Actual C2 commercial gates need separate approval and migration.
+Published Plan versions contain no active module catalog. CoW commercial C1 (migration `000083`) adds one CoW-specific draft child offering and current-parent-period proposal under separate authenticated Platform routes. This is **not** a paid subscription module entitlement or a payment confirmation, and it does not influence existing subscription expiry, renewal, worker behavior or CoW access. No payment receipt or bank verification is represented. See `cow-commercial-addon-foundation.md`. Actual C2 commercial gates need separate approval and migration.

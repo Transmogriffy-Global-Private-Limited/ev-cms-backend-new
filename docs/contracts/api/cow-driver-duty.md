@@ -1,6 +1,6 @@
-# CoW Driver roster and duty (Run 3A slice 4)
+# CoW Driver roster and duty
 
-Status: source candidate. Migration `000087_cow_driver_duty`. OpenAPI 298 -> 302 (4 Driver operations) -> 310 (+8 CPO operations).
+Status: live. Migration `000087_cow_driver_duty`. 4 Driver operations and 8 CPO staff operations (`src/driverduty/staff_router.go`).
 Package: `src/driverduty`.
 
 ## Rules (owner, 2026-12-02)
