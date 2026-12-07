@@ -44,9 +44,8 @@ This directory is the durable project memory for the EV CMS backend.
 | CoW CPO module grant, permission catalog and FE access contract (Run 1) | `contracts/api/cow-module-entitlement.md` |
 | CoW customer availability (show/hide the app CoW section) | `contracts/api/cow-customer-availability.md` |
 | CoW customer service addresses and snapshot input contract (Run 2A) | `contracts/api/cow-customer-service-addresses.md` |
-| CoW customer-declared EV compatibility and snapshot fields (Run 2B) | `contracts/api/cow-customer-vehicle-compatibility.md` |
+| CoW customer-declared EV compatibility and snapshot fields | `contracts/api/cow-customer-vehicle-compatibility.md` |
 | Accepted CoW source work items | `work/archive/WI-20261126-cow-run1-entitlements.md` and `work/archive/WI-20261126-cow-run2a-service-addresses.md` |
-| CoW Run 2B source review and acceptance | `work/archive/WI-20261127-cow-run2b-vehicle-compatibility.md` |
 
 `contracts/api/administrative-http-api.md` is the complete endpoint index and
 auth/control-plane handoff, including manual CPO activation and suspension.
@@ -78,7 +77,8 @@ from Gin. No generated SDK is currently committed.
 - `contracts/realtime/` records streaming, replay, ordering, and reconnect
   contracts.
 - `contracts/configuration.md` records environment configuration.
-- `contracts/openapi/` owns the embedded OpenAPI source and serving adapter. As of local Run 2B it still contains 269 operations; hosted Swagger reflects only the installed binary.
+- `contracts/openapi/` owns the embedded OpenAPI source and serving adapter
+  (368 operations); hosted Swagger reflects only the installed binary.
 
 ## Verification
 
@@ -96,49 +96,24 @@ configuration names. Go route tests parse and semantically validate OpenAPI,
 compare it to runtime routes, and smoke-test `/docs/` and `/openapi.yaml`. These
 checks do not prove live SMTP or future HAL behavior.
 
-## CoW commercial add-on (C1 source candidate, not deployed)
+## CoW (Charging on Wheels)
 
-- API and invariants: [CoW commercial foundation](contracts/api/cow-commercial-addon-foundation.md)
-- Decision: [ADR 0017](decisions/0017-cow-commercial-addon-only-foundation.md)
-- Work ledger: [WI-20261201](work/archive/WI-20261201-cow-commercial-foundation-c1.md)
-- Four **planned in this source candidate** Platform-only API operations; proposals are *not* payment proof and do not change runtime authorization.
+All listed CoW surfaces are on `main` and live on VPS2. Finished work items are
+in `work/archive/WI-2026120*`.
 
-## CoW Driver login plane (Run 3A slice 1, source candidate, not deployed)
-
-- API and invariants: [CoW Driver authentication](contracts/api/cow-driver-authentication.md)
-- Work ledger: [WI-20261202](work/archive/WI-20261202-cow-driver-auth-run3a-slice1.md)
-
-## CoW Driver applications (Run 3A slice 2, source candidate, not deployed)
-
-- API, state graph and CPO staff service methods: [CoW Driver applications](contracts/api/cow-driver-applications.md)
-- Work ledger: [WI-20261202 slice 2](work/archive/WI-20261202-cow-driver-applications-run3a-slice2.md)
-
-## CoW Driver documents (Run 3A slice 3, source candidate, not deployed)
-
-- Document rules, storage and CPO staff methods: [CoW Driver applications](contracts/api/cow-driver-applications.md#documents-slice-3)
-- Work ledger: [WI-20261202 slice 3](work/archive/WI-20261202-cow-driver-documents-run3a-slice3.md)
-
-## CoW Driver roster and duty (Run 3A slice 4, source candidate, not deployed)
-
-- Rules, tables, Driver API and CPO staff methods: [CoW Driver duty](contracts/api/cow-driver-duty.md)
-- Work ledger: [WI-20261202 slice 4](work/archive/WI-20261202-cow-driver-duty-run3a-slice4.md)
-
-## CoW fleet and Zones (CoW slice 5, source candidate, not deployed)
-
-- Rules, tables, CPO staff methods and proposed routes: [CoW fleet and Zones](contracts/api/cow-fleet-zones.md)
-- Work ledger: [WI-20261203 slice 5](work/archive/WI-20261203-cow-fleet-zones-slice5.md)
-
-## CoW Unit position and battery (CoW slice 6, source candidate, not deployed)
-
-- Rules, table, CPO staff methods and proposed routes: [CoW Unit position and battery](contracts/api/cow-unit-telemetry.md)
-- Work ledger: [WI-20261203 slice 6](work/archive/WI-20261203-cow-unit-telemetry-slice6.md)
-
-## CoW Driver-to-Unit assignment (CoW slice 7, source candidate, not deployed)
-
-- Rules, table, Driver app routes, CPO staff methods and proposed routes: [CoW Driver-to-Unit assignment](contracts/api/cow-unit-driver-assignment.md)
-- Work ledger: [WI-20261203 slice 7](work/archive/WI-20261203-cow-unit-driver-assignment-slice7.md)
-
-## CoW Zone pricing and Roaming policy (CoW slice 8, source candidate, not deployed)
-
-- Rules, tables, CPO staff methods and proposed routes: [CoW Zone pricing](contracts/api/cow-zone-pricing.md)
-- Work ledger: [WI-20261204 slice 8](work/archive/WI-20261204-cow-zone-pricing-slice8.md)
+| Surface | Contract |
+| --- | --- |
+| Module grant, permission catalog, CPO access | `contracts/api/cow-module-entitlement.md` |
+| Commercial add-on records (Platform-only; not payment proof) | `contracts/api/cow-commercial-addon-foundation.md`, ADR 0017 |
+| Customer saved service addresses | `contracts/api/cow-customer-service-addresses.md` |
+| Customer vehicle compatibility | `contracts/api/cow-customer-vehicle-compatibility.md` |
+| Driver login | `contracts/api/cow-driver-authentication.md` |
+| Driver applications and documents | `contracts/api/cow-driver-applications.md` |
+| Driver roster and duty | `contracts/api/cow-driver-duty.md` |
+| Fleet: Zones, vans, Units | `contracts/api/cow-fleet-zones.md` |
+| Unit position and battery | `contracts/api/cow-unit-telemetry.md` |
+| Driver-to-Unit assignment | `contracts/api/cow-unit-driver-assignment.md` |
+| Zone pricing and Roaming policy | `contracts/api/cow-zone-pricing.md` |
+| Charger usage scope (ANY / HUB_ONLY / COW_ONLY) | `contracts/api/charger-usage-scope.md` |
+| Customer CoW availability | `contracts/api/cow-customer-availability.md` |
+| CoW FIXED charging | `contracts/api/cow-fixed-charging.md` |
