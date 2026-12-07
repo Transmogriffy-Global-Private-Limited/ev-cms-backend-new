@@ -118,9 +118,8 @@ Before any meaningful change, read:
   `docs/CPO_ADMINISTRATION.md` when their surfaces are relevant
 - relevant guides, integrations, contracts, ADRs, and detailed plans under
   `docs/`
-- `docs/SUPERADMIN_FRONTEND_HANDOFF.md` for every SuperAdmin frontend or
-  frontend-integration task; it must distinguish callable, blocked, planned,
-  and intentionally unsupported behaviour
+- `docs/guides/workflows/frontend-integration.md` for every change a client
+  (SuperAdmin, CPO portal, User App, Driver app) must react to
 - `docs/plans/superadmin-control-plane.md`,
   `docs/plans/manual-platform-subscriptions.md`, and
   `docs/plans/cpo-admin-network-configuration.md` while their work is active

@@ -13,16 +13,12 @@ This directory is the durable project memory for the EV CMS backend.
 | Database ownership and model mapping | `SCHEMA.md` |
 | Detailed authentication API semantics | `AUTHENTICATION.md` |
 | Detailed platform CPO API semantics | `CPO_ADMINISTRATION.md` |
-| Complete SuperAdmin frontend integration handoff | `SUPERADMIN_FRONTEND_HANDOFF.md` |
+| Client integration rules for every frontend (SuperAdmin, CPO, User App, Driver) | `guides/workflows/frontend-integration.md` |
 | Complete SuperAdmin support-desk workflow and frontend contract | `guides/workflows/superadmin-support-tickets.md` |
 | Customer-to-own-CPO durable support workflow | `guides/workflows/customer-cpo-support.md` |
-| Complete CPO frontend integration handoff | `CPO_FRONTEND_INTEGRATION_HANDOFF.md` |
-| SuperAdmin versus CPO frontend authority boundary | `SUPERADMIN_CPO_FRONTEND_BOUNDARY.md` |
 | Manual classification of every SuperAdmin API authority/risk | `contracts/api/superadmin-permission-matrix.md` |
 | Manual platform subscription semantics | `contracts/api/manual-subscriptions.md` |
 | Backend engineering rules (tenancy, security, HAL boundary, checklists) | `guides/concepts/backend-engineering-rules.md` |
-| CPO frontend tariff and Hub GST integration | `CPO_FRONTEND_TARIFF_GST_HANDOFF.md` |
-| Complete User App frontend authentication handoff | `USERAPP_FE_HANDOFF.md` |
 | Complete superadmin architecture and boundaries | `guides/concepts/superadmin-control-plane.md` |
 | Platform realtime event contract | `contracts/realtime/platform-events.md` |
 | CMS HAL operational event contract | `contracts/realtime/operational-events.md` |
@@ -31,8 +27,6 @@ This directory is the durable project memory for the EV CMS backend.
 | Required CPO registration identity decision | `decisions/0010-required-cpo-registration-identity.md` |
 | Safe HTTP request observability decision | `decisions/0011-safe-http-request-observability.md` |
 | CPO organization read, admin profile, and network configuration | `guides/workflows/cpo-admin-network-configuration.md` |
-| CPO live-operations frontend handoff | `CPO_OPERATIONS_LIVE_FE_HANDOFF.md` |
-| CPO live-operations frontend constants | `CPO_OPERATIONS_LIVE_CONSTANTS.md` |
 | Approved customer-app experience sequence | `plans/customer-app-experience.md` |
 | CPO-scoped customer-account decision | `decisions/0013-cpo-scoped-customer-accounts.md` |
 | Subscription expiry customer-command admission | `decisions/0014-subscription-expiry-customer-command-admission.md` |
@@ -56,15 +50,12 @@ This directory is the durable project memory for the EV CMS backend.
 
 `contracts/api/administrative-http-api.md` is the complete endpoint index and
 auth/control-plane handoff, including manual CPO activation and suspension.
-`SUPERADMIN_FRONTEND_HANDOFF.md` turns the implemented platform subset into a
-screen, state-machine, TypeScript, realtime, error, security, and verification
-handoff while explicitly recording blocked and unimplemented FE behavior.
+`guides/workflows/frontend-integration.md` holds the client rules every
+frontend must follow (planes and headers, refresh, errors, idempotency, SSE).
 `guides/workflows/superadmin-support-tickets.md` is the canonical detailed
 SuperAdmin support-desk lifecycle, REST, recovery, privacy, and known-limits
 handoff; it must be used with the OpenAPI contract and permission matrix.
-`CPO_FRONTEND_INTEGRATION_HANDOFF.md` is the equivalent complete CPO browser
-handoff; `SUPERADMIN_CPO_FRONTEND_BOUNDARY.md` prevents cross-plane client
-reuse, and `contracts/api/superadmin-permission-matrix.md` makes the current
+`contracts/api/superadmin-permission-matrix.md` makes the current
 single-gate platform authorization and per-operation frontend risk grouping
 explicit.
 `contracts/openapi/openapi.yaml` is the machine-readable contract

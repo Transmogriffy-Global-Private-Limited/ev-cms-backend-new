@@ -4,8 +4,8 @@ For a complete endpoint-by-endpoint contract, use
 `docs/contracts/api/administrative-http-api.md`. The validated machine-readable
 contract is `docs/contracts/openapi/openapi.yaml`; while the service runs it is
 available through Swagger UI at `/docs/` and directly at `/openapi.yaml`.
-SuperAdmin frontend implementers should start with
-`docs/SUPERADMIN_FRONTEND_HANDOFF.md`.
+Frontend implementers should also read
+`docs/guides/workflows/frontend-integration.md`.
 
 ## Boundary
 

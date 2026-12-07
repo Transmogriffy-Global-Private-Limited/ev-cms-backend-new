@@ -8,8 +8,7 @@ The current implementation includes the tenancy/schema foundation and the
 administrative authentication and credential boundary. See
 `docs/AUTHENTICATION.md` for the API and configuration contract,
 `docs/CPO_ADMINISTRATION.md` for platform CPO provisioning and app identity,
-`docs/SUPERADMIN_FRONTEND_HANDOFF.md` for the complete SuperAdmin frontend
-integration handoff,
+`docs/guides/workflows/frontend-integration.md` for client integration rules,
 `docs/guides/concepts/backend-engineering-rules.md` for backend engineering rules, and
 `docs/DEVELOPMENT_PLAN.md` for approved sequencing.
 
@@ -108,8 +107,8 @@ same content and secret exclusions remain mandatory.
 
 The complete human endpoint handoff is
 `docs/contracts/api/administrative-http-api.md`.
-The focused no-chat-history SuperAdmin frontend handoff is
-`docs/SUPERADMIN_FRONTEND_HANDOFF.md`.
+Client integration rules for every frontend are in
+`docs/guides/workflows/frontend-integration.md`.
 
 ## Migrations
 

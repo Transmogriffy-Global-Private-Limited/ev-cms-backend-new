@@ -1199,9 +1199,8 @@ overview, status, and durable realtime delivery.
 
 Current integration contract:
 
-- `docs/SUPERADMIN_FRONTEND_HANDOFF.md` is the canonical no-chat-history FE
-  guide and keeps implemented, blocked, planned, and intentionally unsupported
-  behavior separate.
+- `docs/guides/workflows/frontend-integration.md` holds the client
+  integration rules.
 
 Current source implementation:
 
@@ -1340,8 +1339,7 @@ Detailed plan:
 Agent handoff:
 
 - `docs/guides/concepts/backend-engineering-rules.md`
-- `docs/CPO_FRONTEND_INTEGRATION_HANDOFF.md`
-- `docs/SUPERADMIN_CPO_FRONTEND_BOUNDARY.md`
+- `docs/guides/workflows/frontend-integration.md`
 - `docs/contracts/api/superadmin-permission-matrix.md`
 
 Architecture decision:

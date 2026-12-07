@@ -10,7 +10,7 @@ $requiredFiles = @(
     'docs/DEVELOPMENT_PLAN.md',
     'docs/AUTHENTICATION.md',
     'docs/CPO_ADMINISTRATION.md',
-    'docs/SUPERADMIN_FRONTEND_HANDOFF.md',
+    'docs/guides/workflows/frontend-integration.md',
     'docs/guides/concepts/backend-engineering-rules.md',
     'docs/guides/concepts/identity-tenancy-and-application-identity.md',
     'docs/guides/concepts/superadmin-control-plane.md',
@@ -78,27 +78,23 @@ foreach ($rule in $requiredBackendRules) {
     }
 }
 
-$superadminFEHandoff = Get-Content -Raw -LiteralPath (
-    Join-Path $repositoryRoot 'docs/SUPERADMIN_FRONTEND_HANDOFF.md'
+$frontendGuide = Get-Content -Raw -LiteralPath (
+    Join-Path $repositoryRoot 'docs/guides/workflows/frontend-integration.md'
 )
-$requiredSuperadminFERules = @(
+$requiredFrontendRules = @(
     'Send `scope: "PLATFORM"`; omit `cpo_id`',
-    'Use `fetch()` streaming, not native `EventSource`',
+    'use `fetch()` streaming, not native `EventSource`',
     'collect the recovery ID, code, and new password',
-    'welcome job is rejected before the CPO transaction commits',
-    '`platform.cpo.primary_admin_changed`',
-    'Manual subscriptions',
-    'Platform-admin governance',
-    'Generic mail operations',
-    'Notifications/announcements',
-    'Platform overview aggregates',
-    'SuperAdmin is not a CPO ADMIN',
+    'welcome job is rejected before the CPO transaction',
+    'A SuperAdmin is not a CPO ADMIN',
     '`available=true` does not reserve it',
-    'GSTIN and every address field are required'
+    'GSTIN and every',
+    'realtime_cursor_expired',
+    '`X-CPO-App-ID` is public routing metadata'
 )
-foreach ($rule in $requiredSuperadminFERules) {
-    if (-not $superadminFEHandoff.Contains($rule)) {
-        throw "SuperAdmin frontend handoff is missing required rule: $rule"
+foreach ($rule in $requiredFrontendRules) {
+    if (-not $frontendGuide.Contains($rule)) {
+        throw "Frontend integration guide is missing required rule: $rule"
     }
 }
 
@@ -275,16 +271,6 @@ $operationCount = ([regex]::Matches($openAPI, '(?m)^\s{6}operationId:\s+')).Coun
 if ($operationCount -ne 368) {
 	throw "OpenAPI contains $operationCount operations; expected 368."
 }
-# The SuperAdmin handoff must not silently retain an outdated operation count.
-$feOperationMatch = [regex]::Match($superadminFEHandoff,
-    '(?m)^- Current source-tree backend contract: (\d+) HTTP operations')
-if (-not $feOperationMatch.Success) {
-    throw 'SuperAdmin frontend handoff is missing its source operation count.'
-}
-if ([int]$feOperationMatch.Groups[1].Value -ne $operationCount) {
-    throw "SuperAdmin frontend handoff operation count differs from OpenAPI: $($feOperationMatch.Groups[1].Value) vs $operationCount."
-}
-
 
 if ($openAPI.Contains('/api/v1/cpo/profile')) {
     throw 'Tenant-side CPO organization profile route remains in OpenAPI.'

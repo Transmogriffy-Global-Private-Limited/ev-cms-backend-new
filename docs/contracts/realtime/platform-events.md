@@ -134,8 +134,8 @@ Current CPO event names and safe payload meanings:
 | `platform.cpo.profile_updated` | empty object; refetch the resource | collection and CPO detail |
 | `platform.cpo.activated` / `platform.cpo.suspended` | previous status, status, reason | collection and CPO detail |
 | `platform.cpo.app_id_rotated` | current app-ID mode; app ID is refetched | CPO detail |
-| `platform.cpo.primary_admin_changed` | previous/current user IDs and reason | primary-admin resource |
-| `platform.cpo.primary_admin_onboarding_resent` | primary user ID and reason | primary-admin resource |
+| `platform.cpo.primary_admin_changed` | `new_user_id`, `identity_created`, `change_type` (`REPLACED`/`RESTORED`), `reason`, optional `previous_user_id` | primary-admin resource |
+| `platform.cpo.primary_admin_onboarding_resent` | `primary_admin_user_id`, `reason` | primary-admin resource |
 | `platform.cpo.admin_sessions_revoked` | reason and revoked counts | audit/recovery display |
 | `platform.admin.granted` / `platform.admin.activated` / `platform.admin.deactivated` | affected user ID, active state, reason | administrator list/detail |
 | `platform.security.identity_unlocked` / `platform.security.sessions_revoked` | affected user ID and safe counts | security list/audit |

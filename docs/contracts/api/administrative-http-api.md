@@ -1165,6 +1165,26 @@ Refund execution and webhook ingestion are not callable yet, but the durable
 provider payment and future-refund records retain the IDs and non-secret
 metadata needed for a later refund/reconciliation slice.
 
+#### Recharge error codes and client handling
+
+| Status and code | Route | Client handling |
+| --- | --- | --- |
+| `400 invalid_request` | both | Malformed body or missing fields; fix the input. |
+| `400 invalid_amount` | orders | Positive INR, at most two decimals. |
+| `400 invalid_idempotency_key` | orders | Send a 1–120 character key without CR, LF or NUL. |
+| `409 idempotency_conflict` | orders | The key was used with another amount; use a new key. |
+| `409 recharge_order_pending` | orders | An earlier order for this key is still being created; retry the same request later. |
+| `403 cpo_subscription_expired` | orders | Show a commercial-unavailable state; no automatic retry. |
+| `409 unsupported_wallet_currency` | orders | The wallet is not INR; recharge is unavailable. |
+| `502 payment_provider_unavailable` | orders | The failed key is terminal: retry later with a **new** `Idempotency-Key`. |
+| `503 payment_provider_not_configured` | both | This CPO cannot offer wallet recharge now. |
+| `400 invalid_payment_signature` | verify | Checkout data is not genuine; do not retry. |
+| `404 recharge_order_not_found` | verify | The order ID is not this customer's order. |
+| `409 payment_not_captured` | verify | Payment authorized but not captured; the wallet is not funded. |
+| `409 payment_order_mismatch` / `409 payment_amount_mismatch` / `409 payment_already_linked` | verify | Provider data does not match this order; stop and show support guidance. |
+| `409 recharge_already_completed` | verify | The order was already paid with a different payment ID. Repeating verify with the same payment ID is safe. |
+| `502 payment_provider_unavailable` | verify | Retry verify with the same three Razorpay values. |
+
 ## 5. Authentication Workflow
 
 ### 5.1 `POST /api/v1/auth/login`
@@ -2783,14 +2803,17 @@ historical references.
 
 Hub GST assignment uses `POST` and `PATCH
 /api/v1/cpo/hubs/{hub_id}/gst` with `{"gst_id":"<uuid>"}`. The referenced GST
-must belong to the same CPO and cannot already be assigned to another hub. The
+must belong to the same CPO and cannot already be assigned to another hub
+(`409 gst_already_assigned`). The
 hub and GST states determine the applicable rates: same-state assignment
 requires present SGST and CGST components and zero IGST; different-state
 assignment requires a present IGST component and zero SGST/CGST. Zero is a
 valid persisted value for a non-applicable component. The same full validation
 also protects replacement, GST state/rate/activation changes, and Hub state
 changes under locking. Invalid combinations return `400 invalid_gst_for_hub`.
-`GET` reads the assigned profile and `DELETE` unassigns it.
+`GET` reads the assigned profile (`404 gst_not_found` when none is assigned)
+and `DELETE` unassigns it. `POST` and `PATCH` return the updated Hub (`200`);
+`DELETE` returns `204`.
 
 ### 9.19 Scoped tariff routes
 
@@ -2838,7 +2861,7 @@ Rules:
   target types or target records;
 - `price_per_unit` is required and may be zero for free charging;
 - idle fee is optional/default zero and cannot be negative. A non-zero idle
-  fee is rejected for an active tariff because the CMS has no authoritative
+  fee is rejected for an active tariff (`400 idle_fee_unsupported`) because the CMS has no authoritative
   idle interval and does not bill idle time; zero remains a retained durable
   field for snapshots and inactive legacy records;
 - currency is optional/default `INR`, normalized uppercase, and exactly three
@@ -2875,8 +2898,11 @@ tariff UUID, relations, exact decimal strings, currency, active state, and
 timestamps. Scope-specific creation writes `HUB_TARIFF_CREATED`,
 `CHARGER_TARIFF_CREATED`, or `USER_GROUP_TARIFF_CREATED`.
 
-Errors include field-specific `400 invalid_*`, relation-specific `404`
-responses, `409 tariff_conflict`, `409 tariff_temporal_conflict`, and, for a
+Errors include field-specific `400 invalid_*` (such as `invalid_price_per_unit`,
+`invalid_tariff_type`, `invalid_price_type` and `invalid_units`),
+`400 unsupported_tariff_pricing`, relation-specific `404` responses
+(`hub_not_found`, `charger_not_found`, `user_group_not_found`,
+`tariff_not_found`), `409 tariff_in_use` for a history-protected delete, `409 tariff_conflict`, `409 tariff_temporal_conflict`, and, for a
 published Hub floor violation, `409 hub_tariff_root_required`.
 
 Each scoped `GET` collection returns bounded keyset pages:
@@ -3394,6 +3420,15 @@ Filters:
 - `entity`: exact entity type, at most 100 characters;
 - `actor_user_id`: exact actor UUID;
 - `cpo_id`: exact affected CPO UUID.
+
+CPO-control `action` values written today: `CPO_CREATED`,
+`CPO_PROFILE_UPDATED`, `CPO_STATUS_ACTIVE`, `CPO_STATUS_SUSPENDED`,
+`CPO_APP_ID_SET_LIVE`, `CPO_PRIMARY_ADMIN_REPLACED`,
+`CPO_PRIMARY_ADMIN_RESTORED` (details: `new_user_id`, `identity_created`,
+`change_type` `REPLACED`/`RESTORED`, `reason`, optional `previous_user_id`),
+`CPO_PRIMARY_ADMIN_ONBOARDING_RESENT` and `CPO_ADMIN_SESSIONS_REVOKED`. Treat
+action and entity strings as stable identifiers mapped to display labels, and
+keep a fallback label for unknown future actions.
 
 `200 OK`:
 

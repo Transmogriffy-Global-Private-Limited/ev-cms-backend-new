@@ -5,9 +5,8 @@ machine contract is `contracts/openapi/openapi.yaml`; exhaustive shared API
 semantics are in `contracts/api/administrative-http-api.md`. The same operations
 are executable from `/docs/` when `API_DOCS_ENABLED=true`.
 
-For the complete SuperAdmin application handoff—including authentication,
-TypeScript types, audit/workers, realtime code, error UX, and known gaps—use
-`SUPERADMIN_FRONTEND_HANDOFF.md`.
+Client rules for the SuperAdmin application (authentication, errors,
+realtime, confirmations) are in `guides/workflows/frontend-integration.md`.
 
 ## Boundary
 

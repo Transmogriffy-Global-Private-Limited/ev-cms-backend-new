@@ -22,7 +22,7 @@ Preserve tenant, period-event, history, outbox and customer Stop contracts.
 - New migration `000077_subscription_lifecycle_pending_work` (up/down)
 - Deterministic backoff unit tests and PostgreSQL-gated recovery/fencing tests
 - `docs/contracts/api/manual-subscriptions.md`
-- `docs/SUPERADMIN_FRONTEND_HANDOFF.md` and `scripts/verify-docs.ps1`
+- `scripts/verify-docs.ps1` (the former SuperAdmin frontend handoff was removed 2026-12-07)
 - Current source candidate record in Git history (the former project-state and changelog docs were removed 2026-12-07)
 
 ## Contract and safety
