@@ -205,8 +205,8 @@ func TestListChargersUsageScopeFilterWithPostgreSQL(t *testing.T) {
 		t.Fatalf("insert gst: %v", err)
 	}
 	zoneID := uuid.New()
-	if err := gormDB.Exec(`INSERT INTO cow_zones (id, cpo_id, name, center_latitude, center_longitude, radius_km, state, gst_id, status, version, created_by_user_id, updated_by_user_id, created_at, updated_at)
-		VALUES (?, ?, 'Salt Lake CoW Zone', 22.58, 88.41, 5.0, ?, ?, 'ACTIVE', 1, ?, ?, ?, ?)`,
+	if err := gormDB.Exec(`INSERT INTO cow_zones (id, cpo_id, name, center_latitude, center_longitude, radius_meters, state, gst_id, status, version, created_by_user_id, updated_by_user_id, created_at, updated_at)
+		VALUES (?, ?, 'Salt Lake CoW Zone', 22.58, 88.41, 5000, ?, ?, 'ACTIVE', 1, ?, ?, ?, ?)`,
 		zoneID, cpoRecord.ID, constants.WestBengal, gstID, adminUser.ID, adminUser.ID, now, now).Error; err != nil {
 		t.Fatalf("insert zone: %v", err)
 	}
@@ -217,9 +217,9 @@ func TestListChargersUsageScopeFilterWithPostgreSQL(t *testing.T) {
 		t.Fatalf("insert vehicle: %v", err)
 	}
 	unitID := uuid.New()
-	if err := gormDB.Exec(`INSERT INTO cow_units (id, cpo_id, code, vehicle_id, charger_id, battery_capacity_kwh, status, zone_id, operating_mode, version, created_by_user_id, updated_by_user_id, created_at, updated_at)
-		VALUES (?, ?, 'COW-99', ?, ?, 60.0, 'ACTIVE', ?, 'ROAMING', 1, ?, ?, ?, ?)`,
-		unitID, cpoRecord.ID, vehicleID, cowOnly.ID, zoneID, adminUser.ID, adminUser.ID, now, now).Error; err != nil {
+	if err := gormDB.Exec(`INSERT INTO cow_units (id, cpo_id, code, vehicle_id, charger_id, battery_capacity_kwh, status, zone_id, operating_mode, zone_assigned_at, zone_assigned_by_user_id, version, created_by_user_id, updated_by_user_id, created_at, updated_at)
+		VALUES (?, ?, 'COW-99', ?, ?, 60.0, 'ACTIVE', ?, 'ROAMING', ?, ?, 1, ?, ?, ?, ?)`,
+		unitID, cpoRecord.ID, vehicleID, cowOnly.ID, zoneID, now, adminUser.ID, adminUser.ID, adminUser.ID, now, now).Error; err != nil {
 		t.Fatalf("insert unit: %v", err)
 	}
 	if code, out, _ := list("?usage_scope=COW_ONLY"); code != http.StatusOK || len(out.Chargers) != 1 ||
