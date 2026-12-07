@@ -1,0 +1,155 @@
+# CI for ev-cms-backend-new. Runs the same checks as scripts/test-local-postgres.ps1, on
+# GitHub's machines, with throwaway PostgreSQL 19 and 17 databases.
+#
+# When it runs: every push to main, anubhab-work or abhranil_ev_cms_backend_new, and on
+# demand from the Actions tab ("Run workflow" button, any branch).
+# A newer push to the same branch cancels the older run; the newer run tests the latest commit.
+# Docs-only pushes (only *.md files or non-Go files under docs/) skip the PostgreSQL jobs.
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+      - anubhab-work
+      - abhranil_ev_cms_backend_new
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  actions: read # to find the last passing run (docs-only decision)
+
+env:
+  # Same timezone as the owner's PC and the VPS2 app (Asia/Kolkata). PostgreSQL itself stays on
+  # its image default (Etc/UTC), which matches the VPS2 database server.
+  TZ: Asia/Kolkata
+  GOTOOLCHAIN: local
+
+jobs:
+  checks:
+    name: Build, vet, format, docs, OpenAPI
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      scope: ${{ steps.scope.outputs.scope }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      # Compare against the last commit on this branch whose CI run PASSED, not just the previous
+      # push: if an earlier push was cancelled or failed, its changes are still checked.
+      - name: Decide scope (docs-only or full)
+        id: scope
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "Manual run: full scope"
+            echo "scope=full" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          base="$(gh api -X GET "repos/${{ github.repository }}/actions/workflows/ci.yml/runs" \
+                    -f branch="$BRANCH" -f status=success -f event=push -f per_page=1 \
+                    --jq '.workflow_runs[0].head_sha // empty' 2>/dev/null || true)"
+          echo "Last commit with a passing CI run on ${BRANCH}: ${base:-none}"
+          bash scripts/ci/changed-scope.sh "$base" "${{ github.sha }}"
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: gofmt (whole repository)
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "::error::These files need gofmt -w:"
+            echo "$unformatted"
+            exit 1
+          fi
+          echo "gofmt: clean"
+
+      - name: go build
+        run: go build ./...
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: Docs verifier (scripts/verify-docs.ps1)
+        shell: pwsh
+        run: ./scripts/verify-docs.ps1
+
+      - name: OpenAPI and docs-route tests (./src/routes, ./docs/...)
+        run: go test -count=1 ./src/routes/... ./docs/...
+
+      - name: git diff --check (whitespace errors in this push)
+        run: |
+          before="${{ github.event.before }}"
+          if [ "${{ github.event_name }}" = "push" ] && [ -n "$before" ] && ! echo "$before" | grep -qE '^0+$' && git cat-file -e "${before}^{commit}" 2>/dev/null; then
+            git diff --check "$before" "${{ github.sha }}"
+          else
+            echo "No previous commit for this push; checking this commit only."
+            git diff --check HEAD~1 HEAD 2>/dev/null || git show --check --format= HEAD
+          fi
+
+  postgres:
+    name: Migrations + tests on PostgreSQL ${{ matrix.pg }}
+    needs: checks
+    if: needs.checks.outputs.scope != 'docs'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        pg: ['19', '17']
+    services:
+      postgres:
+        image: postgres:${{ matrix.pg }}
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci-throwaway
+          POSTGRES_DB: ci_tests
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d ci_tests"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      PG_URL_BASE: postgresql://postgres:ci-throwaway@127.0.0.1:5432
+      TEST_DATABASE_URL: postgresql://postgres:ci-throwaway@127.0.0.1:5432/ci_tests?sslmode=disable
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Database reachable
+        run: |
+          docker exec "${{ job.services.postgres.id }}" psql -X -U postgres -d ci_tests -Atc "SELECT 'connected to ' || version() || ', TimeZone=' || current_setting('TimeZone')"
+
+      - name: Migration check (all up on empty DB, newest down, up again, schema identical)
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: bash scripts/ci/migration-check.sh
+
+      - name: Full test suite on PostgreSQL ${{ matrix.pg }}
+        run: bash scripts/ci/go-test-postgres.sh go-test-results-pg${{ matrix.pg }}.json
+
+      - name: Keep raw test results when something failed
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: go-test-results-pg${{ matrix.pg }}
+          path: go-test-results-pg${{ matrix.pg }}.json
+          if-no-files-found: ignore
+          retention-days: 14
