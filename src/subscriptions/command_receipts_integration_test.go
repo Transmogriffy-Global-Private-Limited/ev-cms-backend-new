@@ -3,7 +3,6 @@ package subscriptions
 import (
 	"context"
 	"os"
-	"reflect"
 	"sync"
 	"testing"
 	"time"
@@ -88,7 +87,7 @@ func TestCommandReceiptFrozenReplayWithPostgreSQL(t *testing.T) {
 	if err != nil {
 		t.Fatalf("same command replay: %v", err)
 	}
-	if !reflect.DeepEqual(first, replay) {
+	if !sameResponse(t, first, replay) {
 		t.Fatal("replay result changed after renewal")
 	}
 	changed := original
@@ -141,7 +140,7 @@ func TestConcurrentSameKeyIssueReturnsOneFrozenResult(t *testing.T) {
 		if first == nil {
 			x := r.view
 			first = &x
-		} else if !reflect.DeepEqual(*first, r.view) {
+		} else if !sameResponse(t, *first, r.view) {
 			t.Fatal("concurrent retry returned differing results")
 		}
 	}
