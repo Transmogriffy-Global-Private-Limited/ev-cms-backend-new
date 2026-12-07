@@ -32,7 +32,8 @@ CPO. Never invent slab, fee or tax values.
 2. A Unit's Zone or mode changes, its Zone unassignment, charger swap,
    MAINTENANCE and retire are refused with `409 unit_busy` while its charger
    has an unfinished session or an open booking. An idle on-duty Driver does
-   not block. This is built in slice 11b.
+   not block. Built in the service layer (`src/cowfleet/unit_busy.go`); the
+   open-booking part joins it with ROAMING bookings.
 3. A Driver may switch their own assigned Unit's mode (never its Zone) only
    when CPO staff turned on a per-Driver toggle. The toggle is off by default.
    The rule 2 check and the Zone-ready check apply. This is its own slice after

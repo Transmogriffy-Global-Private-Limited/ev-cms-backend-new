@@ -14,6 +14,7 @@ Package: `src/cowfleet`. Existing package touched: `src/cpo` (hub guard for MOBI
 - Putting a charger in a Unit makes it **MOBILE** (`chargers.deployment_mode`, default FIXED). A MOBILE charger can never have a hub or be customer-visible (`chk_chargers_mobile_unassigned`), so the hub-based customer start path cannot reach it. Swapping a Unit's charger turns the old one back to FIXED; retiring a Unit does the same. Only a hubless, non-DECOMMISSIONED charger that is not tagged HUB_ONLY can be paired (`409 charger_has_hub`, `charger_decommissioned`, `charger_hub_only`, `charger_in_unit`); see `charger-usage-scope.md`.
 - A van in MAINTENANCE can still be paired; a RETIRED van cannot. A van in a live Unit cannot be retired (`409 vehicle_in_unit`).
 - **Unit to Zone**: an ACTIVE Unit is assigned to one ACTIVE Zone with `operating_mode` FIXED or ROAMING. Moving a Unit to MAINTENANCE keeps its Zone; assigning needs ACTIVE. Retiring clears the Zone.
+- **Busy Unit** (ADR 0018 rule 2): while the Unit's charger has an unfinished charging session (a start intent that has not become a session yet, or a session in START_PENDING, ACTIVE, STOP_PENDING or RECONCILIATION_REQUIRED), every Unit edit (code, van, battery, charger), Zone or mode change, Zone unassignment, the move into MAINTENANCE and retire answer `409 unit_busy` and change nothing. MAINTENANCE back to ACTIVE, Driver assignment changes and Zone edits are not blocked; an idle on-duty Driver never makes a Unit busy. A charger swap is also refused while the new charger has an unfinished session. A session stuck in RECONCILIATION_REQUIRED keeps the Unit busy until it is resolved. `allowed_actions` does not reflect busy.
 - Every Unit change is a row in `cow_unit_history` (CREATED, UPDATED, STATUS_CHANGED, ZONE_ASSIGNED, ZONE_UNASSIGNED, RETIRED) with the full snapshot and optional reason.
 - Not in this slice: Driver-to-Unit assignment and Unit claim at duty start, GPS/battery entry, Zone pricing (tariffs, fees, slabs), customer or Driver reads.
 - A MOBILE charger cannot be `ACTIVE` yet (existing `chargers_active_requires_hub`); the CoW start path slice will settle that.
@@ -57,11 +58,11 @@ Every method takes an `auth.Principal`, checks the `cow.*` permission and the Co
 | `GetUnit(ctx, p, unitID)` | `cow.fleet.read` | van, charger with connectors, Zone, `allowed_actions` |
 | `ListUnitHistory(ctx, p, unitID, limit, cursor)` | `cow.fleet.read` | newest version first |
 | `CreateUnit(ctx, p, UnitRequest)` | `cow.fleet.manage` | charger becomes MOBILE; 404 `vehicle_not_found`, `charger_not_found`; 409 `vehicle_retired`, `vehicle_in_unit`, `charger_has_hub`, `charger_decommissioned`, `charger_hub_only`, `charger_in_unit`, `unit_code_taken` |
-| `UpdateUnit(ctx, p, unitID, UnitRequest)` | `cow.fleet.manage` | full replace incl. van/charger swap; 409 `unit_unchanged`, `unit_retired` |
-| `SetUnitStatus(ctx, p, unitID, StatusRequest)` | `cow.fleet.maintenance` | ACTIVE or MAINTENANCE (reason required); keeps Zone |
-| `RetireUnit(ctx, p, unitID, StatusRequest)` | `cow.fleet.manage` | reason required; clears Zone; charger back to FIXED |
-| `AssignUnitZone(ctx, p, unitID, UnitZoneRequest)` | `cow.fleet.assign` | 404 `zone_not_found`; 409 `unit_not_active`, `zone_not_active`, `zone_mode_not_ready` (Zone not ready to sell that mode: see cow-zone-pricing.md), `unit_unchanged` |
-| `UnassignUnitZone(ctx, p, unitID, StatusRequest)` | `cow.fleet.assign` | 409 `unit_not_in_zone` |
+| `UpdateUnit(ctx, p, unitID, UnitRequest)` | `cow.fleet.manage` | full replace incl. van/charger swap; 409 `unit_unchanged`, `unit_retired`, `unit_busy` |
+| `SetUnitStatus(ctx, p, unitID, StatusRequest)` | `cow.fleet.maintenance` | ACTIVE or MAINTENANCE (reason required); keeps Zone; 409 `unit_busy` (into MAINTENANCE only) |
+| `RetireUnit(ctx, p, unitID, StatusRequest)` | `cow.fleet.manage` | reason required; clears Zone; charger back to FIXED; 409 `unit_busy` |
+| `AssignUnitZone(ctx, p, unitID, UnitZoneRequest)` | `cow.fleet.assign` | 404 `zone_not_found`; 409 `unit_not_active`, `zone_not_active`, `zone_mode_not_ready` (Zone not ready to sell that mode: see cow-zone-pricing.md), `unit_unchanged`, `unit_busy` |
+| `UnassignUnitZone(ctx, p, unitID, StatusRequest)` | `cow.fleet.assign` | 409 `unit_not_in_zone`, `unit_busy` |
 
 Shared, unauthorized helper for later slices: `ZoneAt(db, cpoID, lat, lon)` and `DistanceKM`.
 

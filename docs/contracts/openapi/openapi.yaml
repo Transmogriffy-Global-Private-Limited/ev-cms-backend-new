@@ -1162,7 +1162,7 @@ paths:
       tags: [CPO Operations - CoW Fleet]
       operationId: updateCPOCowUnit
       summary: Update a CoW unit's configuration
-      description: "Requires `cow.fleet.manage`, an active CPO, and an enabled CoW module grant. Errors: 400 `invalid_request`, `invalid_expected_version`, `invalid_unit_code`, `invalid_vehicle_id`, `invalid_charger_id`, `invalid_battery_capacity`, `invalid_reason`; 404 `unit_not_found`, `vehicle_not_found`, `charger_not_found`; 409 `unit_version_conflict`, `version_exhausted`, `unit_retired`, `unit_unchanged`, `vehicle_retired`, `vehicle_in_unit`, `charger_has_hub`, `charger_decommissioned`, `charger_hub_only`, `charger_in_unit`, `unit_code_taken`."
+      description: "Requires `cow.fleet.manage`, an active CPO, and an enabled CoW module grant. Errors: 400 `invalid_request`, `invalid_expected_version`, `invalid_unit_code`, `invalid_vehicle_id`, `invalid_charger_id`, `invalid_battery_capacity`, `invalid_reason`; 404 `unit_not_found`, `vehicle_not_found`, `charger_not_found`; 409 `unit_version_conflict`, `version_exhausted`, `unit_retired`, `unit_unchanged`, `vehicle_retired`, `vehicle_in_unit`, `charger_has_hub`, `charger_decommissioned`, `charger_hub_only`, `charger_in_unit`, `unit_code_taken`, `unit_busy`. Any edit is refused while the Unit is busy, and a charger swap also while the new charger has an unfinished session. `unit_busy` means the Unit's charger has an unfinished charging session (start in progress, ACTIVE, STOP_PENDING or RECONCILIATION_REQUIRED); retry after it finishes."
       security: [{BearerAuth: [], CPOAppID: []}]
       parameters:
         - name: unit_id
@@ -1214,7 +1214,7 @@ paths:
       tags: [CPO Operations - CoW Fleet]
       operationId: setCPOCowUnitStatus
       summary: Switch a CoW unit between ACTIVE and MAINTENANCE
-      description: "Requires `cow.fleet.maintenance`, an active CPO, and an enabled CoW module grant. Errors: 400 `invalid_request`, `invalid_expected_version`, `invalid_status`, `invalid_reason`; 404 `unit_not_found`; 409 `unit_version_conflict`, `version_exhausted`, `unit_retired`, `invalid_unit_transition`."
+      description: "Requires `cow.fleet.maintenance`, an active CPO, and an enabled CoW module grant. Errors: 400 `invalid_request`, `invalid_expected_version`, `invalid_status`, `invalid_reason`; 404 `unit_not_found`; 409 `unit_version_conflict`, `version_exhausted`, `unit_retired`, `invalid_unit_transition`, `unit_busy` (only the move into MAINTENANCE; back to ACTIVE is always allowed). `unit_busy` means the Unit's charger has an unfinished charging session (start in progress, ACTIVE, STOP_PENDING or RECONCILIATION_REQUIRED); retry after it finishes."
       security: [{BearerAuth: [], CPOAppID: []}]
       parameters:
         - name: unit_id
@@ -1240,7 +1240,7 @@ paths:
       tags: [CPO Operations - CoW Fleet]
       operationId: retireCPOCowUnit
       summary: Permanently retire a CoW unit
-      description: "Requires `cow.fleet.manage`, an active CPO, and an enabled CoW module grant. Errors: 400 `invalid_request`, `invalid_expected_version`, `invalid_reason`; 404 `unit_not_found`; 409 `unit_version_conflict`, `version_exhausted`, `unit_retired`."
+      description: "Requires `cow.fleet.manage`, an active CPO, and an enabled CoW module grant. Errors: 400 `invalid_request`, `invalid_expected_version`, `invalid_reason`; 404 `unit_not_found`; 409 `unit_version_conflict`, `version_exhausted`, `unit_retired`, `unit_busy`. `unit_busy` means the Unit's charger has an unfinished charging session (start in progress, ACTIVE, STOP_PENDING or RECONCILIATION_REQUIRED); retry after it finishes."
       security: [{BearerAuth: [], CPOAppID: []}]
       parameters:
         - name: unit_id
@@ -1266,7 +1266,7 @@ paths:
       tags: [CPO Operations - CoW Fleet]
       operationId: assignCPOCowUnitZone
       summary: Assign a CoW unit to an active zone
-      description: "Requires `cow.fleet.assign`, an active CPO, and an enabled CoW module grant. Errors: 400 `invalid_request`, `invalid_expected_version`, `invalid_zone_id`, `invalid_operating_mode`, `invalid_reason`; 404 `unit_not_found`, `zone_not_found`; 409 `unit_version_conflict`, `version_exhausted`, `unit_retired`, `unit_not_active`, `zone_not_active`, `zone_mode_not_ready`, `unit_unchanged`. `zone_mode_not_ready` means the Zone has no Zone price in force for that operating_mode (ROAMING also needs a Roaming policy); see GET pricing-readiness."
+      description: "Requires `cow.fleet.assign`, an active CPO, and an enabled CoW module grant. Errors: 400 `invalid_request`, `invalid_expected_version`, `invalid_zone_id`, `invalid_operating_mode`, `invalid_reason`; 404 `unit_not_found`, `zone_not_found`; 409 `unit_version_conflict`, `version_exhausted`, `unit_retired`, `unit_not_active`, `zone_not_active`, `zone_mode_not_ready`, `unit_unchanged`, `unit_busy`. `zone_mode_not_ready` means the Zone has no Zone price in force for that operating_mode (ROAMING also needs a Roaming policy); see GET pricing-readiness. `unit_busy` means the Unit's charger has an unfinished charging session (start in progress, ACTIVE, STOP_PENDING or RECONCILIATION_REQUIRED); retry after it finishes."
       security: [{BearerAuth: [], CPOAppID: []}]
       parameters:
         - name: unit_id
@@ -1292,7 +1292,7 @@ paths:
       tags: [CPO Operations - CoW Fleet]
       operationId: unassignCPOCowUnitZone
       summary: Remove a CoW unit from its assigned zone
-      description: "Requires `cow.fleet.assign`, an active CPO, and an enabled CoW module grant. Errors: 400 `invalid_request`, `invalid_expected_version`, `invalid_reason`; 404 `unit_not_found`; 409 `unit_version_conflict`, `version_exhausted`, `unit_retired`, `unit_not_in_zone`."
+      description: "Requires `cow.fleet.assign`, an active CPO, and an enabled CoW module grant. Errors: 400 `invalid_request`, `invalid_expected_version`, `invalid_reason`; 404 `unit_not_found`; 409 `unit_version_conflict`, `version_exhausted`, `unit_retired`, `unit_not_in_zone`, `unit_busy`. `unit_busy` means the Unit's charger has an unfinished charging session (start in progress, ACTIVE, STOP_PENDING or RECONCILIATION_REQUIRED); retry after it finishes."
       security: [{BearerAuth: [], CPOAppID: []}]
       parameters:
         - name: unit_id

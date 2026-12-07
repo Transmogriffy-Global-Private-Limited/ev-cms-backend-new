@@ -197,6 +197,10 @@ means no diagnostic evidence is retained, not a session error.
   says `available: true`. When a scanned charger answers `404` on
   `/api/v1/app/chargers/{id}`, try `/api/v1/app/cow/chargers/{id}` (CoW Fixed
   charging); see `docs/contracts/api/cow-fixed-charging.md`.
+- CoW (CPO portal): Unit edit, Zone/mode assign, Zone unassign, MAINTENANCE
+  and retire answer `409 unit_busy` while the Unit's charger has an unfinished
+  session. Show the message, keep the form, and let the user retry once the
+  session has finished; `allowed_actions` does not reflect busy.
 
 ## 8. SuperAdmin specifics
 

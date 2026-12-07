@@ -85,14 +85,11 @@ the smallest change that keeps existing behaviour working.
 
 1. **Live-behaviour changes for all chargers** (ADR 0018), one slice each, in
    this order:
-   1. `409 unit_busy`: Unit Zone/mode change, unassign, charger swap,
-      MAINTENANCE and retire refused while the Unit has an unfinished session
-      or open booking (rule 2).
-   2. Overshoot debited past the hold, wallet may go negative, with a full Hub
+   1. Overshoot debited past the hold, wallet may go negative, with a full Hub
       regression pass (rule 19).
-   3. The one approved HAL change: re-arm an `AMBIGUOUS` stop on charger
+   2. The one approved HAL change: re-arm an `AMBIGUOUS` stop on charger
       reconnect, only after a cross-verification plan is agreed (rule 23).
-   4. Stuck-session auto-close (CPO timeout, default 30 minutes) plus manual
+   3. Stuck-session auto-close (CPO timeout, default 30 minutes) plus manual
       close by customer or CPO staff (rules 21 and 22).
 2. **CoW slice 11b, finish FIXED mode:** the Driver sets a FIXED spot,
    customers see nearby FIXED Units, and the CPO gets a "Units on FIXED duty"
@@ -100,7 +97,9 @@ the smallest change that keeps existing behaviour working.
 3. **Driver mode switch:** per-Driver staff toggle (ADR 0018 rule 3).
 4. **CoW ROAMING** per ADR 0018: quote engine and customer quote; booking with
    unified wallet holds; automatic dispatch (first eligible Driver to accept);
-   Roaming charging, restarts and single-debit settlement.
+   Roaming charging, restarts and single-debit settlement. An open booking
+   must also make its Unit busy (`requireUnitIdle` in
+   `src/cowfleet/unit_busy.go`, ADR 0018 rule 2).
 5. **CoW outputs:** CPO fleet and live Driver boards, bookings and
    reconciliation, Driver job view, schedules, mode policy, reports,
    notifications, incidents, Driver compensation reporting.
