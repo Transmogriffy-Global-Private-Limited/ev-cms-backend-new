@@ -86,7 +86,10 @@ the smallest change that keeps existing behaviour working.
 1. **Live-behaviour changes for all chargers** (ADR 0018), one slice each, in
    this order:
    1. The one approved HAL change: re-arm an `AMBIGUOUS` stop on charger
-      reconnect, only after a cross-verification plan is agreed (rule 23).
+      reconnect (rule 23). Plan agreed and built 2026-12-07 on HAL and CMS
+      `anubhab-claude` (CMS change is a regression test only); awaiting
+      merge and VPS2 HAL deploy. Follow-up 1.3b: the `OCPP_REJECTED` stop
+      dead end.
    2. Stuck-session auto-close (CPO timeout, default 30 minutes) plus manual
       close by customer or CPO staff (rules 21 and 22).
 2. **CoW slice 11b, finish FIXED mode:** the Driver sets a FIXED spot,

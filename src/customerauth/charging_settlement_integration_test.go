@@ -71,6 +71,18 @@ func newSettlementHarness(t *testing.T) *settlementHarness {
 				"hal_command_id": uuid.New(), "cms_command_id": start.CMSCommandID,
 				"kind": "START", "state": "OCPP_ACCEPTED", "updated_at": time.Now().UTC(),
 			}})
+		case request.Method == http.MethodPost && request.URL.Path == "/v1/remote-commands/stop":
+			// HAL's answer for a stop sent while the charger is offline.
+			var stop struct {
+				CMSCommandID uuid.UUID `json:"cms_command_id"`
+			}
+			if err := json.NewDecoder(request.Body).Decode(&stop); err != nil {
+				t.Errorf("decode HAL stop: %v", err)
+			}
+			_ = json.NewEncoder(writer).Encode(map[string]any{"command": map[string]any{
+				"hal_command_id": uuid.New(), "cms_command_id": stop.CMSCommandID,
+				"kind": "STOP", "state": "AMBIGUOUS", "updated_at": time.Now().UTC(),
+			}})
 		default:
 			http.NotFound(writer, request)
 		}

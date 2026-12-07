@@ -141,9 +141,17 @@ CPO. Never invent slab, fee or tax values.
     per transaction. A failed send stays `AMBIGUOUS` and is never re-sent, and
     an `AMBIGUOUS` stop also disables HAL's automatic Wh cap stop on reconnect.
     One HAL change is allowed: re-arm an `AMBIGUOUS` stop when that charger
-    reconnects. It needs a full cross-verification plan agreed before any HAL
-    code. Until it ships, CMS must not send a stop while the charger is
-    offline, so the Wh cap stop on reconnect still works.
+    reconnects. Built 2026-12-07 after the cross-verification plan was agreed
+    (HAL `anubhab-claude`): once the charger has been connected for 30 s, HAL
+    returns its `AMBIGUOUS` stops to `PERSISTED` (transaction still open,
+    ambiguity from before this connection, under 5 attempts, no later
+    transaction on the connector) and re-sends RemoteStop with the same
+    transaction ID; linked STOP commands get `command.updated` `PERSISTED`.
+    A re-armed stop is `PERSISTED`, so the Wh cap stop works again. CMS needs
+    no code change and keeps the session `STOP_PENDING` until
+    `transaction.completed`; the interim "CMS must not stop while offline"
+    rule was never built and is dropped. Known gap (follow-up 1.3b): after
+    `OCPP_REJECTED`, a later CMS stop is still never sent.
 24. **One open session per customer account (owner, 2026-12-07), all
     chargers:** a customer with an open start or session (including one
     awaiting reconciliation) cannot start another on any connector
