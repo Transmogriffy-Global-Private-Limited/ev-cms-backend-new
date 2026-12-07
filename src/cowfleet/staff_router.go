@@ -266,11 +266,20 @@ func RegisterCPORoutes(group *gin.RouterGroup, authService *auth.Service, servic
 			WriteError(ctx, errForbidden)
 			return
 		}
+		includePaired, ok := optionalBool(ctx, "include_paired")
+		if !ok {
+			return
+		}
 		limit, ok := ParseLimit(ctx)
 		if !ok {
 			return
 		}
-		page, err := service.ListPairableChargers(ctx.Request.Context(), principal, ctx.Query("q"), limit, ctx.Query("cursor"))
+		page, err := service.ListPairableChargersWithFilter(ctx.Request.Context(), principal, PairableChargerFilter{
+			Query:         ctx.Query("q"),
+			IncludePaired: includePaired != nil && *includePaired,
+			Limit:         limit,
+			Cursor:        ctx.Query("cursor"),
+		})
 		respondStatus(ctx, http.StatusOK, page, err)
 	})
 

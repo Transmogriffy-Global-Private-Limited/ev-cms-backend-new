@@ -1064,9 +1064,12 @@ paths:
       tags: [CPO Operations - CoW Fleet]
       operationId: listCPOCowPairableChargers
       summary: List chargers eligible to be paired into a CoW unit
-      description: "Hubless, not decommissioned, not in a live Unit, and not tagged HUB_ONLY (ANY and COW_ONLY chargers are listed, with their `usage_scope`). Requires `cow.fleet.read`, an active CPO, and an enabled CoW module grant. Errors: 400 `invalid_query`, `invalid_limit`, `invalid_cursor`."
+      description: "Hubless, not decommissioned, and not tagged HUB_ONLY (ANY and COW_ONLY chargers are listed, with their `usage_scope`). Excludes chargers in a live Unit unless `include_paired=true` is passed. Requires `cow.fleet.read`, an active CPO, and an enabled CoW module grant. Errors: 400 `invalid_include_paired`, `invalid_query`, `invalid_limit`, `invalid_cursor`."
       security: [{BearerAuth: [], CPOAppID: []}]
       parameters:
+        - name: include_paired
+          in: query
+          schema: {type: boolean, default: false}
         - name: q
           in: query
           schema: {type: string, maxLength: 200}
@@ -16695,12 +16698,27 @@ components:
         connectors:
           type: array
           items: {$ref: "#/components/schemas/CPOCowChargerConnector"}
+    CPOCowPairableChargerUnit:
+      type: object
+      additionalProperties: false
+      required: [id, code, status, operating_mode, vehicle]
+      properties:
+        id: {type: string, format: uuid}
+        code: {type: string}
+        status: {type: string, enum: [ACTIVE, MAINTENANCE, RETIRED]}
+        operating_mode: {type: string, nullable: true, enum: [FIXED, ROAMING]}
+        vehicle: {$ref: "#/components/schemas/CPOCowUnitVehicle"}
     CPOCowPairableCharger:
       allOf:
         - {$ref: "#/components/schemas/CPOCowUnitCharger"}
         - type: object
-          required: [updated_at]
+          required: [in_unit, unit, updated_at]
           properties:
+            in_unit: {type: boolean}
+            unit:
+              nullable: true
+              allOf:
+                - {$ref: "#/components/schemas/CPOCowPairableChargerUnit"}
             updated_at: {type: string, format: date-time}
     CPOCowPairableChargerPage:
       type: object

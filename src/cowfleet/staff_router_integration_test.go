@@ -267,6 +267,22 @@ func TestCPOFleetAndZonesRoutesWithPostgreSQL(t *testing.T) {
 	if code, body := call(http.MethodGet, "/api/v1/cpo/cow/units?zone_id=not-a-uuid", app, viewerToken, nil); code != http.StatusBadRequest || errorCode(body) != "invalid_zone_id" {
 		t.Fatalf("GET /units?zone_id=not-a-uuid = %d %v, want 400 invalid_zone_id", code, body)
 	}
+	if code, body := call(http.MethodGet, "/api/v1/cpo/cow/pairable-chargers", app, viewerToken, nil); code != http.StatusOK || len(body["items"].([]any)) != 0 {
+		t.Fatalf("GET /pairable-chargers default = %d %v, want 0 items", code, body)
+	}
+	if code, body := call(http.MethodGet, "/api/v1/cpo/cow/pairable-chargers?include_paired=true", app, viewerToken, nil); code != http.StatusOK || len(body["items"].([]any)) != 1 {
+		t.Fatalf("GET /pairable-chargers?include_paired=true = %d %v, want 1 item", code, body)
+	} else {
+		item := body["items"].([]any)[0].(map[string]any)
+		unitMap, ok := item["unit"].(map[string]any)
+		vehicleMap, vOK := unitMap["vehicle"].(map[string]any)
+		if item["in_unit"] != true || !ok || unitMap["id"] != unitID || !vOK || vehicleMap["id"] != vehicleID || vehicleMap["registration_number"] == "" {
+			t.Fatalf("pairable paired item = %v, want in_unit=true, unit.id=%s, vehicle.id=%s", item, unitID, vehicleID)
+		}
+	}
+	if code, body := call(http.MethodGet, "/api/v1/cpo/cow/pairable-chargers?include_paired=maybe", app, viewerToken, nil); code != http.StatusBadRequest || errorCode(body) != "invalid_include_paired" {
+		t.Fatalf("GET /pairable-chargers?include_paired=maybe = %d %v, want 400 invalid_include_paired", code, body)
+	}
 
 	// 4. GET /zones/not-a-uuid -> 404 zone_not_found; unknown field -> 400 invalid_request.
 	if code, body := call(http.MethodGet, "/api/v1/cpo/cow/zones/not-a-uuid", app, ownerToken, nil); code != http.StatusNotFound || errorCode(body) != "zone_not_found" {

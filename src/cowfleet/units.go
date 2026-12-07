@@ -180,9 +180,29 @@ type UnitHistoryPage struct {
 
 // PairableCharger is a charger that can go into a Unit: no hub, not
 // DECOMMISSIONED and not in a live Unit.
+// PairableChargerUnit summarizes the live CoW Unit and full vehicle details a
+// charger is currently paired into when include_paired=true is requested.
+type PairableChargerUnit struct {
+	ID            uuid.UUID   `json:"id"`
+	Code          string      `json:"code"`
+	Status        string      `json:"status"`
+	OperatingMode *string     `json:"operating_mode"`
+	Vehicle       UnitVehicle `json:"vehicle"`
+}
+
+// PairableChargerFilter narrows ListPairableChargersWithFilter.
+type PairableChargerFilter struct {
+	Query         string
+	IncludePaired bool
+	Limit         int
+	Cursor        string
+}
+
 type PairableCharger struct {
 	UnitCharger
-	UpdatedAt time.Time `json:"updated_at"`
+	InUnit    bool                 `json:"in_unit"`
+	Unit      *PairableChargerUnit `json:"unit"`
+	UpdatedAt time.Time            `json:"updated_at"`
 }
 
 type PairableChargerPage struct {
@@ -490,6 +510,18 @@ func unitCharger(row chargerRow, connectors []ChargerConnector) UnitCharger {
 		MaxPowerKW: row.MaxPowerKW, Status: row.Status, DeploymentMode: row.DeploymentMode, UsageScope: row.UsageScope, Connectors: connectors}
 }
 
+func unitVehicle(vehicle vehicleRow, now time.Time) UnitVehicle {
+	return UnitVehicle{
+		ID:                 vehicle.ID,
+		RegistrationNumber: vehicle.RegistrationNumber,
+		Make:               vehicle.Make,
+		Model:              vehicle.Model,
+		Status:             vehicle.Status,
+		InsuranceExpired:   expired(vehicle.InsuranceValidUntil, now),
+		FitnessExpired:     expired(vehicle.FitnessValidUntil, now),
+	}
+}
+
 func (service *Service) unitViews(database *gorm.DB, cpoID uuid.UUID, rows []unitRow, now time.Time) ([]UnitView, error) {
 	views := make([]UnitView, 0, len(rows))
 	if len(rows) == 0 {
@@ -537,8 +569,7 @@ func (service *Service) unitViews(database *gorm.DB, cpoID uuid.UUID, rows []uni
 		vehicle := vehicleByID[row.VehicleID]
 		view := UnitView{
 			ID: row.ID, Code: row.Code, Status: row.Status, StatusReason: row.StatusReason, BatteryCapacityKWH: row.BatteryCapacityKWH,
-			Vehicle: UnitVehicle{ID: vehicle.ID, RegistrationNumber: vehicle.RegistrationNumber, Make: vehicle.Make, Model: vehicle.Model,
-				Status: vehicle.Status, InsuranceExpired: expired(vehicle.InsuranceValidUntil, now), FitnessExpired: expired(vehicle.FitnessValidUntil, now)},
+			Vehicle:       unitVehicle(vehicle, now),
 			Charger:       unitCharger(chargerByID[row.ChargerID], connectors[row.ChargerID]),
 			OperatingMode: row.OperatingMode, ZoneAssignedAt: row.ZoneAssignedAt, ZoneAssignedByUserID: row.ZoneAssignedByUserID,
 			Version: row.Version, AllowedActions: unitActions(row), CreatedByUserID: row.CreatedByUserID, UpdatedByUserID: row.UpdatedByUserID,
@@ -696,26 +727,39 @@ func (service *Service) ListUnitHistory(ctx context.Context, principal auth.Prin
 // hub, not DECOMMISSIONED, not in a live Unit (cow.fleet.read). q matches the
 // 6-character charger id, OCPP identity or charger name.
 func (service *Service) ListPairableChargers(ctx context.Context, principal auth.Principal, query string, limit int, cursor string) (PairableChargerPage, error) {
+	return service.ListPairableChargersWithFilter(ctx, principal, PairableChargerFilter{
+		Query:  query,
+		Limit:  limit,
+		Cursor: cursor,
+	})
+}
+
+// ListPairableChargersWithFilter pages the CPO's hubless, non-DECOMMISSIONED,
+// non-HUB_ONLY chargers (cow.fleet.read). By default it excludes chargers in a
+// live Unit; set IncludePaired to include them with their paired Unit/vehicle.
+func (service *Service) ListPairableChargersWithFilter(ctx context.Context, principal auth.Principal, filter PairableChargerFilter) (PairableChargerPage, error) {
 	ctx = requireContext(ctx)
 	cpoID, err := service.authorize(ctx, principal, cpopermissions.CowFleetRead)
 	if err != nil {
 		return PairableChargerPage{}, err
 	}
-	size, err := pageLimit(limit)
+	size, err := pageLimit(filter.Limit)
 	if err != nil {
 		return PairableChargerPage{}, err
 	}
-	search, err := normalizeQuery(query)
+	search, err := normalizeQuery(filter.Query)
 	if err != nil {
 		return PairableChargerPage{}, err
 	}
-	at, id, hasCursor, err := decodeCursor(cursor)
+	at, id, hasCursor, err := decodeCursor(filter.Cursor)
 	if err != nil {
 		return PairableChargerPage{}, err
 	}
 	database := service.database.WithContext(ctx)
-	sql := `SELECT ` + chargerColumns + ` FROM chargers c WHERE c.cpo_id = ? AND c.hub_id IS NULL AND c.status <> ? AND c.usage_scope <> 'HUB_ONLY'
-        AND NOT EXISTS (SELECT 1 FROM cow_units u WHERE u.cpo_id = c.cpo_id AND u.charger_id = c.id AND u.status <> 'RETIRED')`
+	sql := `SELECT ` + chargerColumns + ` FROM chargers c WHERE c.cpo_id = ? AND c.hub_id IS NULL AND c.status <> ? AND c.usage_scope <> 'HUB_ONLY'`
+	if !filter.IncludePaired {
+		sql += ` AND NOT EXISTS (SELECT 1 FROM cow_units u WHERE u.cpo_id = c.cpo_id AND u.charger_id = c.id AND u.status <> 'RETIRED')`
+	}
 	args := []any{cpoID, string(constants.ChargerStatusDecommissioned)}
 	if search != "" {
 		pattern := likePattern(search)
@@ -745,8 +789,46 @@ func (service *Service) ListPairableChargers(ctx context.Context, principal auth
 	if err != nil {
 		return PairableChargerPage{}, err
 	}
+	pairedUnits := map[uuid.UUID]PairableChargerUnit{}
+	if filter.IncludePaired && len(ids) > 0 {
+		var unitRows []unitRow
+		if err := database.Where("cpo_id = ? AND charger_id IN ? AND status <> ?", cpoID, ids, StatusRetired).
+			Find(&unitRows).Error; err != nil {
+			return PairableChargerPage{}, fmt.Errorf("load paired units: %w", err)
+		}
+		if len(unitRows) > 0 {
+			vehicleIDs := make([]uuid.UUID, 0, len(unitRows))
+			for _, u := range unitRows {
+				vehicleIDs = append(vehicleIDs, u.VehicleID)
+			}
+			var vehicles []vehicleRow
+			if err := database.Where("cpo_id = ? AND id IN ?", cpoID, vehicleIDs).Find(&vehicles).Error; err != nil {
+				return PairableChargerPage{}, fmt.Errorf("load paired unit vehicles: %w", err)
+			}
+			vehicleByID := make(map[uuid.UUID]vehicleRow, len(vehicles))
+			for _, v := range vehicles {
+				vehicleByID[v.ID] = v
+			}
+			now := service.now()
+			for _, u := range unitRows {
+				pairedUnits[u.ChargerID] = PairableChargerUnit{
+					ID:            u.ID,
+					Code:          u.Code,
+					Status:        u.Status,
+					OperatingMode: u.OperatingMode,
+					Vehicle:       unitVehicle(vehicleByID[u.VehicleID], now),
+				}
+			}
+		}
+	}
 	for _, row := range rows {
-		page.Items = append(page.Items, PairableCharger{UnitCharger: unitCharger(row, connectors[row.ID]), UpdatedAt: row.UpdatedAt})
+		item := PairableCharger{UnitCharger: unitCharger(row, connectors[row.ID]), UpdatedAt: row.UpdatedAt}
+		if unit, ok := pairedUnits[row.ID]; ok {
+			u := unit
+			item.InUnit = true
+			item.Unit = &u
+		}
+		page.Items = append(page.Items, item)
 	}
 	return page, nil
 }
