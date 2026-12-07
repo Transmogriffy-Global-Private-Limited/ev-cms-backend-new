@@ -199,8 +199,11 @@ means no diagnostic evidence is retained, not a session error.
   charging); see `docs/contracts/api/cow-fixed-charging.md`.
 - CoW (CPO portal): Unit edit, Zone/mode assign, Zone unassign, MAINTENANCE
   and retire answer `409 unit_busy` while the Unit's charger has an unfinished
-  session. Show the message, keep the form, and let the user retry once the
-  session has finished; `allowed_actions` does not reflect busy.
+  session. The Unit view says so: `busy: true`, and `allowed_actions` keeps
+  only SET_ACTIVE (MAINTENANCE Units). Show a "charging in progress" state and
+  hide the other actions. It is a snapshot, so still handle `409 unit_busy`:
+  show the message, keep the form, and let the user retry once the session has
+  finished.
 
 ## 8. SuperAdmin specifics
 

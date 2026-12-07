@@ -118,7 +118,10 @@ type UnitZone struct {
 
 // UnitView is one Unit. AllowedActions lists UPDATE, SET_ACTIVE,
 // SET_MAINTENANCE, RETIRE, ASSIGN_ZONE and UNASSIGN_ZONE as the state allows;
-// it does not look at the caller's permissions.
+// it does not look at the caller's permissions. Busy is true while the Unit's
+// charger has an unfinished charging session (ADR 0018 rule 2); a busy Unit
+// lists only SET_ACTIVE (from MAINTENANCE). Both are a snapshot: a write can
+// still answer 409 unit_busy.
 type UnitView struct {
 	ID                   uuid.UUID   `json:"id"`
 	Code                 string      `json:"code"`
@@ -132,6 +135,7 @@ type UnitView struct {
 	ZoneAssignedAt       *time.Time  `json:"zone_assigned_at"`
 	ZoneAssignedByUserID *uuid.UUID  `json:"zone_assigned_by_user_id"`
 	Version              int64       `json:"version"`
+	Busy                 bool        `json:"busy"`
 	AllowedActions       []string    `json:"allowed_actions"`
 	CreatedByUserID      uuid.UUID   `json:"created_by_user_id"`
 	UpdatedByUserID      uuid.UUID   `json:"updated_by_user_id"`
@@ -443,7 +447,15 @@ func unitAuditDetails(row unitRow) models.JSONB {
 	return details
 }
 
-func unitActions(row unitRow) []string {
+// unitActions lists the actions the Unit's state allows. While busy only
+// MAINTENANCE -> ACTIVE stays; every other action answers 409 unit_busy.
+func unitActions(row unitRow, busy bool) []string {
+	if busy {
+		if row.Status == StatusMaintenance {
+			return []string{ActionSetActive}
+		}
+		return []string{}
+	}
 	switch row.Status {
 	case StatusActive:
 		actions := []string{ActionUpdate, ActionSetMaintenance, ActionRetire, ActionAssignZone}
@@ -523,6 +535,10 @@ func (service *Service) unitViews(database *gorm.DB, cpoID uuid.UUID, rows []uni
 	if err != nil {
 		return nil, err
 	}
+	busyChargers, err := busyChargerIDs(database, cpoID, chargerIDs)
+	if err != nil {
+		return nil, err
+	}
 	zoneByID := map[uuid.UUID]zoneRow{}
 	if len(zoneIDs) > 0 {
 		var zones []zoneRow
@@ -535,13 +551,14 @@ func (service *Service) unitViews(database *gorm.DB, cpoID uuid.UUID, rows []uni
 	}
 	for _, row := range rows {
 		vehicle := vehicleByID[row.VehicleID]
+		busy := row.Status != StatusRetired && busyChargers[row.ChargerID]
 		view := UnitView{
 			ID: row.ID, Code: row.Code, Status: row.Status, StatusReason: row.StatusReason, BatteryCapacityKWH: row.BatteryCapacityKWH,
 			Vehicle: UnitVehicle{ID: vehicle.ID, RegistrationNumber: vehicle.RegistrationNumber, Make: vehicle.Make, Model: vehicle.Model,
 				Status: vehicle.Status, InsuranceExpired: expired(vehicle.InsuranceValidUntil, now), FitnessExpired: expired(vehicle.FitnessValidUntil, now)},
 			Charger:       unitCharger(chargerByID[row.ChargerID], connectors[row.ChargerID]),
 			OperatingMode: row.OperatingMode, ZoneAssignedAt: row.ZoneAssignedAt, ZoneAssignedByUserID: row.ZoneAssignedByUserID,
-			Version: row.Version, AllowedActions: unitActions(row), CreatedByUserID: row.CreatedByUserID, UpdatedByUserID: row.UpdatedByUserID,
+			Version: row.Version, Busy: busy, AllowedActions: unitActions(row, busy), CreatedByUserID: row.CreatedByUserID, UpdatedByUserID: row.UpdatedByUserID,
 			CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt, RetiredAt: row.RetiredAt,
 		}
 		if row.ZoneID != nil {

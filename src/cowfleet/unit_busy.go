@@ -52,6 +52,17 @@ var chargerBusySQL = `SELECT EXISTS (
         WHERE cpo_id = ? AND charger_id = ? AND status IN (` + sqlList(BusySessionStatuses) + `)
     )`
 
+// chargersBusySQL is chargerBusySQL for many chargers at once (the Unit list
+// and views): it returns the ids of the given chargers that are busy. Same
+// status lists and filters; a test fails if the two ever disagree.
+var chargersBusySQL = `SELECT DISTINCT c.charger_id FROM charging_start_intents i
+        JOIN connectors c ON c.id = i.connector_id
+        WHERE i.cpo_id = ? AND c.charger_id IN ? AND i.materialized_session_id IS NULL
+          AND i.status IN (` + sqlList(BusyStartIntentStatuses) + `)
+    UNION
+    SELECT charger_id FROM charging_sessions
+        WHERE cpo_id = ? AND charger_id IN ? AND status IN (` + sqlList(BusySessionStatuses) + `)`
+
 // sqlList quotes constant status values for an IN list.
 func sqlList(values []string) string {
 	quoted := make([]string, len(values))
@@ -79,6 +90,25 @@ func requireChargerIdle(tx *gorm.DB, cpoID, chargerID uuid.UUID) error {
 		return errUnitBusy
 	}
 	return nil
+}
+
+// busyChargerIDs returns which of the CPO's chargers are busy by the same
+// rule as requireChargerIdle, in one query. It only feeds the Unit view
+// (busy, allowed_actions): it is a snapshot, and every Unit write still runs
+// requireUnitIdle under the CPO lock.
+func busyChargerIDs(database *gorm.DB, cpoID uuid.UUID, chargerIDs []uuid.UUID) (map[uuid.UUID]bool, error) {
+	busy := map[uuid.UUID]bool{}
+	if len(chargerIDs) == 0 {
+		return busy, nil
+	}
+	var ids []uuid.UUID
+	if err := database.Raw(chargersBusySQL, cpoID, chargerIDs, cpoID, chargerIDs).Scan(&ids).Error; err != nil {
+		return nil, fmt.Errorf("check unit chargers busy: %w", err)
+	}
+	for _, id := range ids {
+		busy[id] = true
+	}
+	return busy, nil
 }
 
 // requireUnitIdle is the ADR 0018 rule 2 check for one Unit. It checks the

@@ -1,6 +1,7 @@
 package cowfleet
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -108,6 +109,40 @@ func (f *fixture) unitVersionAndHistory(unitID uuid.UUID) (int64, int64) {
 	return version, history
 }
 
+// wantUnitBusyView checks that the single-charger guard (requireChargerIdle)
+// and the batched view query (busyChargerIDs) agree on the charger, and that
+// GetUnit and ListUnits show busy and allowed_actions to match.
+func (f *fixture) wantUnitBusyView(stage string, tn tenant, unitID, chargerID uuid.UUID, wantBusy bool, wantActions string) {
+	f.t.Helper()
+	guardBusy := code(requireChargerIdle(f.database, tn.cpo.ID, chargerID)) == ErrCodeUnitBusy
+	batch, err := busyChargerIDs(f.database, tn.cpo.ID, []uuid.UUID{chargerID, uuid.New()})
+	if err != nil {
+		f.t.Fatalf("%s: busyChargerIDs: %v", stage, err)
+	}
+	if guardBusy != batch[chargerID] {
+		f.t.Fatalf("%s: guard busy=%v, batched busy=%v: the two queries disagree", stage, guardBusy, batch[chargerID])
+	}
+	if len(batch) > 1 {
+		f.t.Fatalf("%s: batched query returned unknown chargers: %v", stage, batch)
+	}
+	view := must(f.service.GetUnit(ctx, tn.owner, unitID))(f.t)
+	var listed *UnitView
+	page := must(f.service.ListUnits(ctx, tn.owner, UnitFilter{Limit: 100}))(f.t)
+	for i := range page.Items {
+		if page.Items[i].ID == unitID {
+			listed = &page.Items[i]
+		}
+	}
+	if listed == nil {
+		f.t.Fatalf("%s: unit missing from list", stage)
+	}
+	for source, got := range map[string]UnitView{"get": view, "list": *listed} {
+		if got.Busy != wantBusy || strings.Join(got.AllowedActions, ",") != wantActions || got.AllowedActions == nil {
+			f.t.Fatalf("%s (%s): busy=%v actions=%v, want busy=%v actions=%q", stage, source, got.Busy, got.AllowedActions, wantBusy, wantActions)
+		}
+	}
+}
+
 // TestUnitBusyRefusesUnitChangesPostgres covers ADR 0018 rule 2: while the
 // Unit's charger has an unfinished session every Unit edit, Zone or mode
 // change, Zone unassignment, MAINTENANCE and retire answer 409 unit_busy and
@@ -131,6 +166,7 @@ func TestUnitBusyRefusesUnitChangesPostgres(t *testing.T) {
 	unit = must(f.service.UpdateUnit(ctx, tn.owner, unit.ID, UnitRequest{Code: "BUSY-02", VehicleID: &vehicle, ChargerID: &charger,
 		BatteryCapacityKWH: ptr(60.0), ExpectedVersion: &unit.Version}))(t)
 
+	f.wantUnitBusyView("idle", tn, unit.ID, charger, false, "UPDATE,SET_MAINTENANCE,RETIRE,ASSIGN_ZONE,UNASSIGN_ZONE")
 	busy := f.startCharging(tn, unit.ID, zoneA.ID, charger)
 	otherVehicle := f.vehicle(tn, "WBBUSY9")
 	otherCharger := f.charger(tn.cpo.ID)
@@ -183,6 +219,7 @@ func TestUnitBusyRefusesUnitChangesPostgres(t *testing.T) {
 		if v, h := f.unitVersionAndHistory(unit.ID); v != version || h != history {
 			t.Fatalf("%s: refused changes wrote: version %d->%d, history %d->%d", stage, version, v, history, h)
 		}
+		f.wantUnitBusyView(stage, tn, unit.ID, charger, true, "")
 	}
 	check("intent REQUESTED")
 	for _, status := range []string{"ACCEPTED_FOR_DELIVERY", "PROTOCOL_ACKNOWLEDGED", "RECONCILIATION_REQUIRED"} {
@@ -205,20 +242,44 @@ func TestUnitBusyRefusesUnitChangesPostgres(t *testing.T) {
 
 	// Finished: COMPLETED frees the Unit.
 	busy.setSession("COMPLETED")
+	// An intent that already became a session never counts on its own, even
+	// in a busy intent status: the session decides.
+	busy.setIntent("RECONCILIATION_REQUIRED")
+	f.wantUnitBusyView("materialised intent", tn, unit.ID, charger, false, "UPDATE,SET_MAINTENANCE,RETIRE,ASSIGN_ZONE,UNASSIGN_ZONE")
+	busy.setIntent("ACTUALLY_STARTED")
+	f.wantUnitBusyView("session COMPLETED", tn, unit.ID, charger, false, "UPDATE,SET_MAINTENANCE,RETIRE,ASSIGN_ZONE,UNASSIGN_ZONE")
 	unit = must(f.service.SetUnitStatus(ctx, tn.owner, unit.ID, StatusRequest{Status: StatusMaintenance, Reason: "Tyre", ExpectedVersion: &version}))(t)
+	if unit.Busy || strings.Join(unit.AllowedActions, ",") != "UPDATE,SET_ACTIVE,RETIRE,UNASSIGN_ZONE" {
+		t.Fatalf("idle MAINTENANCE write response: busy=%v actions=%v", unit.Busy, unit.AllowedActions)
+	}
 
 	// MAINTENANCE -> ACTIVE is allowed while busy; the way back to MAINTENANCE is not.
 	second := f.startCharging(tn, unit.ID, zoneA.ID, charger)
 	second.setSession("ACTIVE")
+	f.wantUnitBusyView("MAINTENANCE busy", tn, unit.ID, charger, true, "SET_ACTIVE")
 	unit = must(f.service.SetUnitStatus(ctx, tn.owner, unit.ID, StatusRequest{Status: StatusActive, ExpectedVersion: &unit.Version}))(t)
+	if !unit.Busy || len(unit.AllowedActions) != 0 {
+		t.Fatalf("busy ACTIVE write response: busy=%v actions=%v", unit.Busy, unit.AllowedActions)
+	}
 	_, err := f.service.SetUnitStatus(ctx, tn.owner, unit.ID, StatusRequest{Status: StatusMaintenance, Reason: "Tyre", ExpectedVersion: &unit.Version})
 	wantCode(t, err, ErrCodeUnitBusy)
 
 	// FAILED is finished too: retire then works.
 	second.setSession("FAILED")
+	f.wantUnitBusyView("session FAILED", tn, unit.ID, charger, false, "UPDATE,SET_MAINTENANCE,RETIRE,ASSIGN_ZONE,UNASSIGN_ZONE")
 	retired := must(f.service.RetireUnit(ctx, tn.owner, unit.ID, StatusRequest{Reason: "Sold", ExpectedVersion: &unit.Version}))(t)
-	if retired.Status != StatusRetired {
+	if retired.Status != StatusRetired || retired.Busy || len(retired.AllowedActions) != 0 {
 		t.Fatalf("retired unit = %+v", retired)
+	}
+
+	// The charger moves to a new Unit and charges there: the new Unit is busy,
+	// the retired one never is.
+	van := f.vehicle(tn, "WBBUSYNEW")
+	successor := must(f.service.CreateUnit(ctx, tn.owner, UnitRequest{Code: "BUSY-NEW", VehicleID: &van.ID, ChargerID: &charger, BatteryCapacityKWH: ptr(60.0)}))(t)
+	f.startCharging(tn, successor.ID, zoneA.ID, charger).setSession("ACTIVE")
+	f.wantUnitBusyView("successor busy", tn, successor.ID, charger, true, "")
+	if view := must(f.service.GetUnit(ctx, tn.owner, unit.ID))(t); view.Busy || len(view.AllowedActions) != 0 {
+		t.Fatalf("retired unit shows busy=%v actions=%v", view.Busy, view.AllowedActions)
 	}
 }
 
@@ -244,6 +305,9 @@ func TestUnitBusyChecksSwapTargetAndTenantPostgres(t *testing.T) {
 	stuck.setSession("RECONCILIATION_REQUIRED")
 
 	unit, charger := f.unit(tn, "TAKER-1")
+	// A busy charger that is not the Unit's never marks the Unit busy (Q4:
+	// UPDATE stays listed; the swap itself answers 409).
+	f.wantUnitBusyView("swap target busy", tn, unit.ID, charger, false, "UPDATE,SET_MAINTENANCE,RETIRE,ASSIGN_ZONE")
 	_, err := f.service.UpdateUnit(ctx, tn.owner, unit.ID, UnitRequest{Code: "TAKER-1", VehicleID: &unit.Vehicle.ID, ChargerID: &donorCharger,
 		BatteryCapacityKWH: ptr(60.0), ExpectedVersion: &unit.Version})
 	wantCode(t, err, ErrCodeUnitBusy)
@@ -257,6 +321,7 @@ func TestUnitBusyChecksSwapTargetAndTenantPostgres(t *testing.T) {
 		attempt := f.startCharging(tn, unit.ID, zone.ID, charger)
 		attempt.setIntent(status)
 	}
+	f.wantUnitBusyView("terminal intents", tn, unit.ID, charger, false, "UPDATE,SET_MAINTENANCE,RETIRE,ASSIGN_ZONE,UNASSIGN_ZONE")
 	unit = must(f.service.UnassignUnitZone(ctx, tn.owner, unit.ID, StatusRequest{ExpectedVersion: &unit.Version}))(t)
 
 	// Another CPO's busy Unit never blocks this one, and the other way round.
@@ -266,6 +331,18 @@ func TestUnitBusyChecksSwapTargetAndTenantPostgres(t *testing.T) {
 	otherUnit, otherCharger := f.unit(other, "OTHER-1")
 	otherUnit = must(f.service.AssignUnitZone(ctx, other.owner, otherUnit.ID, UnitZoneRequest{ZoneID: &otherZone.ID, OperatingMode: ModeFixed, ExpectedVersion: &otherUnit.Version}))(t)
 	f.startCharging(other, otherUnit.ID, otherZone.ID, otherCharger).setSession("ACTIVE")
+	f.wantUnitBusyView("other CPO busy", tn, unit.ID, charger, false, "UPDATE,SET_MAINTENANCE,RETIRE,ASSIGN_ZONE")
+	f.wantUnitBusyView("own busy", other, otherUnit.ID, otherCharger, true, "")
+	f.startCharging(other, otherUnit.ID, otherZone.ID, otherCharger) // an open intent too
+	for name, cpoID := range map[string]uuid.UUID{"other": tn.cpo.ID, "own": other.cpo.ID} {
+		batch, err := busyChargerIDs(f.database, cpoID, []uuid.UUID{otherCharger})
+		if err != nil || batch[otherCharger] != (name == "own") || len(batch) > 1 {
+			t.Fatalf("batched query, %s CPO: %v %v", name, batch, err)
+		}
+		if guard := code(requireChargerIdle(f.database, cpoID, otherCharger)) == ErrCodeUnitBusy; guard != (name == "own") {
+			t.Fatalf("guard, %s CPO: busy=%v", name, guard)
+		}
+	}
 	must(f.service.RetireUnit(ctx, tn.owner, unit.ID, StatusRequest{Reason: "Sold", ExpectedVersion: &unit.Version}))(t)
 	_, err = f.service.RetireUnit(ctx, other.owner, otherUnit.ID, StatusRequest{Reason: "Sold", ExpectedVersion: &otherUnit.Version})
 	wantCode(t, err, ErrCodeUnitBusy)

@@ -16754,7 +16754,7 @@ components:
     CPOCowUnitView:
       type: object
       additionalProperties: false
-      required: [id, code, status, status_reason, battery_capacity_kwh, vehicle, charger, zone, operating_mode, zone_assigned_at, zone_assigned_by_user_id, version, allowed_actions, created_by_user_id, updated_by_user_id, created_at, updated_at, retired_at]
+      required: [id, code, status, status_reason, battery_capacity_kwh, vehicle, charger, zone, operating_mode, zone_assigned_at, zone_assigned_by_user_id, version, busy, allowed_actions, created_by_user_id, updated_by_user_id, created_at, updated_at, retired_at]
       properties:
         id: {type: string, format: uuid}
         code: {type: string}
@@ -16771,8 +16771,12 @@ components:
         zone_assigned_at: {type: string, format: date-time, nullable: true}
         zone_assigned_by_user_id: {type: string, format: uuid, nullable: true}
         version: {type: integer, format: int64}
+        busy:
+          type: boolean
+          description: "True while the Unit's charger has an unfinished charging session (ADR 0018 rule 2); never true for a RETIRED Unit. A snapshot: writes can still answer 409 unit_busy."
         allowed_actions:
           type: array
+          description: "Actions the Unit's state allows, without looking at the caller's permissions. While busy only SET_ACTIVE (on a MAINTENANCE Unit) stays."
           items: {type: string, enum: [UPDATE, SET_ACTIVE, SET_MAINTENANCE, RETIRE, ASSIGN_ZONE, UNASSIGN_ZONE]}
         created_by_user_id: {type: string, format: uuid}
         updated_by_user_id: {type: string, format: uuid}
