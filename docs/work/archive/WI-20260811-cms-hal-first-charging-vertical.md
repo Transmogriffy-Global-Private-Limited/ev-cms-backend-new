@@ -1,6 +1,6 @@
 # WI-20260811-cms-hal-first-charging-vertical
 
-Status: In Progress
+**Status:** Archived 2026-12-07 (main `43562c3`): CMS side shipped. Still open (tracked in `docs/DEVELOPMENT_PLAN.md` open gaps): physical charger acceptance with the paired HAL.
 Owner: Codex
 Collaborators: Anubhab Dey (User App and CMS/HAL communication ownership)
 Started: 2026-08-11

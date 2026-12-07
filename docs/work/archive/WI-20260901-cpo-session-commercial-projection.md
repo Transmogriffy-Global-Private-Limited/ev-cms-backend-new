@@ -1,6 +1,6 @@
 # WI-20260901-cpo-session-commercial-projection
 
-Status: Verified
+**Status:** Archived 2026-12-07 (main `43562c3`): verified and shipped.
 Owner: Codex
 Collaborators: Abhranil Pal (source branch contribution)
 Started: 2026-09-01

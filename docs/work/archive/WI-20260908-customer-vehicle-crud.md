@@ -1,6 +1,6 @@
 # WI-20260908-customer-vehicle-crud
 
-Status: Implemented (deployed; PostgreSQL lifecycle verification pending)
+**Status:** Archived 2026-12-07 (main `43562c3`): shipped; PostgreSQL tests now run in CI on every push.
 Owner: Codex
 Collaborators: Anubhab Dey
 Started: 2026-09-08

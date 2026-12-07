@@ -1,6 +1,6 @@
 # WI-20260807-platform-userapp-infra-operations
 
-Status: In Progress
+**Status:** Archived 2026-12-07 (main `43562c3`): ownership claim released; its SuperAdmin and User App surfaces are on `main`.
 Owner: Anubhab Dey
 Collaborators: None
 Started: 2026-08-07

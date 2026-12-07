@@ -120,9 +120,8 @@ Before any meaningful change, read:
   `docs/`
 - `docs/guides/workflows/frontend-integration.md` for every change a client
   (SuperAdmin, CPO portal, User App, Driver app) must react to
-- `docs/plans/superadmin-control-plane.md`,
-  `docs/plans/manual-platform-subscriptions.md`, and
-  `docs/plans/cpo-admin-network-configuration.md` while their work is active
+- the plans in `docs/plans/` for unbuilt work you touch (a plan is deleted
+  once its feature is built; its rules then live in the contracts)
 - `docs/work/active/` and any overlapping work item before changing a shared
   responsibility
 

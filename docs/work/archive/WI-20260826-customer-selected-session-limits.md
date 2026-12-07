@@ -1,6 +1,6 @@
 # WI-20260826-customer-selected-session-limits
 
-Status: Implemented
+**Status:** Archived 2026-12-07 (main `43562c3`): implemented and shipped.
 Owner: Codex
 Collaborators: Anubhab Dey (product and CMS/HAL boundary owner)
 Started: 2026-08-26

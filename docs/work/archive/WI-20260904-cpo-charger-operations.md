@@ -1,6 +1,6 @@
 # WI-20260904-cpo-charger-operations
 
-Status: In Progress
+**Status:** Archived 2026-12-07 (main `43562c3`): CMS side shipped. Still open (tracked in `docs/DEVELOPMENT_PLAN.md` open gaps): paired HAL runtime and physical OCPP acceptance.
 Owner: Codex
 Collaborators: Anubhab Dey (CMS/HAL boundary owner)
 Started: 2026-09-04

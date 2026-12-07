@@ -1,6 +1,6 @@
 # WI-20260902-charging-session-projection-coherence
 
-Status: Verified
+**Status:** Archived 2026-12-07 (main `43562c3`): verified and shipped.
 Owner: Codex
 Collaborators: Anubhab Dey (product and CMS/HAL boundary owner)
 Started: 2026-09-02

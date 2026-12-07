@@ -230,10 +230,10 @@ Current phase:
 
 Active work:
 
-- `docs/work/active/WI-20260904-cpo-charger-operations.md`.
-- `docs/work/active/WI-20260812-cms-hal-operational-capabilities.md`.
-- `docs/work/active/WI-20260826-customer-selected-session-limits.md`.
-- `docs/work/active/WI-20260901-charging-transaction-trace.md` root-identity
+- `docs/work/archive/WI-20260904-cpo-charger-operations.md`.
+- `docs/work/archive/WI-20260812-cms-hal-operational-capabilities.md`.
+- `docs/work/archive/WI-20260826-customer-selected-session-limits.md`.
+- `docs/work/archive/WI-20260901-charging-transaction-trace.md` root-identity
   enrichment remediation.
 
 Recently completed deployment: charging-session invoices, including the
@@ -366,7 +366,7 @@ Current implementation state:
   verification remain pending without a disposable environment.
 
 - Customer vehicle CRUD is implemented and deployed under the active work
-  item `docs/work/active/WI-20260908-customer-vehicle-crud.md`. Migration
+  item `docs/work/archive/WI-20260908-customer-vehicle-crud.md`. Migration
   `000066` enforces the composite vehicle/customer tenant relationship, and
   the five customer routes are active in runtime revision `f6dc9a0` with 241
   OpenAPI operations. PostgreSQL lifecycle CRUD verification remains pending
@@ -415,7 +415,7 @@ Current implementation state:
 
 - The CPO access, mail, subscription-notification, and support-product
   completion correction is implemented under
-  `docs/plans/cpo-access-mail-support-completeness.md`. It replaces broad CPO
+  `docs/contracts/api/administrative-http-api.md` (former plan cpo-access-mail-support-completeness). It replaces broad CPO
   ADMIN route gating with live capability decisions; establishes semantic mail
   templates and safe frontend links; delivers lifecycle notices through the
   durable outbox; and turns support into a bounded, auditable workflow.
@@ -566,7 +566,7 @@ Current implementation state:
   it with migration 42: energy units become `kwh` while retaining every numeric
   value as a per-kWh price, and Hub-owned GST integrity is enforced across
   assignment and later mutations. See
-  `docs/plans/tariff-gst-commercial-correction.md`.
+  `docs/contracts/api/administrative-http-api.md` (former plan tariff-gst-commercial-correction).
 - Migration 40 and the tariff semantic correction are deployed in revision
   `9e7af67`: `price_per_unit` is interpreted explicitly as energy/watt-hour,
   time/minutes, or per-session across CPO writes, customer price, admission,
@@ -795,7 +795,7 @@ Verification:
 
 Detailed plan:
 
-- `docs/plans/authentication-and-credentials.md`
+- `docs/contracts/api/administrative-http-api.md` (former plan authentication-and-credentials)
 
 ### Feature: Manual CPO provisioning and app identity
 
@@ -899,7 +899,7 @@ Current verification limitation:
 
 Detailed plan:
 
-- `docs/plans/cpo-provisioning-and-app-identity.md`
+- `docs/contracts/api/administrative-http-api.md` (former plan cpo-provisioning-and-app-identity)
 
 Architecture decision:
 
@@ -1062,7 +1062,7 @@ Acceptance criteria:
 
 Detailed plan:
 
-- `docs/plans/customer-signup.md`
+- `docs/contracts/api/administrative-http-api.md` (former plan customer-signup)
 
 ### Feature: Complete app-user authentication boundary
 
@@ -1104,7 +1104,7 @@ Current verification limitation:
 
 Detailed plan:
 
-- `docs/plans/customer-authentication.md`
+- `docs/contracts/api/administrative-http-api.md` (former plan customer-authentication)
 
 ### Feature: Customer app experience
 
@@ -1274,7 +1274,7 @@ Non-goals:
 
 Detailed plan:
 
-- `docs/plans/manual-platform-subscriptions.md`
+- `docs/contracts/api/administrative-http-api.md` (former plan manual-platform-subscriptions)
 
 Architecture decision:
 
@@ -1334,7 +1334,7 @@ Non-goals:
 
 Detailed plan:
 
-- `docs/plans/cpo-admin-network-configuration.md`
+- `docs/contracts/api/administrative-http-api.md` (former plan cpo-admin-network-configuration)
 
 Agent handoff:
 

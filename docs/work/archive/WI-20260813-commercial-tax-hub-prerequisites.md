@@ -1,6 +1,6 @@
 # WI-20260813-commercial-tax-hub-prerequisites
 
-Status: In Progress
+**Status:** Archived 2026-12-07 (main `43562c3`): shipped; PostgreSQL tests now run in CI on every push.
 Owner: Codex
 Collaborators: None
 Started: 2026-08-13

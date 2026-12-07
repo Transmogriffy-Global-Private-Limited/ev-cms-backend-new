@@ -1,6 +1,6 @@
 # WI-20261125: Pre-CoW additive schema integrity repairs
 
-**Status (2026-11-26):** Source checkpoint committed/pushed. Fresh disposable PostgreSQL 17 migration-specific acceptance passed; overall PG-backed Go suite remains failing (11 individual tests in last observed run). Not deployed; populated-database upgrades and physical HAL acceptance unverified.
+**Status:** Archived 2026-12-07 (main `43562c3`): shipped (migrations `000078`/`000079` live on VPS2); the full PostgreSQL suite is green in CI on PG19 and PG17.
 **Source:** `anubhab-work` at `f4f96cbc5f8e0dc652970981fc3b0c60cdd0e31f` (2026-11-25), direct child of baseline `0f6e8b2648ef51c0c31f00eda9b394d6c5636e96`.
 **Scope:** two forward-only migrations 000078/000079, additive DB-gated regression tests, read-only preflight. Does not create CoW tables or privileges.
 

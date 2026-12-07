@@ -1,5 +1,6 @@
 # WI-20261124: Durable subscription lifecycle work recovery
 
+**Status:** Archived 2026-12-07 (main `43562c3`): shipped (migration `000077` live on VPS2); the PostgreSQL suite is green in CI, including the TZ-independent replay tests (`423370b`).
 ## 2026-11-26 - Deployed runtime evidence (partial work-item closure only)
 
 - Migration `000077` was applied successfully to the **existing populated VPS2 database** as part of `000075`–`000081`; latest migration ledger is 82/`000081`, source release `2a28228fa04aee365b5a93e7c812419102f84d95`.

@@ -1,6 +1,6 @@
 # WI-20260901-charging-transaction-trace
 
-Status: In Progress
+**Status:** Archived 2026-12-07 (main `43562c3`): CMS pipeline shipped. Still open (tracked in `docs/DEVELOPMENT_PLAN.md` open gaps): paired HAL reconciliation.
 Owner: Codex
 Collaborators: None
 Started: 2026-09-01

@@ -1,6 +1,6 @@
 # WI-20260807-cpo-network-pricing-operations
 
-Status: In Progress
+**Status:** Archived 2026-12-07 (main `43562c3`): ownership claim released; the CPO network/pricing/integration routes it covered are on `main`.
 Owner: Abhranil Pal
 Collaborators: Codex (guarded development-host deployment and verification)
 Started: 2026-08-07
