@@ -221,6 +221,29 @@ var chargingSessionOccupancyStatuses = []constants.SessionStatus{
 	constants.SessionStatusReconciliationRequired,
 }
 
+// customerHasOpenCharging reports whether the customer already owns an
+// unmaterialized start intent or an occupying session anywhere in the CPO.
+// One customer account may run only one charging session at a time (ADR 0018
+// rule 24); the start transaction serializes on the CPO and wallet row locks.
+func customerHasOpenCharging(query *gorm.DB, cpoID, customerID uuid.UUID) (bool, error) {
+	var intents int64
+	if err := query.Model(&models.ChargingStartIntent{}).Where("cpo_id = ? AND customer_id = ? AND materialized_session_id IS NULL AND status IN ?", cpoID, customerID, chargingStartActiveStatuses).Limit(1).Count(&intents).Error; err != nil {
+		return false, err
+	}
+	if intents > 0 {
+		return true, nil
+	}
+	var sessions int64
+	if err := query.Model(&models.ChargingSession{}).Where("cpo_id = ? AND customer_id = ? AND status IN ?", cpoID, customerID, chargingSessionOccupancyStatuses).Limit(1).Count(&sessions).Error; err != nil {
+		return false, err
+	}
+	return sessions > 0, nil
+}
+
+func chargingSessionAlreadyOpen() *APIError {
+	return &APIError{http.StatusConflict, "charging_session_already_open", "This account already has a charging session open. Stop it or let it finish before starting another."}
+}
+
 func connectorNotAvailableForCharging() *APIError {
 	return &APIError{http.StatusConflict, "connector_not_available", "The connector is not currently available for charging."}
 }
@@ -436,6 +459,11 @@ func (service *Service) admitChargingStart(ctx context.Context, principal Princi
 			return err
 		} else if occupied {
 			return connectorNotAvailableForCharging()
+		}
+		if open, err := customerHasOpenCharging(tx, principal.CPOID, principal.CustomerID); err != nil {
+			return err
+		} else if open {
+			return chargingSessionAlreadyOpen()
 		}
 		var connectors []models.Connector
 		if err := tx.Where("cpo_id = ? AND charger_id = ?", principal.CPOID, charger.ID).Order("connector_number ASC").Find(&connectors).Error; err != nil {

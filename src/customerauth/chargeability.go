@@ -40,6 +40,11 @@ const (
 	chargeabilityHubGSTUnavailable          = "HUB_GST_UNAVAILABLE"
 	chargeabilityWalletMinimumBalanceNotMet = "WALLET_MINIMUM_BALANCE_NOT_MET"
 	chargeabilityInsufficientWalletBalance  = "INSUFFICIENT_WALLET_BALANCE"
+	// chargeabilityCustomerSessionOpen is reported on a connector that passes
+	// every charger, pricing and connector check: the account's own open
+	// session is then what stops a start (ADR 0018 rule 24). It outranks the
+	// wallet reasons, because that session's hold usually uses the balance.
+	chargeabilityCustomerSessionOpen = "CUSTOMER_SESSION_OPEN"
 )
 
 // CustomerChargeabilityResponse is the compact customer-facing projection for
@@ -234,6 +239,11 @@ func (service *Service) evaluateCustomerChargerChargeability(ctx context.Context
 		sessionByConnector[session.ConnectorID] = struct{}{}
 	}
 
+	customerOpen, err := customerHasOpenCharging(service.database.WithContext(ctx), principal.CPOID, principal.CustomerID)
+	if err != nil {
+		return fmt.Errorf("load chargeability customer open charging: %w", err)
+	}
+
 	var wallet models.Wallet
 	if err := service.database.WithContext(ctx).First(&wallet, "id = ? AND cpo_id = ? AND customer_id = ?", principal.Wallet.ID, principal.CPOID, principal.CustomerID).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -335,7 +345,9 @@ func (service *Service) evaluateCustomerChargerChargeability(ctx context.Context
 			}
 			pricing, gst = hubPricing, hubGST
 		}
-		if walletErr != nil {
+		// The account's own open session outranks wallet reasons: its hold
+		// usually consumes the usable balance, which would hide the real cause.
+		if walletErr != nil && !customerOpen {
 			reason := chargeabilityInsufficientWalletBalance
 			if errors.Is(walletErr, errWalletMinimumBalance) {
 				reason = chargeabilityWalletMinimumBalanceNotMet
@@ -365,6 +377,10 @@ func (service *Service) evaluateCustomerChargerChargeability(ctx context.Context
 			live, found := liveByConnector[connector.ID]
 			if !found || !chargingConnectorAllowsNewStart(live) {
 				setConnectorChargeability(connector, chargeabilityLiveBlocker(live, found))
+				continue
+			}
+			if customerOpen {
+				setConnectorChargeability(connector, chargeabilityCustomerSessionOpen)
 				continue
 			}
 			if _, err := deriveChargingLimit(usableBalance, pricing, gst, models.Connector{ID: connector.ID, ConnectorNumber: connector.ConnectorNumber, ConnectorTotalCapacity: connector.ConnectorTotalCapacity}, settings, chargingLimitSelection{Type: constants.ChargingLimitTypeAuto}); err != nil {
@@ -518,6 +534,12 @@ func aggregateChargerChargeability(view *CustomerChargerView) {
 	for _, connector := range view.Connectors {
 		if connector.CanCharge {
 			view.CanCharge, view.ChargeabilityReason = true, chargeabilityAvailable
+			return
+		}
+	}
+	for _, connector := range view.Connectors {
+		if connector.ChargeabilityReason == chargeabilityCustomerSessionOpen {
+			view.CanCharge, view.ChargeabilityReason = false, chargeabilityCustomerSessionOpen
 			return
 		}
 	}

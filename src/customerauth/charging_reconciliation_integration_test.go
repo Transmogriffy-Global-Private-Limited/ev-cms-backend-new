@@ -265,9 +265,11 @@ func TestChargingStartReconciliationWithPostgreSQL(t *testing.T) {
 		}
 	}
 
+	// One open session per account (ADR 0018 rule 24): each further start below
+	// leaves an open intent or session, so it uses its own customer.
 	traceFailureConnector := fixture.newConnector(t)
 	setChargingAdmissionProjection(t, gormDB, fixture, traceFailureConnector.ID, "ONLINE", "Available", time.Now().UTC())
-	traceFailureStart, err := testStart(fixture.firstPrincipal, traceFailureConnector.ID)
+	traceFailureStart, err := testStart(createChargingAdmissionCustomer(t, gormDB, fixture.cpo.ID, time.Now().UTC()), traceFailureConnector.ID)
 	if err != nil || traceFailureStart.Status != constants.StartIntentStatusProtocolAcknowledged {
 		t.Fatalf("trace failure start response=%+v err=%v", traceFailureStart, err)
 	}
@@ -295,7 +297,7 @@ func TestChargingStartReconciliationWithPostgreSQL(t *testing.T) {
 	raceConnector := fixture.newConnector(t)
 	setChargingAdmissionProjection(t, gormDB, fixture, raceConnector.ID, "ONLINE", "Available", time.Now().UTC())
 	abortStart.Store(true)
-	race, err := testStart(fixture.firstPrincipal, raceConnector.ID)
+	race, err := testStart(createChargingAdmissionCustomer(t, gormDB, fixture.cpo.ID, time.Now().UTC()), raceConnector.ID)
 	if err != nil || race.Status != constants.StartIntentStatusReconciliation {
 		t.Fatalf("fact-race start response=%+v err=%v", race, err)
 	}
@@ -325,7 +327,7 @@ func TestChargingStartReconciliationWithPostgreSQL(t *testing.T) {
 
 	expiredConnector := fixture.newConnector(t)
 	setChargingAdmissionProjection(t, gormDB, fixture, expiredConnector.ID, "ONLINE", "Available", time.Now().UTC())
-	expired, err := testStart(fixture.firstPrincipal, expiredConnector.ID)
+	expired, err := testStart(createChargingAdmissionCustomer(t, gormDB, fixture.cpo.ID, time.Now().UTC()), expiredConnector.ID)
 	if err != nil || expired.Status != constants.StartIntentStatusReconciliation {
 		t.Fatalf("expired start response=%+v err=%v", expired, err)
 	}
@@ -343,7 +345,7 @@ func TestChargingStartReconciliationWithPostgreSQL(t *testing.T) {
 
 	otherConnector := fixture.newConnector(t)
 	setChargingAdmissionProjection(t, gormDB, fixture, otherConnector.ID, "ONLINE", "Available", time.Now().UTC())
-	otherPending, err := testStart(fixture.firstPrincipal, otherConnector.ID)
+	otherPending, err := testStart(createChargingAdmissionCustomer(t, gormDB, fixture.cpo.ID, time.Now().UTC()), otherConnector.ID)
 	if err != nil || otherPending.Status != constants.StartIntentStatusReconciliation {
 		t.Fatalf("other-customer pending start response=%+v err=%v", otherPending, err)
 	}

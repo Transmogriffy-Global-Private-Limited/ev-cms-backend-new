@@ -187,6 +187,11 @@ means no diagnostic evidence is retained, not a session error.
   (`409 wallet_minimum_balance_not_met`); affordability then uses
   `wallet_balance - wallet_buffer_min_balance`
   (`409 insufficient_wallet_balance` when nothing usable remains).
+- One open charging session per customer account (Hub and CoW). While the
+  account has a start or session open, other connectors show
+  `can_charge: false` with `CUSTOMER_SESSION_OPEN`, and a start there answers
+  `409 charging_session_already_open`. Send the customer to their live session
+  instead. A retry on the same connector still returns the existing start.
 - Charger operations (reset, unlock, availability, clear cache, trigger
   message, configuration) are typed CPO commands with an idempotency key.
   Store the returned operation ID and poll its detail; `PERSISTED`,

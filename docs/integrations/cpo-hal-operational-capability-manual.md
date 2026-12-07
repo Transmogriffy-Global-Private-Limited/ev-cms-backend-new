@@ -818,6 +818,11 @@ and `EnergyLimitWh` from `balance - wallet_buffer_min_balance`; physical
 connector capacity and the existing maximum-duration bound still cap the Wh
 limit. `wallet_minimum_balance_not_met` and `insufficient_wallet_balance` are
 terminal admission responses: no intent, hold, or HAL command is created.
+Before the wallet checks, under the same CPO and wallet locks, a customer
+that already owns an open start intent or occupying session on any other
+connector is refused with `409 charging_session_already_open` (one open
+session per account, ADR 0018 rule 24); a same-connector retry still replays
+the existing intent.
 
 #### 33.7 Actual StartTransaction
 

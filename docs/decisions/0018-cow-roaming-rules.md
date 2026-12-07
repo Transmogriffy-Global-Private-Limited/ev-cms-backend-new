@@ -140,6 +140,12 @@ CPO. Never invent slab, fee or tax values.
     reconnects. It needs a full cross-verification plan agreed before any HAL
     code. Until it ships, CMS must not send a stop while the charger is
     offline, so the Wh cap stop on reconnect still works.
+24. **One open session per customer account (owner, 2026-12-07), all
+    chargers:** a customer with an open start or session (including one
+    awaiting reconciliation) cannot start another on any connector
+    (`409 charging_session_already_open`; chargeability shows
+    `CUSTOMER_SESSION_OPEN`). A same-connector retry still returns the
+    existing start. Stuck rows are cleared by rule 21.
 
 ## Not decided / outside code
 
