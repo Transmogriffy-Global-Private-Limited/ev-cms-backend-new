@@ -492,6 +492,44 @@ database readiness. The active deployment passed both checks over loopback and
 public HTTPS. One real platform-login OTP reached `SENT` through Hostinger on
 its first delivery attempt.
 
+## CI Deploy Gate
+
+Since 2026-12-07 a VPS2 deploy may only take a `main` commit on which GitHub
+Actions CI (`.github/workflows/ci.yml`) passed. There are two locks, both in
+VPS2's checkout and both using the same check
+(`scripts/deploy/require-green-ci.sh <commit>`):
+
+1. Every deploy package calls `.git/hooks/require-green-ci.sh "$TARGET"` in its
+   read-only checks, right after it fetches GitHub `main` and before it changes
+   anything. Exit `0` = CI passed, `2` = CI still running (wait, then re-run),
+   `1` = refuse (CI failed or was cancelled, no CI run for that commit, or
+   GitHub could not be asked).
+2. The Git `reference-transaction` hook refuses any forward move of VPS2's local
+   `main` (deploy package, `git pull`, `git merge`, `git reset`) unless the same
+   check passes. When it refuses a fast-forward it puts the files back, so the
+   checkout stays clean. Moving `main` back to an older commit (rollback) and
+   `git fetch` are allowed without asking GitHub. Deleting `main` is refused.
+
+Rules: only runs on `main` started by a push or the "Run workflow" button
+count; a docs-only run whose PostgreSQL jobs were skipped counts (its code
+already passed); a failed run that later passed on re-run counts. There is no
+override: if GitHub cannot be reached, deploys wait. The repository is public,
+so no token is needed. Deploy packages no longer run `go vet` or `go test` on
+VPS2 (CI covers them on PostgreSQL 19 and 17); they still run `go build`.
+
+Install or update the gate once, as root on VPS2 (needs Git 2.28+, `curl`,
+`jq`; changes nothing except the two files in `.git/hooks`):
+
+```bash
+cd /root/ev-cms-backend-new && git fetch -q origin main \
+  && git show FETCH_HEAD:scripts/deploy/install-vps2-ci-gate.sh | bash -s -- --source-ref FETCH_HEAD
+```
+
+Hooks are never stored on GitHub, so a fresh clone of the checkout needs this
+again. `git -c core.hooksPath=/dev/null` bypasses the hook on purpose; do not
+use it for deploys. Self-test (fake GitHub API, throwaway repositories; also
+run by CI): `bash scripts/deploy/test-ci-gate.sh`.
+
 ## Rehosting and Logs
 
 After rebuilding `builds/evcmsnew`, an interactive root shell can use:
