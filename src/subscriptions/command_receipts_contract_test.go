@@ -2,7 +2,6 @@ package subscriptions
 
 import (
 	"context"
-	"reflect"
 	"testing"
 	"time"
 
@@ -156,7 +155,7 @@ func TestSubscriptionTrimmedMutationReplayWithPostgreSQL(t *testing.T) {
 	if err != nil {
 		t.Fatalf("canonical retry failed: %v", err)
 	}
-	if !reflect.DeepEqual(first, replay) {
+	if !sameResponse(t, first, replay) {
 		t.Fatal("retry did not return exact original subscription response")
 	}
 	if _, err := service.Renew(context.Background(), principal, cpo.ID,

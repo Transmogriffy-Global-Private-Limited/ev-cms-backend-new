@@ -88,6 +88,9 @@ jobs:
       - name: OpenAPI and docs-route tests (./src/routes, ./docs/...)
         run: go test -count=1 ./src/routes/... ./docs/...
 
+      - name: Deploy gate self-test (scripts/deploy/test-ci-gate.sh)
+        run: bash scripts/deploy/test-ci-gate.sh
+
       - name: git diff --check (whitespace errors in this push)
         run: |
           before="${{ github.event.before }}"

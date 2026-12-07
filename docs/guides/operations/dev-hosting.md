@@ -492,6 +492,80 @@ database readiness. The active deployment passed both checks over loopback and
 public HTTPS. One real platform-login OTP reached `SENT` through Hostinger on
 its first delivery attempt.
 
+## CI Deploy Gate
+
+Since 2026-12-07 a VPS2 deploy may only take a `main` commit on which GitHub
+Actions CI (`.github/workflows/ci.yml`) passed. There are two locks, both in
+VPS2's checkout and both using the same check
+(`scripts/deploy/require-green-ci.sh <commit>`):
+
+1. Every deploy package calls `.git/hooks/require-green-ci.sh "$TARGET"` in its
+   read-only checks, right after it fetches GitHub `main` and before it changes
+   anything. Exit `0` = CI passed, `2` = CI still running (wait, then re-run),
+   `1` = refuse (CI failed or was cancelled, no CI run for that commit, or
+   GitHub could not be asked).
+2. The Git `reference-transaction` hook refuses any forward move of VPS2's local
+   `main` (deploy package, `git pull`, `git merge`, `git reset`) unless the same
+   check passes. When it refuses a fast-forward it puts the files back, so the
+   checkout stays clean. Moving `main` back to an older commit (rollback) and
+   `git fetch` are allowed without asking GitHub. Deleting `main` is refused.
+
+Rules: only runs on `main` started by a push or the "Run workflow" button
+count; a docs-only run whose PostgreSQL jobs were skipped counts (its code
+already passed); a failed run that later passed on re-run counts. There is no
+override: if GitHub cannot be reached, deploys wait. The repository is public,
+so no token is needed. Deploy packages no longer run `go vet` or `go test` on
+VPS2 (CI covers them on PostgreSQL 19 and 17); they still run `go build`.
+
+Install or update the gate once, as root on VPS2 (needs Git 2.28+, `curl`,
+`jq`; changes nothing except the two files in `.git/hooks`):
+
+```bash
+cd /root/ev-cms-backend-new && git fetch -q origin main \
+  && git show FETCH_HEAD:scripts/deploy/install-vps2-ci-gate.sh | bash -s -- --source-ref FETCH_HEAD
+```
+
+Hooks are never stored on GitHub, so a fresh clone of the checkout needs this
+again. `git -c core.hooksPath=/dev/null` bypasses the hook on purpose; do not
+use it for deploys. Self-test (fake GitHub API, throwaway repositories; also
+run by CI): `bash scripts/deploy/test-ci-gate.sh`.
+
+## Migration Rehearsal On A Database Copy
+
+Since 2026-12-07 a deploy whose target commit has migrations the live database
+has not applied first rehearses them on a copy, while the site keeps running:
+`scripts/deploy/rehearse-migrations.sh`. CI only proves migrations on an empty
+database; the rehearsal proves them on VPS2's real data.
+
+Deploy packages call it in `prepare`, after the hot dump and after building the
+new migrate tool, and stop (source reset, service and live database untouched)
+unless it prints `REHEARSAL=PASS` or `REHEARSAL=NOT_NEEDED`:
+
+```bash
+bash scripts/deploy/rehearse-migrations.sh --dump "$B/devevcmsnewdb.hot.dump" \
+  --migrate-bin builds/evcmsnew-migrate.next --target "$TARGET" \
+  [--allow-row-changes table1,table2]
+```
+
+What it does: lists pending migrations (none: `NOT_NEEDED`, nothing created);
+refuses unless free disk on the PostgreSQL data filesystem is at least 2 x the
+live database size + 3 GiB; creates `devevcmsnewdb_rehearsal` (same owner,
+marked by a database comment) and restores the dump into it; runs the NEW
+migrate tool against the copy only, as the app's own database user
+(`DATABASE_URL` from `.env` with the database name swapped; refuses if that URL
+does not name `devevcmsnewdb`); checks the copy's ledger gained exactly the
+pending migrations and no existing table changed row count (tables a migration
+backfills on purpose are listed with `--allow-row-changes`); prints how long the
+migrations took, which is roughly the migration part of the real downtime;
+always drops the copy, also after a failure or interruption. A leftover copy
+without the marker comment is never dropped (`REFUSED`).
+
+Exit codes: `0` pass or not needed, `1` fail, `3` refused before anything ran.
+Read-only report (sizes, free disk, pending migrations, `pg_hba` rules):
+`bash scripts/deploy/rehearse-migrations.sh --check --target <commit>`.
+Self-test on a throwaway cluster (root, `postgres` OS user, Go):
+`sudo bash scripts/deploy/test-rehearse-migrations.sh /usr/lib/postgresql/19/bin`.
+
 ## Rehosting and Logs
 
 After rebuilding `builds/evcmsnew`, an interactive root shell can use:
