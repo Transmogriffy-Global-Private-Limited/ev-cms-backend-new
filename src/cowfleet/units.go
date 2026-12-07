@@ -692,9 +692,9 @@ func (service *Service) ListUnitHistory(ctx context.Context, principal auth.Prin
 	return page, nil
 }
 
-// ListPairableChargers pages the CPO's chargers that can go into a Unit: no
-// hub, not DECOMMISSIONED, not in a live Unit (cow.fleet.read). q matches the
-// 6-character charger id, OCPP identity or charger name.
+// ListPairableChargers pages the CPO's COW_ONLY chargers that can go into a
+// Unit: no hub, not DECOMMISSIONED, not in a live Unit (cow.fleet.read). q
+// matches the 6-character charger id, OCPP identity or charger name.
 func (service *Service) ListPairableChargers(ctx context.Context, principal auth.Principal, query string, limit int, cursor string) (PairableChargerPage, error) {
 	ctx = requireContext(ctx)
 	cpoID, err := service.authorize(ctx, principal, cpopermissions.CowFleetRead)
@@ -714,7 +714,7 @@ func (service *Service) ListPairableChargers(ctx context.Context, principal auth
 		return PairableChargerPage{}, err
 	}
 	database := service.database.WithContext(ctx)
-	sql := `SELECT ` + chargerColumns + ` FROM chargers c WHERE c.cpo_id = ? AND c.hub_id IS NULL AND c.status <> ? AND c.usage_scope <> 'HUB_ONLY'
+	sql := `SELECT ` + chargerColumns + ` FROM chargers c WHERE c.cpo_id = ? AND c.hub_id IS NULL AND c.status <> ? AND c.usage_scope = 'COW_ONLY'
         AND NOT EXISTS (SELECT 1 FROM cow_units u WHERE u.cpo_id = c.cpo_id AND u.charger_id = c.id AND u.status <> 'RETIRED')`
 	args := []any{cpoID, string(constants.ChargerStatusDecommissioned)}
 	if search != "" {

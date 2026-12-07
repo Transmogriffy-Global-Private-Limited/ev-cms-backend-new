@@ -5555,6 +5555,49 @@ func (service *Service) enrichOneChargerRating(ctx context.Context, cpoID uuid.U
 	return nil
 }
 
+func (service *Service) enrichChargerZones(ctx context.Context, cpoID uuid.UUID, views []ChargerResponse) error {
+	if len(views) == 0 || service.database == nil {
+		return nil
+	}
+	ids := make([]uuid.UUID, 0, len(views))
+	for _, view := range views {
+		ids = append(ids, view.ID)
+	}
+	var rows []struct {
+		ChargerID uuid.UUID `gorm:"column:charger_id"`
+		ZoneID    uuid.UUID `gorm:"column:zone_id"`
+		ZoneName  string    `gorm:"column:zone_name"`
+	}
+	if err := service.database.WithContext(ctx).Raw(`
+		SELECT u.charger_id, u.zone_id, z.name AS zone_name
+		FROM cow_units u
+		JOIN cow_zones z ON z.cpo_id = u.cpo_id AND z.id = u.zone_id
+		WHERE u.cpo_id = ? AND u.charger_id IN ? AND u.status <> 'RETIRED' AND u.zone_id IS NOT NULL`,
+		cpoID, ids,
+	).Scan(&rows).Error; err != nil {
+		return fmt.Errorf("load charger zones: %w", err)
+	}
+	byCharger := make(map[uuid.UUID]struct {
+		zoneID   uuid.UUID
+		zoneName string
+	}, len(rows))
+	for _, row := range rows {
+		byCharger[row.ChargerID] = struct {
+			zoneID   uuid.UUID
+			zoneName string
+		}{zoneID: row.ZoneID, zoneName: row.ZoneName}
+	}
+	for i := range views {
+		if z, ok := byCharger[views[i].ID]; ok {
+			zoneID := z.zoneID
+			zoneName := z.zoneName
+			views[i].ZoneID = &zoneID
+			views[i].ZoneName = &zoneName
+		}
+	}
+	return nil
+}
+
 func (service *Service) ListChargers(
 	ctx context.Context,
 	principal auth.Principal,
@@ -5670,6 +5713,9 @@ func (service *Service) ListChargersWithQuery(
 		responses[i] = service.chargerView(charger, principal)
 	}
 	if err := service.enrichChargerRatings(ctx, *principal.CPOID, responses); err != nil {
+		return ChargerListResponse{}, err
+	}
+	if err := service.enrichChargerZones(ctx, *principal.CPOID, responses); err != nil {
 		return ChargerListResponse{}, err
 	}
 

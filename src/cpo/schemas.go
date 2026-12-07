@@ -358,6 +358,8 @@ type ChargerView struct {
 	CPOID                   uuid.UUID               `json:"cpo_id"`
 	HubID                   *uuid.UUID              `json:"hub_id,omitempty"`
 	HubName                 *string                 `json:"hub_name,omitempty"`
+	ZoneID                  *uuid.UUID              `json:"zone_id,omitempty"`
+	ZoneName                *string                 `json:"zone_name,omitempty"`
 	ChargerID               string                  `json:"charger_id"`
 	OCPPIdentity            string                  `json:"ocpp_identity"`
 	Vendor                  *string                 `json:"vendor,omitempty"`

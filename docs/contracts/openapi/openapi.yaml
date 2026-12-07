@@ -1064,7 +1064,7 @@ paths:
       tags: [CPO Operations - CoW Fleet]
       operationId: listCPOCowPairableChargers
       summary: List chargers eligible to be paired into a CoW unit
-      description: "Hubless, not decommissioned, not in a live Unit, and not tagged HUB_ONLY (ANY and COW_ONLY chargers are listed, with their `usage_scope`). Requires `cow.fleet.read`, an active CPO, and an enabled CoW module grant. Errors: 400 `invalid_query`, `invalid_limit`, `invalid_cursor`."
+      description: "Hubless, not decommissioned, not in a live Unit, and tagged COW_ONLY. Requires `cow.fleet.read`, an active CPO, and an enabled CoW module grant. Errors: 400 `invalid_query`, `invalid_limit`, `invalid_cursor`."
       security: [{BearerAuth: [], CPOAppID: []}]
       parameters:
         - name: q
@@ -14186,6 +14186,14 @@ components:
         hub_name:
           type: string
           maxLength: 255
+        zone_id:
+          type: string
+          format: uuid
+          description: Assigned CoW Zone ID when the charger is paired into a live CoW Unit assigned to a Zone.
+        zone_name:
+          type: string
+          maxLength: 255
+          description: Assigned CoW Zone name when the charger is paired into a live CoW Unit assigned to a Zone.
         charger_id:
           type: string
           pattern: "^[a-z0-9]{6}$"

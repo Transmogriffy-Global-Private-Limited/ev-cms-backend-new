@@ -197,4 +197,34 @@ func TestListChargersUsageScopeFilterWithPostgreSQL(t *testing.T) {
 	if code, out, _ := list("?usage_scope=ANY&q=AlphaAny"); code != http.StatusOK || len(out.Chargers) != 1 || out.Chargers[0].ID != anyAlpha.ID {
 		t.Fatalf("combined filter = %d %#v", code, out.Chargers)
 	}
+
+	// Pair COW_ONLY charger into a live CoW Unit assigned to a Zone and verify zone_id/zone_name in GET /cpo/chargers.
+	gstID := uuid.New()
+	if err := gormDB.Exec(`INSERT INTO gsts (id, cpo_id, name, state, sgst_rate, cgst_rate, igst_rate, is_active) VALUES (?, ?, 'Zone GST', ?, 9, 9, 0, true)`,
+		gstID, cpoRecord.ID, constants.WestBengal).Error; err != nil {
+		t.Fatalf("insert gst: %v", err)
+	}
+	zoneID := uuid.New()
+	if err := gormDB.Exec(`INSERT INTO cow_zones (id, cpo_id, name, center_latitude, center_longitude, radius_km, state, gst_id, status, version, created_by_user_id, updated_by_user_id, created_at, updated_at)
+		VALUES (?, ?, 'Salt Lake CoW Zone', 22.58, 88.41, 5.0, ?, ?, 'ACTIVE', 1, ?, ?, ?, ?)`,
+		zoneID, cpoRecord.ID, constants.WestBengal, gstID, adminUser.ID, adminUser.ID, now, now).Error; err != nil {
+		t.Fatalf("insert zone: %v", err)
+	}
+	vehicleID := uuid.New()
+	if err := gormDB.Exec(`INSERT INTO cow_service_vehicles (id, cpo_id, registration_number, make, model, status, version, created_by_user_id, updated_by_user_id, created_at, updated_at)
+		VALUES (?, ?, 'WB01CW9999', 'Tata', 'Ace EV', 'ACTIVE', 1, ?, ?, ?, ?)`,
+		vehicleID, cpoRecord.ID, adminUser.ID, adminUser.ID, now, now).Error; err != nil {
+		t.Fatalf("insert vehicle: %v", err)
+	}
+	unitID := uuid.New()
+	if err := gormDB.Exec(`INSERT INTO cow_units (id, cpo_id, code, vehicle_id, charger_id, battery_capacity_kwh, status, zone_id, operating_mode, version, created_by_user_id, updated_by_user_id, created_at, updated_at)
+		VALUES (?, ?, 'COW-99', ?, ?, 60.0, 'ACTIVE', ?, 'ROAMING', 1, ?, ?, ?, ?)`,
+		unitID, cpoRecord.ID, vehicleID, cowOnly.ID, zoneID, adminUser.ID, adminUser.ID, now, now).Error; err != nil {
+		t.Fatalf("insert unit: %v", err)
+	}
+	if code, out, _ := list("?usage_scope=COW_ONLY"); code != http.StatusOK || len(out.Chargers) != 1 ||
+		out.Chargers[0].ZoneID == nil || *out.Chargers[0].ZoneID != zoneID ||
+		out.Chargers[0].ZoneName == nil || *out.Chargers[0].ZoneName != "Salt Lake CoW Zone" {
+		t.Fatalf("COW_ONLY charger with zone = %d %#v", code, out.Chargers)
+	}
 }

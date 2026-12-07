@@ -101,8 +101,8 @@ func TestChargerUsageScopePostgres(t *testing.T) {
 		t.Fatal("database let a COW_ONLY charger become customer-visible")
 	}
 
-	// HUB_ONLY is not offered for pairing and cannot be paired; ANY and
-	// COW_ONLY can.
+	// Only COW_ONLY chargers are offered by ListPairableChargers; HUB_ONLY
+	// cannot be paired while ANY and COW_ONLY can.
 	page := must(f.service.ListPairableChargers(ctx, tn.owner, "", 100, ""))(t)
 	offered := map[uuid.UUID]string{}
 	for _, item := range page.Items {
@@ -111,7 +111,10 @@ func TestChargerUsageScopePostgres(t *testing.T) {
 	if _, ok := offered[hubOnly.ID]; ok {
 		t.Fatal("HUB_ONLY charger offered for pairing")
 	}
-	if offered[cowOnly.ID] != "COW_ONLY" || offered[anyCharger.ID] != "ANY" {
+	if _, ok := offered[anyCharger.ID]; ok {
+		t.Fatal("ANY charger offered in pairable-chargers; expected COW_ONLY only")
+	}
+	if offered[cowOnly.ID] != "COW_ONLY" {
 		t.Fatalf("pairable chargers = %v", offered)
 	}
 	must(service.UnassignChargerFromHub(ctx, tn.owner, hub, hubOnly.ID))(t)
