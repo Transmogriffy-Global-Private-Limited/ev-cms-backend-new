@@ -79,16 +79,24 @@ routes and all machinery are built in the main line.
 
 ## Active Work (in order)
 
-1. **CoW slice 11b, finish FIXED mode:** the Driver sets a FIXED spot,
+Order rule (owner, 2026-12-07): changes to live behaviour (regression-bearing)
+first, then what the next code depends on, then new features. Each step is
+the smallest change that keeps existing behaviour working.
+
+1. **Live-behaviour changes for all chargers** (ADR 0018), one slice each, in
+   this order:
+   1. `409 unit_busy`: Unit Zone/mode change, unassign, charger swap,
+      MAINTENANCE and retire refused while the Unit has an unfinished session
+      or open booking (rule 2).
+   2. Overshoot debited past the hold, wallet may go negative, with a full Hub
+      regression pass (rule 19).
+   3. The one approved HAL change: re-arm an `AMBIGUOUS` stop on charger
+      reconnect, only after a cross-verification plan is agreed (rule 23).
+   4. Stuck-session auto-close (CPO timeout, default 30 minutes) plus manual
+      close by customer or CPO staff (rules 21 and 22).
+2. **CoW slice 11b, finish FIXED mode:** the Driver sets a FIXED spot,
    customers see nearby FIXED Units, and the CPO gets a "Units on FIXED duty"
-   view. Unit Zone/mode changes, unassign, charger swap, MAINTENANCE and
-   retire are refused (`409 unit_busy`) while the Unit has an unfinished
-   session or open booking (ADR 0018 rule 2).
-2. **Charging safety for all chargers** (ADR 0018 rules 19 and 21 to 23):
-   overshoot debited past the hold (wallet may go negative) with a full Hub
-   regression pass; stuck-session auto-close (CPO timeout, default 30 minutes)
-   plus manual close; the one approved HAL change (re-arm an `AMBIGUOUS` stop on
-   charger reconnect) only after a cross-verification plan is agreed.
+   view.
 3. **Driver mode switch:** per-Driver staff toggle (ADR 0018 rule 3).
 4. **CoW ROAMING** per ADR 0018: quote engine and customer quote; booking with
    unified wallet holds; automatic dispatch (first eligible Driver to accept);
