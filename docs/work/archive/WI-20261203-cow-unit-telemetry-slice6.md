@@ -1,6 +1,6 @@
 # WI-20261203: CoW Unit position and battery (CoW slice 6)
 
-**Status:** Candidate source package, local install/test/review pending. Not accepted/committed/deployed.
+**Status:** Done. On `main` as `a287ab2`, migration `000089`; CPO routes `a96b47b`. Live on VPS2 since 2026-12-03 (owner report). Archived 2026-12-07.
 
 **Pinned Git base:** `626e2bd` on `main` (migration head `000088`, 333 OpenAPI operations; deployed to VPS2 2026-12-03).
 

@@ -1,5 +1,6 @@
 # WI-20261203 CoW slice 7: Driver-to-Unit assignment and Driver Unit readings
 
+- Status: Done. On `main` as `c091f4b`, migration `000090`; CPO routes `a96b47b`. Live on VPS2 since 2026-12-03 (owner report). Archived 2026-12-07.
 - Owner decision (2026-12-03): build Driver-to-Unit assignment together with the Driver app GPS/battery route; a Driver may send readings only for their assigned Unit and only on duty.
 - Migration `000090_cow_unit_driver_assignments` (additive, guarded DOWN).
 - `src/cowfleet/assignments.go`: assign, unassign, current Driver, Unit and Driver history; retire ends the assignment (`UNIT_RETIRED`).

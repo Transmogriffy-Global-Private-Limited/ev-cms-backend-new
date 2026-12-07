@@ -10,7 +10,7 @@ administrative authentication and credential boundary. See
 `docs/CPO_ADMINISTRATION.md` for platform CPO provisioning and app identity,
 `docs/SUPERADMIN_FRONTEND_HANDOFF.md` for the complete SuperAdmin frontend
 integration handoff,
-`docs/PROJECT_STATE.md` for implemented behavior, and
+`docs/guides/concepts/backend-engineering-rules.md` for backend engineering rules, and
 `docs/DEVELOPMENT_PLAN.md` for approved sequencing.
 
 CPO access is granted or removed manually by platform superadmins through

@@ -9,8 +9,7 @@ This directory is the durable project memory for the EV CMS backend.
 | Repository operating contract and safe development workflow | `../AGENTS.md` |
 | Approved sequence and active work | `DEVELOPMENT_PLAN.md` |
 | Active implementation ownership and handoffs | `work/active/` |
-| Implemented and verified reality | `PROJECT_STATE.md` |
-| Agent-assisted change history | `AI_CHANGELOG.md` |
+| Finished work items (history) | `work/archive/` |
 | Database ownership and model mapping | `SCHEMA.md` |
 | Detailed authentication API semantics | `AUTHENTICATION.md` |
 | Detailed platform CPO API semantics | `CPO_ADMINISTRATION.md` |
@@ -21,7 +20,7 @@ This directory is the durable project memory for the EV CMS backend.
 | SuperAdmin versus CPO frontend authority boundary | `SUPERADMIN_CPO_FRONTEND_BOUNDARY.md` |
 | Manual classification of every SuperAdmin API authority/risk | `contracts/api/superadmin-permission-matrix.md` |
 | Manual platform subscription semantics | `contracts/api/manual-subscriptions.md` |
-| CPO backend AI-agent orientation and execution | `CPO_BACKEND_AGENT_HANDOFF.md` |
+| Backend engineering rules (tenancy, security, HAL boundary, checklists) | `guides/concepts/backend-engineering-rules.md` |
 | CPO frontend tariff and Hub GST integration | `CPO_FRONTEND_TARIFF_GST_HANDOFF.md` |
 | Complete User App frontend authentication handoff | `USERAPP_FE_HANDOFF.md` |
 | Complete superadmin architecture and boundaries | `guides/concepts/superadmin-control-plane.md` |
@@ -110,45 +109,45 @@ checks do not prove live SMTP or future HAL behavior.
 
 - API and invariants: [CoW commercial foundation](contracts/api/cow-commercial-addon-foundation.md)
 - Decision: [ADR 0017](decisions/0017-cow-commercial-addon-only-foundation.md)
-- Work ledger: [WI-20261201](work/active/WI-20261201-cow-commercial-foundation-c1.md)
+- Work ledger: [WI-20261201](work/archive/WI-20261201-cow-commercial-foundation-c1.md)
 - Four **planned in this source candidate** Platform-only API operations; proposals are *not* payment proof and do not change runtime authorization.
 
 ## CoW Driver login plane (Run 3A slice 1, source candidate, not deployed)
 
 - API and invariants: [CoW Driver authentication](contracts/api/cow-driver-authentication.md)
-- Work ledger: [WI-20261202](work/active/WI-20261202-cow-driver-auth-run3a-slice1.md)
+- Work ledger: [WI-20261202](work/archive/WI-20261202-cow-driver-auth-run3a-slice1.md)
 
 ## CoW Driver applications (Run 3A slice 2, source candidate, not deployed)
 
 - API, state graph and CPO staff service methods: [CoW Driver applications](contracts/api/cow-driver-applications.md)
-- Work ledger: [WI-20261202 slice 2](work/active/WI-20261202-cow-driver-applications-run3a-slice2.md)
+- Work ledger: [WI-20261202 slice 2](work/archive/WI-20261202-cow-driver-applications-run3a-slice2.md)
 
 ## CoW Driver documents (Run 3A slice 3, source candidate, not deployed)
 
 - Document rules, storage and CPO staff methods: [CoW Driver applications](contracts/api/cow-driver-applications.md#documents-slice-3)
-- Work ledger: [WI-20261202 slice 3](work/active/WI-20261202-cow-driver-documents-run3a-slice3.md)
+- Work ledger: [WI-20261202 slice 3](work/archive/WI-20261202-cow-driver-documents-run3a-slice3.md)
 
 ## CoW Driver roster and duty (Run 3A slice 4, source candidate, not deployed)
 
 - Rules, tables, Driver API and CPO staff methods: [CoW Driver duty](contracts/api/cow-driver-duty.md)
-- Work ledger: [WI-20261202 slice 4](work/active/WI-20261202-cow-driver-duty-run3a-slice4.md)
+- Work ledger: [WI-20261202 slice 4](work/archive/WI-20261202-cow-driver-duty-run3a-slice4.md)
 
 ## CoW fleet and Zones (CoW slice 5, source candidate, not deployed)
 
 - Rules, tables, CPO staff methods and proposed routes: [CoW fleet and Zones](contracts/api/cow-fleet-zones.md)
-- Work ledger: [WI-20261203 slice 5](work/active/WI-20261203-cow-fleet-zones-slice5.md)
+- Work ledger: [WI-20261203 slice 5](work/archive/WI-20261203-cow-fleet-zones-slice5.md)
 
 ## CoW Unit position and battery (CoW slice 6, source candidate, not deployed)
 
 - Rules, table, CPO staff methods and proposed routes: [CoW Unit position and battery](contracts/api/cow-unit-telemetry.md)
-- Work ledger: [WI-20261203 slice 6](work/active/WI-20261203-cow-unit-telemetry-slice6.md)
+- Work ledger: [WI-20261203 slice 6](work/archive/WI-20261203-cow-unit-telemetry-slice6.md)
 
 ## CoW Driver-to-Unit assignment (CoW slice 7, source candidate, not deployed)
 
 - Rules, table, Driver app routes, CPO staff methods and proposed routes: [CoW Driver-to-Unit assignment](contracts/api/cow-unit-driver-assignment.md)
-- Work ledger: [WI-20261203 slice 7](work/active/WI-20261203-cow-unit-driver-assignment-slice7.md)
+- Work ledger: [WI-20261203 slice 7](work/archive/WI-20261203-cow-unit-driver-assignment-slice7.md)
 
 ## CoW Zone pricing and Roaming policy (CoW slice 8, source candidate, not deployed)
 
 - Rules, tables, CPO staff methods and proposed routes: [CoW Zone pricing](contracts/api/cow-zone-pricing.md)
-- Work ledger: [WI-20261204 slice 8](work/active/WI-20261204-cow-zone-pricing-slice8.md)
+- Work ledger: [WI-20261204 slice 8](work/archive/WI-20261204-cow-zone-pricing-slice8.md)

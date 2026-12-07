@@ -1,6 +1,6 @@
 # WI-20261201: CoW commercial add-on foundation C1
 
-**Status:** Candidate source package, local install/test/review pending. Not accepted/published/deployed.
+**Status:** Done. On `main` as `fa19844` (+ Issue clock fix `27187fd`), migration `000083`. Live on VPS2 since 2026-12-01 17:33 IST (postflight log seen 2026-12-02). Archived 2026-12-07.
 
 **Pinned Git base:** `bb44ad671f78ddd295bce263888ad5fd70c5c34c`, `main` and `anubhab-work` verified on 2026-12-01. Scope: existing Go CMS, not standalone Django CoW.
 

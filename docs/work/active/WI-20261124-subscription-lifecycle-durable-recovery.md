@@ -23,7 +23,7 @@ Preserve tenant, period-event, history, outbox and customer Stop contracts.
 - Deterministic backoff unit tests and PostgreSQL-gated recovery/fencing tests
 - `docs/contracts/api/manual-subscriptions.md`
 - `docs/SUPERADMIN_FRONTEND_HANDOFF.md` and `scripts/verify-docs.ps1`
-- Current source candidate record in `docs/PROJECT_STATE.md` and `docs/AI_CHANGELOG.md`
+- Current source candidate record in Git history (the former project-state and changelog docs were removed 2026-12-07)
 
 ## Contract and safety
 

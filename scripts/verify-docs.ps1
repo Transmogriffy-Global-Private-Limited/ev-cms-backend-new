@@ -8,12 +8,10 @@ $repositoryRoot = Split-Path -Parent $PSScriptRoot
 $requiredFiles = @(
     'docs/README.md',
     'docs/DEVELOPMENT_PLAN.md',
-    'docs/PROJECT_STATE.md',
-    'docs/AI_CHANGELOG.md',
     'docs/AUTHENTICATION.md',
     'docs/CPO_ADMINISTRATION.md',
     'docs/SUPERADMIN_FRONTEND_HANDOFF.md',
-    'docs/CPO_BACKEND_AGENT_HANDOFF.md',
+    'docs/guides/concepts/backend-engineering-rules.md',
     'docs/guides/concepts/identity-tenancy-and-application-identity.md',
     'docs/guides/concepts/superadmin-control-plane.md',
     'docs/guides/workflows/cpo-onboarding.md',
@@ -51,7 +49,7 @@ $requiredFiles = @(
     'docs/contracts/api/manual-subscriptions.md',
     'docs/contracts/api/cow-driver-authentication.md',
     'docs/contracts/api/cow-driver-applications.md',
-    'docs/work/active/WI-20261202-cow-driver-documents-run3a-slice3.md'
+    'docs/work/archive/WI-20261202-cow-driver-documents-run3a-slice3.md'
 )
 
 $missing = @(
@@ -65,20 +63,18 @@ if ($missing.Count -gt 0) {
     throw "Required documentation is missing: $($missing -join ', ')"
 }
 
-$cpoAgentHandoff = Get-Content -Raw -LiteralPath (
-    Join-Path $repositoryRoot 'docs/CPO_BACKEND_AGENT_HANDOFF.md'
+$backendRules = Get-Content -Raw -LiteralPath (
+    Join-Path $repositoryRoot 'docs/guides/concepts/backend-engineering-rules.md'
 )
-$requiredCPOAgentRules = @(
+$requiredBackendRules = @(
     'CPO endpoint authority is the documented capability, evaluated against the',
     'The presence of a table or Go model does not mean its workflow exists.',
-    '`src/cpo/repository.go` is currently an empty package file.',
-    'Twenty-seven migrations are already deployment history.',
-    'do not embed or copy the HAL into this process',
-    'Treat `main` and `anubhab-work` as the authoritative lines'
+    'Applied migrations are immutable',
+    'do not embed or copy the HAL into this process'
 )
-foreach ($rule in $requiredCPOAgentRules) {
-    if (-not $cpoAgentHandoff.Contains($rule)) {
-        throw "CPO backend agent handoff is missing required rule: $rule"
+foreach ($rule in $requiredBackendRules) {
+    if (-not $backendRules.Contains($rule)) {
+        throw "Backend engineering rules guide is missing required rule: $rule"
     }
 }
 

@@ -1,6 +1,6 @@
 # WI-20261202: CoW Driver roster and duty (Run 3A slice 4)
 
-**Status:** Candidate source package, local install/test/review pending. Not accepted/committed/deployed.
+**Status:** Done. On `main` as `139827c`, migration `000087`; CPO duty routes `4424963`. Live on VPS2 since 2026-12-02 (owner report). Archived 2026-12-07.
 
 **Pinned Git base:** `39b9ee7` on `main` (migration head `000086`, 298 OpenAPI operations; deployed to VPS2 2026-12-02).
 

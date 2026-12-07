@@ -1,6 +1,6 @@
 # WI-20261203: CoW fleet and Zones (CoW slice 5)
 
-**Status:** Candidate source package, local install/test/review pending. Not accepted/committed/deployed.
+**Status:** Done. On `main` as `7e44388`, migration `000088`; CPO fleet/Zone routes `626e2bd`. Live on VPS2 since 2026-12-03 (owner report). Archived 2026-12-07.
 
 **Pinned Git base:** `4424963` on `main` (migration head `000087`, 310 OpenAPI operations; deployed to VPS2 2026-12-03).
 

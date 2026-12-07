@@ -15,7 +15,7 @@
 - **Run 2A source accepted:** `77d2d85885d2fa4db8559ccbeb7c8049a0d9f974` (six customer address routes, default/versions, internal copied-value service context, `000081`); uses pre-existing `/api/v1/app/profile` and `/api/v1/app/vehicles`, not a second identity/vehicle registry.
 - **Run 2B was not yet implemented at this 26 Nov checkpoint:** substantiate the actual EV charging-compatibility metadata needed by CoW, then extend existing vehicle storage/HTTP/snapshot models non-breakingly with tenant isolation and tests. Avoid speculative battery/connector assumptions.
 - Later dependencies: driver onboarding, fleet, scheduling, ServiceJob and dispatch. ServiceJob must freeze validated address/EV snapshots when created. No Run 2A public job/quote, promotion, charger/HAL or payment endpoint exists.
-- Source verification and disposable PG17 integration do not establish VPS2 deployment or physical device behavior. See [current project state](PROJECT_STATE.md) and the archived Run 1/2A work items.
+- Source verification and disposable PG17 integration do not establish VPS2 deployment or physical device behavior. See the archived Run 1/2A work items.
 
 ## 2026-09-23 - Customer-to-own-CPO support deployed
 
@@ -72,7 +72,7 @@
   not part of this slice. See the administrative HTTP contract and CPO frontend
   handoff.
 - Hosting verification and deployment evidence are recorded after rehost in
-  [project state](PROJECT_STATE.md) and the hosting guide. The read-only API
+  the hosting guide. The read-only API
   is deployed from `64504d5`; no migration or environment change was required.
 
 ## 2026-09-16 - Charger serial identity and customer-rating storage
@@ -241,8 +241,7 @@ presentation, issuer/hydration, PDF redesign, PDF presentation polish,
 GST-breakdown/header-centering, single-page V3 layout, and tariff-basis follow-up
 releases.
 The deployed revision, migration, private storage boundary, runtime verification,
-and remaining SMTP/database-test limits are recorded in `docs/PROJECT_STATE.md`
-and `docs/guides/operations/dev-hosting.md`; detailed implementation records
+and remaining SMTP/database-test limits are recorded in `docs/guides/operations/dev-hosting.md`; detailed implementation records
 are `docs/work/archive/WI-20260911-charging-session-invoices.md`,
 `docs/work/archive/WI-20260914-invoice-customer-presentation.md`, and
 `docs/work/archive/WI-20260914-invoice-hydration-issuer.md`, and
@@ -1340,7 +1339,7 @@ Detailed plan:
 
 Agent handoff:
 
-- `docs/CPO_BACKEND_AGENT_HANDOFF.md`
+- `docs/guides/concepts/backend-engineering-rules.md`
 - `docs/CPO_FRONTEND_INTEGRATION_HANDOFF.md`
 - `docs/SUPERADMIN_CPO_FRONTEND_BOUNDARY.md`
 - `docs/contracts/api/superadmin-permission-matrix.md`
@@ -1783,7 +1782,7 @@ Customer/CPO charger rating filtering and ordering, customer-owned durable
 rating history, and CPO review context are implemented as read-time
 projections. The service is rehosted on migration 71 with the 250-operation
 contract. Runtime checks and the remaining database/physical acceptance limits
-are recorded in [project state](PROJECT_STATE.md).
+are in Git history.
 
 ## 2026-12-01 - Proposed CoW C1 foundation before Driver Run3A
 

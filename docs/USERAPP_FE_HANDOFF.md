@@ -62,7 +62,7 @@ Evidence labels used here are deliberate:
 | Label | Meaning |
 | --- | --- |
 | Source-verified | Confirmed in the checked-out routes, handlers, OpenAPI, configuration, and tests. |
-| Prior deployment record | Recorded in `docs/PROJECT_STATE.md`; useful history, but not evidence of a currently running revision. |
+| Prior deployment record | Recorded in Git history; useful history, but not evidence of a currently running revision. |
 | Runtime-verified | Directly exercised against the intended running deployment during the current release procedure. This document makes no new runtime-verified claim. |
 | Unverified | Requires credentials, a disposable database, payment sandbox, HAL, or charger not supplied to the reader. |
 

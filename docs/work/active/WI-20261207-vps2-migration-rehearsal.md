@@ -1,7 +1,7 @@
 # WI-20261207 Migration rehearsal on a copy of VPS2's database
 
 - Status: candidate on `anubhab-claude` (slice 2 of the CI follow-ups). Owner: Claude. Collaborators: Anubhab Dey. Started 2026-12-07.
-- Development-plan reference: none (operations). Related: `docs/work/active/WI-20261207-vps2-ci-deploy-gate.md`.
+- Development-plan reference: none (operations). Related: `docs/work/archive/WI-20261207-vps2-ci-deploy-gate.md`.
 - Outcome: before a deploy migrates the live database, the same migrations run on a scratch copy of it on VPS2; the deploy stops if they fail or change existing data unexpectedly.
 - Owner decisions (2026-12-07): rehearse only when the deploy has new migrations; refuse if free disk is under 2 x database size + 3 GiB; always drop the copy; no data leaves VPS2.
 - Claimed surfaces: `scripts/deploy/rehearse-migrations.sh`, `scripts/deploy/test-rehearse-migrations.sh` (new), `docs/guides/operations/dev-hosting.md` ("Migration Rehearsal On A Database Copy").

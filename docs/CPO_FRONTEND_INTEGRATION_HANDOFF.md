@@ -28,7 +28,7 @@ This document describes the checked-out CMS source revision
 states a current route, schema, authorization rule, configuration behavior, or
 durable-state invariant. It is not evidence that this revision is deployed,
 that a named remote deployment has a working provider/HAL, or that a physical
-charger accepted an OCPP command. `docs/PROJECT_STATE.md` records prior release
+charger accepted an OCPP command. Git history records prior release
 observations, which are historical evidence only until an operator repeats the
 runtime verification procedure against the intended target.
 

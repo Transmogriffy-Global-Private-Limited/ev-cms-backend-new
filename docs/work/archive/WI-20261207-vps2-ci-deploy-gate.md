@@ -1,6 +1,6 @@
 # WI-20261207 VPS2 deploy refuses main commits without green CI
 
-- Status: candidate on `anubhab-claude` (slice 1 of the CI follow-ups). Owner: Claude. Collaborators: Anubhab Dey. Started 2026-12-07.
+- Status: Done. On `main` as `1466949` (CI green). Installed on VPS2 on 2026-12-07 (owner report; install output not seen). Archived 2026-12-07.
 - Development-plan reference: none (operations). Follows `docs/work/archive/WI-20261207-ci-on-push.md`.
 - Outcome: a VPS2 deploy can only take a `main` commit whose GitHub Actions CI run passed.
 - Owner decisions (2026-12-07): the check runs on VPS2 against the exact commit it fetched; no override; docs-only green runs count; manual "Run workflow" runs on `main` count; deploy packages drop `go vet`/`go test` on VPS2 and keep `go build`; add the VPS2 Git hook as a second lock.

@@ -1,6 +1,6 @@
 # WI-20261202: CoW Driver login plane (Run 3A slice 1)
 
-**Status:** Candidate source package, local install/test/review pending. Not accepted/committed/deployed.
+**Status:** Done. On `main` as `d4a686d`, migration `000084`. Live on VPS2 since 2026-12-02 (owner report). Archived 2026-12-07.
 
 **Pinned Git base:** `6b3995c` on `main` (migration head `000083`, 273 OpenAPI operations).
 

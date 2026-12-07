@@ -1,6 +1,6 @@
 # WI-20261202: CoW Driver application lifecycle (Run 3A slice 2)
 
-**Status:** Candidate source package, local install/test/review pending. Not accepted/committed/deployed.
+**Status:** Done. On `main` as `2c8b387`, migration `000085`; CPO review routes merged later (`9b4297b`). Live on VPS2 since 2026-12-02 (owner report). Archived 2026-12-07.
 
 **Pinned Git base:** `d4a686d` on `main` (migration head `000084`, 289 OpenAPI operations; deployed to VPS2 2026-12-02).
 

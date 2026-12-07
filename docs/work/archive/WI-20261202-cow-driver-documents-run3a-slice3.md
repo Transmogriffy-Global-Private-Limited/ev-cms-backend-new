@@ -1,6 +1,6 @@
 # WI-20261202: CoW Driver application documents (Run 3A slice 3)
 
-**Status:** Candidate source package, local install/test/review pending. Not accepted/committed/deployed.
+**Status:** Done. On `main` as `39b9ee7`, migration `000086`; CPO document routes merged later (`9b4297b`). Live on VPS2 since 2026-12-02 (owner report). Archived 2026-12-07.
 
 **Pinned Git base:** `2c8b387` on `main` (migration head `000085`, 294 OpenAPI operations; deployed to VPS2 2026-12-02).
 

@@ -1,5 +1,6 @@
 # WI-20261204 CoW slice 11: CoW Fixed charging
 
+- Status: Done. On `main` as `d93b935`, migration `000093`, 368 OpenAPI operations. Live on VPS2 since 2026-12-04 (owner report). Archived 2026-12-07.
 - Owner decisions (Anubhab, 2026-12-04): same limit/billing matrix as hub charging; a start requires an assigned ACTIVE Driver on an open duty shift and the Unit's GPS fresh (under 30 minutes) and inside its Zone. Built on top of the charger usage scope (slice 11a).
 - Migration `000093_cow_fixed_charging` (nullable intent/session tariff for COW_ZONE only, site kind, CoW refs, service location snapshot, MOBILE chargers may be ACTIVE, guarded DOWN).
 - `src/cowfleet/fixed_charging.go`: Unit readiness (`FixedChargingSiteForCharger`).
