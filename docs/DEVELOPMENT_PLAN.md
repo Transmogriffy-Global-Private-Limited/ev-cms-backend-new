@@ -115,6 +115,10 @@ payment and waiver evidence, trials, grace, proration and legacy customers).
   `scripts/test-local-postgres.ps1` always use.
 - Physical device acceptance, real SMTP delivery and real Razorpay capture are
   verified only where an operator has run them; automated tests use fakes.
+- The CMS/HAL QR-scan charging lifecycle has no design yet. It must be
+  designed before any new customer start/stop entry point is added. It was
+  the next approved item before CoW work began; its priority now is not
+  confirmed.
 
 ## Deferred Work
 
