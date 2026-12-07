@@ -530,6 +530,42 @@ again. `git -c core.hooksPath=/dev/null` bypasses the hook on purpose; do not
 use it for deploys. Self-test (fake GitHub API, throwaway repositories; also
 run by CI): `bash scripts/deploy/test-ci-gate.sh`.
 
+## Migration Rehearsal On A Database Copy
+
+Since 2026-12-07 a deploy whose target commit has migrations the live database
+has not applied first rehearses them on a copy, while the site keeps running:
+`scripts/deploy/rehearse-migrations.sh`. CI only proves migrations on an empty
+database; the rehearsal proves them on VPS2's real data.
+
+Deploy packages call it in `prepare`, after the hot dump and after building the
+new migrate tool, and stop (source reset, service and live database untouched)
+unless it prints `REHEARSAL=PASS` or `REHEARSAL=NOT_NEEDED`:
+
+```bash
+bash scripts/deploy/rehearse-migrations.sh --dump "$B/devevcmsnewdb.hot.dump" \
+  --migrate-bin builds/evcmsnew-migrate.next --target "$TARGET" \
+  [--allow-row-changes table1,table2]
+```
+
+What it does: lists pending migrations (none: `NOT_NEEDED`, nothing created);
+refuses unless free disk on the PostgreSQL data filesystem is at least 2 x the
+live database size + 3 GiB; creates `devevcmsnewdb_rehearsal` (same owner,
+marked by a database comment) and restores the dump into it; runs the NEW
+migrate tool against the copy only, as the app's own database user
+(`DATABASE_URL` from `.env` with the database name swapped; refuses if that URL
+does not name `devevcmsnewdb`); checks the copy's ledger gained exactly the
+pending migrations and no existing table changed row count (tables a migration
+backfills on purpose are listed with `--allow-row-changes`); prints how long the
+migrations took, which is roughly the migration part of the real downtime;
+always drops the copy, also after a failure or interruption. A leftover copy
+without the marker comment is never dropped (`REFUSED`).
+
+Exit codes: `0` pass or not needed, `1` fail, `3` refused before anything ran.
+Read-only report (sizes, free disk, pending migrations, `pg_hba` rules):
+`bash scripts/deploy/rehearse-migrations.sh --check --target <commit>`.
+Self-test on a throwaway cluster (root, `postgres` OS user, Go):
+`sudo bash scripts/deploy/test-rehearse-migrations.sh /usr/lib/postgresql/19/bin`.
+
 ## Rehosting and Logs
 
 After rebuilding `builds/evcmsnew`, an interactive root shell can use:
