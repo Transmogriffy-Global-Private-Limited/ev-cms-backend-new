@@ -3,6 +3,7 @@ package customerauth
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -92,11 +93,20 @@ func (h *settlementHarness) setChargerMaxPowerKW(kw float64) {
 	}
 }
 
-// start creates a fresh customer, starts on a fresh connector and
-// materializes the HAL start `duration` before now with meter start 100 Wh.
+// start creates a fresh customer (wallet 1000.00), starts on a fresh
+// connector and materializes the HAL start `duration` before now with meter
+// start 100 Wh.
 func (h *settlementHarness) start(duration time.Duration) settlementRun {
 	h.t.Helper()
+	return h.startWithBalance(duration, "1000.00")
+}
+
+func (h *settlementHarness) startWithBalance(duration time.Duration, balance string) settlementRun {
+	h.t.Helper()
 	principal := createChargingAdmissionCustomer(h.t, h.db, h.fixture.cpo.ID, time.Now().UTC())
+	if err := h.db.Model(&models.Wallet{}).Where("id = ?", principal.Wallet.ID).Update("balance", decimal.RequireFromString(balance)).Error; err != nil {
+		h.t.Fatalf("set opening balance: %v", err)
+	}
 	connector := h.fixture.newConnector(h.t)
 	setChargingAdmissionProjection(h.t, h.db, h.fixture, connector.ID, "ONLINE", "Available", time.Now().UTC())
 	response, err := h.service.StartCharging(h.ctx, principal, ChargingStartRequest{ChargerID: h.fixture.charger.ChargerID, ConnectorID: connector.ID}, uuid.NewString())
@@ -242,23 +252,142 @@ func TestHubSettlementZeroEnergyWithPostgreSQL(t *testing.T) {
 	requireSettled(t, h, run, decimal.Zero, decimal.RequireFromString("1000.00"))
 }
 
-// TestHubSettlementOverHoldWithPostgreSQL pins today's over-hold outcome:
-// nothing is debited and the session and hold wait in RECONCILIATION_REQUIRED.
-func TestHubSettlementOverHoldWithPostgreSQL(t *testing.T) {
+// TestHubSettlementOverHoldDebitsInFullWithPostgreSQL pins ADR 0018 rule 19:
+// a plausible charge above the hold is debited in full in one ledger row,
+// the wallet may go negative, and a negative wallet blocks the next start.
+func TestHubSettlementOverHoldDebitsInFullWithPostgreSQL(t *testing.T) {
 	h := newSettlementHarness(t)
 	h.setChargerMaxPowerKW(60)
+	opening := decimal.RequireFromString("1000.00")
+
+	// Above the hold, still inside the balance (the customer topped up to
+	// 2000.00 while charging).
 	run := h.start(2 * time.Hour)
+	toppedUp := decimal.RequireFromString("2000.00")
+	if err := h.db.Model(&models.Wallet{}).Where("id = ?", run.principal.Wallet.ID).Update("balance", toppedUp).Error; err != nil {
+		t.Fatalf("top up during session: %v", err)
+	}
+	h.complete(&run, whForAmount(run.hold.Amount))
+	if !run.session.TotalAmount.GreaterThan(run.hold.Amount) || run.session.TotalAmount.GreaterThan(toppedUp) {
+		t.Fatalf("test energy billed %s, want above hold %s and within %s", run.session.TotalAmount, run.hold.Amount, toppedUp)
+	}
+	requireSettled(t, h, run, run.session.TotalAmount, toppedUp.Sub(run.session.TotalAmount))
+	summaries := h.traceSummaries(run)
+	if len(summaries) < 2 || summaries[len(summaries)-1] != "Charge exceeded the wallet hold and was debited in full" || summaries[len(summaries)-2] != "Wallet debit and settlement completed" {
+		t.Fatalf("overshoot trace summaries=%v", summaries)
+	}
+	var overshootEvent models.ChargingTraceEvent
+	if err := h.db.Where("trace_id = ? AND summary = ?", *run.session.TraceID, "Charge exceeded the wallet hold and was debited in full").First(&overshootEvent).Error; err != nil {
+		t.Fatalf("load overshoot trace event: %v", err)
+	}
+	wantOvershoot := run.session.TotalAmount.Sub(run.hold.Amount).String()
+	if overshootEvent.Data["overshoot_amount"] != wantOvershoot || overshootEvent.Data["hold_amount"] != run.hold.Amount.String() || overshootEvent.Data["amount"] != run.session.TotalAmount.String() {
+		t.Fatalf("overshoot trace data=%v, want overshoot %s", overshootEvent.Data, wantOvershoot)
+	}
+
+	// Above the whole balance: the wallet goes negative.
+	negative := h.start(2 * time.Hour)
+	h.complete(&negative, whForAmount(decimal.RequireFromString("1100.00")))
+	wantBalance := opening.Sub(negative.session.TotalAmount)
+	if !wantBalance.IsNegative() {
+		t.Fatalf("test energy billed %s, want above the %s balance", negative.session.TotalAmount, opening)
+	}
+	requireSettled(t, h, negative, negative.session.TotalAmount, wantBalance)
+
+	// Duplicate completion and a reconciler pass never debit again.
+	if err := h.service.MaterializeAuthoritativeCompletion(h.ctx, negative.evidence); err != nil {
+		t.Fatalf("duplicate overshoot completion: %v", err)
+	}
+	if err := h.service.ReconcileCompletedSettlements(h.ctx, 50); err != nil {
+		t.Fatalf("settlement reconciler: %v", err)
+	}
+	h.reload(&negative)
+	requireSettled(t, h, negative, negative.session.TotalAmount, wantBalance)
+
+	// The customer sees the debt and cannot start until it is cleared.
+	view := customerWalletView(h.wallet(negative), models.Settings{CPOID: h.fixture.cpo.ID})
+	if view.Balance != wantBalance.StringFixed(2) || view.UsableBalance != "0.00" || view.MinimumRechargeAmount != wantBalance.Neg().StringFixed(2) {
+		t.Fatalf("negative wallet view=%+v, want balance %s and minimum recharge %s", view, wantBalance.StringFixed(2), wantBalance.Neg().StringFixed(2))
+	}
+	connector := h.fixture.newConnector(t)
+	setChargingAdmissionProjection(t, h.db, h.fixture, connector.ID, "ONLINE", "Available", time.Now().UTC())
+	// StartCharging already created the charger mapping; mark it synchronized.
+	if err := h.db.Model(&models.HALChargerMapping{}).Where("cms_charger_id = ?", h.fixture.charger.ID).Update("sync_state", "SYNCHRONIZED").Error; err != nil {
+		t.Fatalf("synchronize mapping: %v", err)
+	}
+	response := requireCustomerChargeability(t, h.service, negative.principal, h.fixture.charger.ChargerID)
+	assertCustomerConnectorChargeability(t, response, connector.ID, false, chargeabilityWalletMinimumBalanceNotMet)
+	_, err := h.service.StartCharging(h.ctx, negative.principal, ChargingStartRequest{ChargerID: h.fixture.charger.ChargerID, ConnectorID: connector.ID}, uuid.NewString())
+	var apiError *APIError
+	if !errors.As(err, &apiError) || apiError.Code != "wallet_minimum_balance_not_met" {
+		t.Fatalf("start with negative wallet error=%v, want wallet_minimum_balance_not_met", err)
+	}
+
+	// While any wallet is negative, migration 000094 DOWN refuses to run.
+	down, err := os.ReadFile("../../db/migrations/000094_wallet_negative_balance.down.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx := h.db.Begin()
+	defer tx.Rollback()
+	if downErr := tx.Exec(string(down)).Error; downErr == nil || !strings.Contains(downErr.Error(), "000094 down refused") {
+		t.Fatalf("000094 down with a negative wallet = %v, want refusal", downErr)
+	}
+}
+
+// TestHubSettlementImplausibleOvershootWaitsWithPostgreSQL pins the meter
+// sanity guard: energy above max_power_kw x hours x 1.10 is not debited and
+// waits in RECONCILIATION_REQUIRED; once plausible (e.g. the charger's rated
+// power is corrected) the settlement reconciler debits it in full. A charger
+// with no rated power is not checked.
+func TestHubSettlementImplausibleOvershootWaitsWithPostgreSQL(t *testing.T) {
+	h := newSettlementHarness(t)
+	opening := decimal.RequireFromString("1000.00")
+	h.setChargerMaxPowerKW(60)
+	run := h.start(10 * time.Minute) // 60 kW x 1/6 h x 1.10 = 11 kWh at most
 	h.complete(&run, whForAmount(run.hold.Amount))
 	if !run.session.TotalAmount.GreaterThan(run.hold.Amount) {
 		t.Fatalf("test energy billed %s, not above hold %s", run.session.TotalAmount, run.hold.Amount)
 	}
 	if run.session.Status != constants.SessionStatusReconciliationRequired || run.session.SettlementStatus != "RECONCILIATION_REQUIRED" || run.hold.Status != constants.WalletHoldStatusReconciling {
-		t.Fatalf("over-hold session=%s/%s hold=%s, want RECONCILIATION_REQUIRED", run.session.Status, run.session.SettlementStatus, run.hold.Status)
+		t.Fatalf("implausible overshoot session=%s/%s hold=%s, want RECONCILIATION_REQUIRED", run.session.Status, run.session.SettlementStatus, run.hold.Status)
 	}
 	if debits, payments := h.money(run); len(debits) != 0 || payments != 0 {
-		t.Fatalf("over-hold wrote ledger=%d payments=%d", len(debits), payments)
+		t.Fatalf("implausible overshoot wrote ledger=%d payments=%d", len(debits), payments)
 	}
-	if balance := h.wallet(run).Balance; !balance.Equal(decimal.RequireFromString("1000.00")) {
-		t.Fatalf("over-hold wallet balance=%s, want unchanged", balance)
+	if balance := h.wallet(run).Balance; !balance.Equal(opening) {
+		t.Fatalf("implausible overshoot wallet balance=%s, want unchanged", balance)
 	}
+	if err := h.service.ReconcileCompletedSettlements(h.ctx, 50); err != nil {
+		t.Fatalf("settlement reconciler while implausible: %v", err)
+	}
+	h.reload(&run)
+	if run.session.Status != constants.SessionStatusReconciliationRequired {
+		t.Fatalf("reconciler settled an implausible reading: %s", run.session.Status)
+	}
+
+	// The ceiling is inclusive: 7.4 kW x 1 h x 1.10 = 8140 Wh is debited,
+	// 8141 Wh waits. A 50.00 wallet keeps the hold below both amounts.
+	h.setChargerMaxPowerKW(7.4)
+	small := decimal.RequireFromString("50.00")
+	edge := h.startWithBalance(time.Hour, "50.00")
+	h.complete(&edge, 8140)
+	if !edge.session.TotalAmount.GreaterThan(edge.hold.Amount) {
+		t.Fatalf("edge energy billed %s, not above hold %s", edge.session.TotalAmount, edge.hold.Amount)
+	}
+	requireSettled(t, h, edge, edge.session.TotalAmount, small.Sub(edge.session.TotalAmount))
+	over := h.startWithBalance(time.Hour, "50.00")
+	h.complete(&over, 8141)
+	if over.session.Status != constants.SessionStatusReconciliationRequired {
+		t.Fatalf("8141 Wh on 7.4 kW for 1 h settled as %s, want RECONCILIATION_REQUIRED", over.session.Status)
+	}
+
+	// Unknown rated power (0) is not checked; the waiting row from above is
+	// settled in full by the reconciler.
+	h.setChargerMaxPowerKW(0)
+	if err := h.service.ReconcileCompletedSettlements(h.ctx, 50); err != nil {
+		t.Fatalf("settlement reconciler: %v", err)
+	}
+	h.reload(&run)
+	requireSettled(t, h, run, run.session.TotalAmount, opening.Sub(run.session.TotalAmount))
 }

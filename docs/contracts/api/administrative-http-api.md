@@ -1076,7 +1076,11 @@ Requires the authenticated customer bearer token and matching
 }
 ```
 
-Balance is an exact decimal string. A missing wallet invariant returns
+Balance is an exact decimal string. It can be negative: a charging session
+that cost more than its wallet hold (for example, the stop reached the charger
+late) is debited in full. A negative balance refuses new starts
+(`409 wallet_minimum_balance_not_met`) until a recharge clears it, and
+`minimum_recharge_amount` includes the amount owed. A missing wallet invariant returns
 `404 wallet_not_found`; no customer or CPO ID is accepted from the request.
 The route is read-only and does not perform recharge or provider operations.
 

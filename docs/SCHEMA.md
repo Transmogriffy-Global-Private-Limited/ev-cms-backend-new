@@ -575,3 +575,7 @@ Additive `cow_zone_price_sheets` (one per Zone + channel FIXED/ROAMING + optiona
 ## CoW Fixed charging (migration 000093)
 
 `chargers_active_requires_hub` becomes `status <> 'ACTIVE' OR hub_id IS NOT NULL OR deployment_mode = 'MOBILE'`. `charging_start_intents`: `tariff_id` nullable; new `charging_site_kind varchar(16) NOT NULL DEFAULT 'HUB'` (HUB, COW_ZONE), `cow_unit_id`, `cow_zone_id`, `cow_zone_version`, `cow_price_sheet_id`, `cow_price_version`, `service_location_snapshot jsonb`; `chk_charging_start_intents_site_shape` (HUB: tariff set, CoW fields NULL; COW_ZONE: tariff NULL, every CoW field set, object snapshot); tenant FKs to `cow_units`, `cow_zones`, `cow_zone_price_sheets`; index `ix_charging_start_intents_cow_unit`. `charging_sessions.tariff_id` nullable with `chk_charging_sessions_tariff_or_intent`. DOWN refuses once a COW_ZONE intent, a NULL-tariff session or an ACTIVE hubless charger exists. See `contracts/api/cow-fixed-charging.md`.
+
+## Negative wallet balance (migration 000094)
+
+Drops `chk_wallets_balance` (`balance >= 0`) so a charging session that cost more than its wallet hold is debited in full and the wallet may go negative (ADR 0018 rule 19). Only charging settlement debits a wallet; Razorpay recharge only credits it. A negative balance refuses new starts through the existing CPO minimum-balance check. DOWN refuses while any wallet balance is negative.

@@ -871,8 +871,12 @@ charger stops independently -> HAL observes StopTransaction -> completion fact
 ```text
 completion fact -> lock session/hold/wallet -> exact meter + tariff/tax snapshot
                 -> ledger/payment + hold capture + COMPLETED/SETTLED -> event
-                -> unsafe amount/balance -> durable terminal evidence +
-                   session/hold RECONCILIATION_REQUIRED -> bounded retry
+                -> amount above the hold -> same single full debit; the
+                   wallet may go negative (ADR 0018 rule 19)
+                -> metered Wh above charger max_power_kw x hours x 1.10
+                   (only checked above the hold; 0 kW = unchecked) ->
+                   session/hold RECONCILIATION_REQUIRED, nothing debited ->
+                   bounded retry
 ```
 
 #### 33.14 HAL retry after lost CMS acknowledgement

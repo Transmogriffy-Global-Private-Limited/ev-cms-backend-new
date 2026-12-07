@@ -11804,8 +11804,8 @@ components:
           format: uuid
         balance:
           type: string
-          pattern: "^[0-9]+\\.[0-9]{2}$"
-          description: Exact decimal rendered as a string.
+          pattern: "^-?[0-9]+\\.[0-9]{2}$"
+          description: Exact decimal rendered as a string. Negative when a charging session cost more than its wallet hold (the customer owes it; new starts are refused until a top-up clears it).
         currency:
           type: string
           pattern: "^[A-Z]{3}$"
@@ -12111,7 +12111,10 @@ components:
       required: [id, balance, usable_balance, minimum_recharge_amount, wallet_min_balance, wallet_buffer_min_balance, currency, updated_at]
       properties:
         id: {type: string, format: uuid}
-        balance: {type: string, pattern: "^[0-9]+(?:\\.[0-9]{1,2})?$"}
+        balance:
+          type: string
+          pattern: "^-?[0-9]+(?:\\.[0-9]{1,2})?$"
+          description: Exact decimal. Negative when a charging session cost more than its wallet hold; minimum_recharge_amount then includes the amount owed.
         usable_balance:
           type: string
           pattern: "^[0-9]+(?:\\.[0-9]{1,2})?$"

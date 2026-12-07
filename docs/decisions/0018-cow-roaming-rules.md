@@ -118,9 +118,13 @@ CPO. Never invent slab, fee or tax values.
     HAL and the HAL fact contract are unchanged.
 19. **Overshoot, for all charging (Hub, FIXED and ROAMING):** the actual metered
     amount is debited even past the hold, and the wallet may go negative. This
-    replaces today's RECONCILIATION_REQUIRED outcome for over-hold settlement.
-    It is its own slice with a full Hub regression pass. A negative wallet
-    blocks new starts until topped up.
+    replaces the old RECONCILIATION_REQUIRED outcome for over-hold settlement.
+    A negative wallet blocks new starts until topped up. Built as one full
+    debit per session (no separate overshoot row), recorded in the charging
+    trace (hold and overshoot amounts); invoices are unchanged. Meter sanity
+    guard: above the hold, energy over the charger's `max_power_kw` x session
+    hours x 1.10 is not debited and stays RECONCILIATION_REQUIRED (no check
+    when `max_power_kw` is 0).
 20. No GST on fees charged when no energy was supplied (no-show, cancel). The
     CA must confirm this before go-live.
 
@@ -151,5 +155,5 @@ CPO. Never invent slab, fee or tax values.
 
 - Real Aadhaar, PAN and DL uploads are a human policy (dummy files only until
   legal, consent and retention sign-off). No code gate.
-- Overshoot policy and stuck close need their own slice plans (prerequisites,
-  touchpoints, regressions) before code.
+- Stuck close needs its own slice plan (prerequisites, touchpoints,
+  regressions) before code.

@@ -187,6 +187,11 @@ means no diagnostic evidence is retained, not a session error.
   (`409 wallet_minimum_balance_not_met`); affordability then uses
   `wallet_balance - wallet_buffer_min_balance`
   (`409 insufficient_wallet_balance` when nothing usable remains).
+- Wallet balance can be negative (`"-80.00"`): a session that cost more than
+  its hold is debited in full. Show it as money owed; `minimum_recharge_amount`
+  already includes it, and starts answer `409 wallet_minimum_balance_not_met`
+  (chargeability `WALLET_MINIMUM_BALANCE_NOT_MET`) until a recharge clears it.
+  Parse `balance` as a signed decimal.
 - One open charging session per customer account (Hub and CoW). While the
   account has a start or session open, other connectors show
   `can_charge: false` with `CUSTOMER_SESSION_OPEN`, and a start there answers

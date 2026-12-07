@@ -792,8 +792,20 @@ func (service *Service) settleCompletedSession(tx *gorm.DB, session *models.Char
 	if !errors.Is(err, gorm.ErrRecordNotFound) {
 		return err
 	}
+	// ADR 0018 rule 19: an amount above the hold (a stop that landed late) is
+	// debited in full and the wallet may go negative. Only a meter reading the
+	// charger could not physically have delivered still waits for
+	// reconciliation instead of being charged.
+	overshoot := decimal.Zero
 	if session.TotalAmount.GreaterThan(hold.Amount) {
-		return markReconciliation()
+		plausible, err := overshootEnergyPlausible(tx, session)
+		if err != nil {
+			return err
+		}
+		if !plausible {
+			return markReconciliation()
+		}
+		overshoot = session.TotalAmount.Sub(hold.Amount)
 	}
 	if session.TotalAmount.IsZero() {
 		if err := tx.Model(&hold).Updates(map[string]any{"status": constants.WalletHoldStatusCaptured, "captured_at": now, "updated_at": now}).Error; err != nil {
@@ -810,9 +822,6 @@ func (service *Service) settleCompletedSession(tx *gorm.DB, session *models.Char
 	var wallet models.Wallet
 	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&wallet, "id = ?", hold.WalletID).Error; err != nil {
 		return err
-	}
-	if wallet.Balance.LessThan(session.TotalAmount) {
-		return markReconciliation()
 	}
 	ledger := models.WalletTransaction{ID: uuid.New(), CPOID: session.CPOID, WalletID: wallet.ID, SessionID: &session.ID, Amount: session.TotalAmount, TransactionType: constants.WalletTransactionTypeDebit, Description: "Charging session settlement", IdempotencyKey: chargingStringPtr("charging-settlement-" + session.ID.String()), Status: constants.FinancialStatusCompleted, CreatedAt: now, UpdatedAt: now}
 	if err := tx.Create(&ledger).Error; err != nil {
@@ -832,8 +841,35 @@ func (service *Service) settleCompletedSession(tx *gorm.DB, session *models.Char
 	}
 	if session.TraceID != nil {
 		_ = service.recordChargingTraceWithRoot(tx, *session.TraceID, session.CPOID, chargingTraceRoot{StartIntentID: session.StartIntentID, SessionID: &session.ID}, "CMS", "CMS", "COMMERCIAL", "POSTGRES", "POST_STOP", "Wallet debit and settlement completed", "", models.JSONB{"amount": session.TotalAmount.String(), "currency": session.Currency, "status": string(constants.SessionStatusCompleted), "settlement_status": "SETTLED", "wallet_hold_id": hold.ID.String(), "wallet_transaction_id": ledger.ID.String()})
+		if overshoot.IsPositive() {
+			_ = service.recordChargingTraceWithRoot(tx, *session.TraceID, session.CPOID, chargingTraceRoot{StartIntentID: session.StartIntentID, SessionID: &session.ID}, "CMS", "CMS", "COMMERCIAL", "POSTGRES", "POST_STOP", "Charge exceeded the wallet hold and was debited in full", "", models.JSONB{"amount": session.TotalAmount.String(), "hold_amount": hold.Amount.String(), "overshoot_amount": overshoot.String(), "currency": session.Currency, "wallet_hold_id": hold.ID.String(), "wallet_transaction_id": ledger.ID.String()})
+		}
 	}
 	return nil
+}
+
+// overshootEnergyPlausibilityMargin allows 10% above the charger's rated
+// power for meter and clock tolerance before a reading is treated as bogus.
+var overshootEnergyPlausibilityMargin = decimal.RequireFromString("1.10")
+
+// overshootEnergyPlausible reports whether the session's metered energy could
+// have come from its charger: at most max_power_kw x session hours x 1.10. A
+// charger with no rated power (0) is not checked.
+func overshootEnergyPlausible(tx *gorm.DB, session *models.ChargingSession) (bool, error) {
+	var charger models.Charger
+	if err := tx.Select("id", "max_power_kw").First(&charger, "id = ? AND cpo_id = ?", session.ChargerID, session.CPOID).Error; err != nil {
+		return false, err
+	}
+	if charger.MaxPowerKW <= 0 {
+		return true, nil
+	}
+	consumedWh := decimal.NewFromInt(*session.MeterStopWh - session.MeterStartWh)
+	seconds := decimal.NewFromFloat(session.EndTime.Sub(session.StartTime).Seconds())
+	if seconds.IsNegative() {
+		return false, nil
+	}
+	maximumWh := decimal.NewFromFloat(charger.MaxPowerKW).Mul(seconds).Div(decimal.NewFromInt(3600)).Mul(decimal.NewFromInt(1000)).Mul(overshootEnergyPlausibilityMargin)
+	return consumedWh.LessThanOrEqual(maximumWh), nil
 }
 
 // ReconcileCompletedSettlements makes durable completion evidence recoverable
