@@ -197,6 +197,16 @@ means no diagnostic evidence is retained, not a session error.
   `can_charge: false` with `CUSTOMER_SESSION_OPEN`, and a start there answers
   `409 charging_session_already_open`. Send the customer to their live session
   instead. A retry on the same connector still returns the existing start.
+- Stuck sessions: a session whose charger is offline and silent for the CPO's
+  timeout (default 30 minutes) is closed by the server and settled on its last
+  meter reading. The app may offer "Close session"
+  (`POST /api/v1/app/charging-sessions/{id}/close`) for an open session; the
+  server allows it only after 10 minutes with nothing from the charger.
+  `409 session_not_closable` means the charger is still reporting, so use
+  Stop; `503 hal_unavailable` means nothing was closed, try again later. A session with a `close` object ended before the charger
+  confirmed; when `close.late_status` is `BILLED`, show `close.late_amount` as
+  a separate charge for energy delivered after the close. Do not change the
+  invoice view for it.
 - Charger operations (reset, unlock, availability, clear cache, trigger
   message, configuration) are typed CPO commands with an idempotency key.
   Store the returned operation ID and poll its detail; `PERSISTED`,

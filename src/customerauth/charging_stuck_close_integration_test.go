@@ -3,6 +3,7 @@ package customerauth
 import (
 	"errors"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -539,6 +540,190 @@ func TestLateCompletionAfterCMSCloseWithPostgreSQL(t *testing.T) {
 		h.reload(&run)
 		if run.session.LateStatus != nil {
 			t.Fatalf("old close was polled: late_status=%v", run.session.LateStatus)
+		}
+	})
+}
+
+// TestManualSessionCloseWithPostgreSQL pins the customer and CPO staff closes
+// (ADR 0018 rule 21, plan Q6 to Q8).
+func TestManualSessionCloseWithPostgreSQL(t *testing.T) {
+	t.Run("customer close needs 10 minutes of charger silence", func(t *testing.T) {
+		h := newSettlementHarness(t)
+		run := h.start(time.Hour)
+		h.setChargerConnection("ONLINE")
+		h.setLastFact(&run, time.Now().UTC().Add(-9*time.Minute))
+		_, err := h.service.CloseChargingSession(h.ctx, run.principal, run.session.ID)
+		var apiErr *APIError
+		if !errors.As(err, &apiErr) || apiErr.Status != http.StatusConflict || apiErr.Code != "session_not_closable" {
+			t.Fatalf("early customer close err=%v, want 409 session_not_closable", err)
+		}
+		requireStillOpen(t, h, &run, "early customer close")
+		if len(h.hal.stopsFor(run.session.ID)) != 0 {
+			t.Fatal("early customer close sent a stop")
+		}
+
+		h.setLastFact(&run, time.Now().UTC().Add(-11*time.Minute))
+		view, err := h.service.CloseChargingSession(h.ctx, run.principal, run.session.ID)
+		if err != nil {
+			t.Fatalf("customer close: %v", err)
+		}
+		requireClosed(t, h, &run, SessionClosedByCustomer, 100, decimal.Zero)
+		if run.session.ClosedByActorID == nil || *run.session.ClosedByActorID != run.principal.CustomerID || *run.session.CloseReason != customerCloseReason || run.session.CloseTimeoutMinutes != nil {
+			t.Fatalf("customer close audit actor=%v reason=%v timeout=%v", run.session.ClosedByActorID, run.session.CloseReason, run.session.CloseTimeoutMinutes)
+		}
+		if view.Close == nil || view.Close.ClosedBy != SessionClosedByCustomer || view.SettlementStatus != "SETTLED" {
+			t.Fatalf("returned view close=%+v settlement=%s", view.Close, view.SettlementStatus)
+		}
+		stops := h.hal.stopsFor(run.session.ID)
+		if len(stops) != 1 || stops[0].RequestedStopInitiator != "CUSTOMER" || stops[0].RequestedStopReason != customerCloseReason {
+			t.Fatalf("HAL stops=%+v, want one CUSTOMER customer_close stop", stops)
+		}
+		// Closing again returns the ended session unchanged.
+		again, err := h.service.CloseChargingSession(h.ctx, run.principal, run.session.ID)
+		if err != nil || again.Close == nil || len(h.hal.stopsFor(run.session.ID)) != 1 {
+			t.Fatalf("repeat customer close view=%+v err=%v", again.Close, err)
+		}
+		// The history list shows the close too.
+		history, err := h.service.ListCustomerChargingSessions(h.ctx, run.principal, ChargingSessionHistoryQuery{Limit: 10})
+		if err != nil || len(history.Sessions) == 0 || history.Sessions[0].Close == nil || history.Sessions[0].Close.ClosedBy != SessionClosedByCustomer {
+			t.Fatalf("history=%+v err=%v, want the close on the session", history.Sessions, err)
+		}
+	})
+
+	t.Run("customer close of another customer's session is not found", func(t *testing.T) {
+		h := newSettlementHarness(t)
+		run := h.start(time.Hour)
+		other := h.start(time.Hour)
+		h.setLastFact(&run, time.Now().UTC().Add(-time.Hour))
+		_, err := h.service.CloseChargingSession(h.ctx, other.principal, run.session.ID)
+		var apiErr *APIError
+		if !errors.As(err, &apiErr) || apiErr.Status != http.StatusNotFound {
+			t.Fatalf("foreign close err=%v, want 404", err)
+		}
+		requireStillOpen(t, h, &run, "foreign close")
+	})
+
+	t.Run("customer close while HAL does not answer is unavailable", func(t *testing.T) {
+		h := newSettlementHarness(t)
+		run := h.start(time.Hour)
+		h.setLastFact(&run, time.Now().UTC().Add(-time.Hour))
+		h.hal.set(func(f *fakeHALStops) { f.stopStatus = http.StatusServiceUnavailable })
+		_, err := h.service.CloseChargingSession(h.ctx, run.principal, run.session.ID)
+		var apiErr *APIError
+		if !errors.As(err, &apiErr) || apiErr.Status != http.StatusServiceUnavailable || apiErr.Code != "hal_unavailable" {
+			t.Fatalf("close with HAL down err=%v, want 503 hal_unavailable", err)
+		}
+		requireStillOpen(t, h, &run, "HAL down")
+	})
+
+	t.Run("CPO staff close needs a reason and the CPO's own session", func(t *testing.T) {
+		h := newSettlementHarness(t)
+		run := h.start(time.Hour)
+		staff := uuid.New()
+		var reasonErr *CPOSessionCloseReasonError
+		for _, bad := range []string{"", "   ", strings.Repeat("x", 201)} {
+			if _, err := h.service.CloseChargingSessionByCPO(h.ctx, h.fixture.cpo.ID, staff, run.session.ID, bad); !errors.As(err, &reasonErr) {
+				t.Fatalf("reason %q err=%v, want reason error", bad, err)
+			}
+		}
+		if _, err := h.service.CloseChargingSessionByCPO(h.ctx, uuid.New(), staff, run.session.ID, "charger burnt"); !errors.Is(err, ErrCPOSessionCloseNotFound) {
+			t.Fatalf("other CPO err=%v, want not found", err)
+		}
+		requireStillOpen(t, h, &run, "refused staff closes")
+	})
+
+	t.Run("CPO staff close works on a live session and records the staff member", func(t *testing.T) {
+		h := newSettlementHarness(t)
+		run := h.start(time.Hour)
+		h.setChargerConnection("ONLINE")
+		h.meterFact(run, 1, 600, time.Now().UTC().Add(-time.Minute))
+		staff := uuid.New()
+		result, err := h.service.CloseChargingSessionByCPO(h.ctx, h.fixture.cpo.ID, staff, run.session.ID, "  Customer drove off; charger cable cut  ")
+		if err != nil {
+			t.Fatalf("staff close: %v", err)
+		}
+		requireClosed(t, h, &run, SessionClosedByCPOStaff, 600, decimal.RequireFromString("5.90"))
+		if *run.session.ClosedByActorID != staff || *run.session.CloseReason != "Customer drove off; charger cable cut" {
+			t.Fatalf("staff audit actor=%v reason=%q", run.session.ClosedByActorID, *run.session.CloseReason)
+		}
+		if result.ClosedBy != SessionClosedByCPOStaff || result.SettlementStatus != "SETTLED" || result.TotalAmount != "5.90" || result.MeterStopWh != 600 {
+			t.Fatalf("staff close result=%+v", result)
+		}
+		stops := h.hal.stopsFor(run.session.ID)
+		if len(stops) != 1 || stops[0].RequestedStopInitiator != "CPO" || stops[0].RequestedStopReason != cpoStaffCloseHALReason {
+			t.Fatalf("HAL stops=%+v, want one CPO cpo_staff_close stop (staff text stays in CMS)", stops)
+		}
+		// A settled session is returned as it is.
+		again, err := h.service.CloseChargingSessionByCPO(h.ctx, h.fixture.cpo.ID, uuid.New(), run.session.ID, "again")
+		if err != nil || again.ClosedAt != result.ClosedAt || len(h.hal.stopsFor(run.session.ID)) != 1 {
+			t.Fatalf("repeat staff close=%+v err=%v", again, err)
+		}
+	})
+
+	t.Run("CPO staff close with HAL not answering leaves the session open", func(t *testing.T) {
+		h := newSettlementHarness(t)
+		run := h.start(time.Hour)
+		h.hal.set(func(f *fakeHALStops) { f.stopStatus = http.StatusServiceUnavailable })
+		if _, err := h.service.CloseChargingSessionByCPO(h.ctx, h.fixture.cpo.ID, uuid.New(), run.session.ID, "stuck"); !errors.Is(err, ErrCPOSessionCloseHALUnavailable) {
+			t.Fatalf("staff close with HAL down err=%v, want HAL unavailable", err)
+		}
+		requireStillOpen(t, h, &run, "staff close with HAL down")
+	})
+
+	t.Run("CPO staff settles an ended session awaiting reconciliation at the hold", func(t *testing.T) {
+		h := newSettlementHarness(t)
+		run := h.start(time.Hour)
+		h.setChargerMaxPowerKW(1)
+		h.complete(&run, whForAmount(run.hold.Amount))
+		if run.session.Status != constants.SessionStatusReconciliationRequired || run.session.EndTime == nil {
+			t.Fatalf("setup status=%s end=%v, want ended RECONCILIATION_REQUIRED", run.session.Status, run.session.EndTime)
+		}
+		staff := uuid.New()
+		result, err := h.service.CloseChargingSessionByCPO(h.ctx, h.fixture.cpo.ID, staff, run.session.ID, "meter glitch, bill the approved hold")
+		if err != nil {
+			t.Fatalf("staff resolve: %v", err)
+		}
+		h.reload(&run)
+		requireSettled(t, h, run, run.hold.Amount, decimal.RequireFromString("1000.00").Sub(run.hold.Amount))
+		if run.session.ClosedBy == nil || *run.session.ClosedBy != SessionClosedByCPOStaff || *run.session.ClosedByActorID != staff || result.TotalAmount != run.hold.Amount.StringFixed(2) {
+			t.Fatalf("resolve record closed_by=%v actor=%v result=%+v", run.session.ClosedBy, run.session.ClosedByActorID, result)
+		}
+		if len(h.hal.stopsFor(run.session.ID)) != 0 {
+			t.Fatal("resolving an ended session sent a stop")
+		}
+		// The charger's own end is already in hand: confirmed, so the 7-day
+		// completion poll leaves it alone.
+		requireLate(t, run, lateStatusConfirmedNoExtra, *run.session.MeterStopWh, "0")
+	})
+
+	t.Run("CPO staff settling a CMS-closed session keeps its close record and late completion", func(t *testing.T) {
+		h := newSettlementHarness(t)
+		run := h.start(time.Hour)
+		consumed := whForAmount(run.hold.Amount)
+		h.setChargerMaxPowerKW(1)
+		h.meterFact(run, 1, 100+consumed, time.Now().UTC().Add(-50*time.Minute))
+		h.setChargerConnection("OFFLINE")
+		h.setLastFact(&run, time.Now().UTC().Add(-time.Hour))
+		h.stuckPass()
+		h.reload(&run)
+		if run.session.ClosedBy == nil || *run.session.ClosedBy != SessionClosedByAutoStuck || run.session.Status != constants.SessionStatusReconciliationRequired {
+			t.Fatalf("setup closed_by=%v status=%s, want AUTO_STUCK RECONCILIATION_REQUIRED", run.session.ClosedBy, run.session.Status)
+		}
+		closedAt := *run.session.ClosedAt
+		if _, err := h.service.CloseChargingSessionByCPO(h.ctx, h.fixture.cpo.ID, uuid.New(), run.session.ID, "bill the approved hold"); err != nil {
+			t.Fatalf("staff resolve: %v", err)
+		}
+		h.reload(&run)
+		requireSettled(t, h, run, run.hold.Amount, decimal.RequireFromString("1000.00").Sub(run.hold.Amount))
+		if *run.session.ClosedBy != SessionClosedByAutoStuck || !run.session.ClosedAt.Equal(closedAt) || run.session.LateStatus != nil {
+			t.Fatalf("close record closed_by=%s at=%s late=%v, want the original AUTO_STUCK close and no late status", *run.session.ClosedBy, run.session.ClosedAt, run.session.LateStatus)
+		}
+		// The charger's end still arrives as a late completion.
+		h.setChargerMaxPowerKW(0)
+		h.complete(&run, consumed+1000)
+		h.reload(&run)
+		if run.session.LateStatus == nil || *run.session.LateStatus != lateStatusBilled || len(h.lateDebits(run)) != 1 {
+			t.Fatalf("late status=%v debits=%d, want BILLED once", run.session.LateStatus, len(h.lateDebits(run)))
 		}
 	})
 }

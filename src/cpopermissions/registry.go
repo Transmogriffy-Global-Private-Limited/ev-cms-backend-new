@@ -24,6 +24,7 @@ const (
 	TariffsManage          = "tariffs.manage"
 	CustomersRead          = "customers.read"
 	ChargingSessionsRead   = "charging_sessions.read"
+	ChargingSessionsClose  = "charging_sessions.close"
 	ChargingTracesRead     = "charging_traces.read"
 	AnalyticsRead          = "analytics.read"
 	SupportRead            = "support.read"
@@ -58,6 +59,7 @@ var catalog = append([]Definition{
 	{TariffsManage, "tariffs", "Manage tariffs", "Change tariffs, GST, and customer-group commercial configuration."},
 	{CustomersRead, "customers", "View customers", "View CPO-local customers, wallets, and customer transaction history."},
 	{ChargingSessionsRead, "charging_sessions", "View charging sessions", "View CPO charging-session and charger-transaction projections."},
+	{ChargingSessionsClose, "charging_sessions", "Close charging sessions", "Close a stuck charging session by hand: stop it, bill it on the last accepted meter value, and settle an ended session awaiting reconciliation."},
 	{ChargingTracesRead, "charging_traces", "View charging traces", "View diagnostic CMS and HAL transaction evidence for a CPO charging session."},
 	{AnalyticsRead, "analytics", "View analytics", "View CPO analytics and summarized operational reporting."},
 	{SupportRead, "support", "View support", "View the CPO's support queue and ticket history."},
@@ -75,7 +77,7 @@ var roleDefaults = map[constants.CPORole][]string{
 	constants.CPORoleAdmin: allKeys(),
 	constants.CPORoleOperator: {
 		OrganizationRead, HubsRead, HubsManage, ChargersRead, ChargersManage,
-		ChargersOperations, TariffsRead, CustomersRead, ChargingSessionsRead, ChargingTracesRead,
+		ChargersOperations, TariffsRead, CustomersRead, ChargingSessionsRead, ChargingSessionsClose, ChargingTracesRead,
 		AnalyticsRead, SupportRead, SupportCreate, SupportReply, SettingsRead,
 		CustomerSupportRead, CustomerSupportReply, CustomerSupportManage,
 		CowDriversRead, CowFleetRead, CowFleetMaintenance, CowFleetAssign, CowSchedulesRead, CowDispatchRead, CowDispatchManage, CowJobsRead, CowJobsManage, CowJobsReassign, CowChargingRead, CowChargingCommand, CowRatingsRead, CowSupportRead, CowSupportReply, CowIncidentsRead, CowNotificationsRead, CowSystemSettingsRead,

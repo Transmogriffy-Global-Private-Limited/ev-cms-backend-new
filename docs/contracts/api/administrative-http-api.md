@@ -3839,6 +3839,67 @@ is not a business reason. A spontaneous charger stop may contain only
 `ocpp_reason: Local`. Existing `stop_reason` remains a legacy compatibility
 projection and must not be used to manufacture missing canonical provenance.
 
+### 12.4.3 Closing a stuck charging session (ADR 0018 rules 21 and 22)
+
+A session whose charger stops talking is closed by CMS so the customer's
+account and the connector are not held forever. The silence clock is
+`charging_sessions.last_hal_fact_at`, stamped by every HAL meter, SoC, or
+materialization fact (charger clocks are never used).
+
+**Automatic close.** The HAL reconciler (every minute) closes a session when
+both are true: no HAL fact for the CPO's `settings.stuck_session_timeout_minutes`
+(default 30, allowed 10 to 240; a change applies live to running sessions), and
+HAL's connection fact for the charger is `OFFLINE`. `UNKNOWN`, a missing runtime
+row, or stale-looking data never count as offline. Before closing, CMS makes
+sure HAL holds a stop for the transaction (looked up, or sent as requester
+`CPO`, reason `stuck_session_auto_close`). If HAL does not answer, nothing is
+closed and the next pass retries, so a HAL outage cannot close sessions in bulk.
+Every condition is re-checked under the session row lock.
+
+**Billing.** A closed session ends at the time of the last accepted meter
+reading (start time if none) with that reading's energy, and is settled at once
+with the normal settlement rules (overshoot debit and plausibility guard
+included). The customer can start again immediately.
+
+**Late completion.** For 7 days after a close the reconciler keeps asking HAL
+for the transaction's end. When the charger's own end arrives: no extra energy
+gives `CONFIRMED_NO_EXTRA`; extra energy is priced with the session tariff and
+debited once as its own wallet ledger row (idempotency key
+`charging-late-completion-<session_id>`, the wallet may go negative) with
+`BILLED`; a lower meter gives `LOWER_METER` with no refund; an implausible extra
+(above the charger's power x time x 1.10) gives `RECONCILIATION_REQUIRED` and
+is not debited. The issued invoice is never changed.
+
+```text
+POST /api/v1/app/charging-sessions/{session_id}/close
+```
+
+Customer bearer plus matching `X-CPO-App-ID`; no request body. Allowed only
+when the charger has sent nothing for the session for at least 10 minutes;
+before that the customer uses Stop and gets `409 session_not_closable`. The
+stop is sent as requester `CUSTOMER`, reason `customer_close`. Responses: `200`
+with the full customer session view (also for a session that already ended,
+returned unchanged), `404` for a session that is not the caller's, `409
+session_not_closable`, `503 hal_unavailable` (nothing was closed).
+
+**CPO staff close.** Service `CloseChargingSessionByCPO` is built and tested;
+the CPO HTTP route is owned by the CPO API workstream and is not served yet.
+It needs the new permission `charging_sessions.close` (default for Owner,
+Admin, Operator) and a reason of 1 to 200 characters. Staff may close any open
+session with no silence minimum; a session that ended but waits in
+`RECONCILIATION_REQUIRED` is settled at the lower of its amount and its wallet
+hold. If the charger ended it, the staff close is recorded with `late_status`
+`CONFIRMED_NO_EXTRA`; if CMS closed it earlier, its original close record and
+its pending late completion are kept and the staff decision is in the trace. The CPO timeout is read and written through `GetStuckSessionTimeout` and
+`SetStuckSessionTimeout` (400 `invalid_stuck_session_timeout`), also awaiting
+its CPO settings route.
+
+Customer session detail and history carry an optional `close` object only when
+CMS ended the session before the charger confirmed: `closed_by`
+(`AUTO_STUCK`, `CUSTOMER`, `CPO_STAFF`), `closed_at`, and once the charger
+reports its end `late_status`, `late_meter_stop_wh`, `late_completed_at`,
+`late_amount`. The CPO diagnostic trace shows the close and late events.
+
 ### 12.5 CPO charging diagnostic trace
 
 ```text
@@ -3975,7 +4036,7 @@ the final absent-score segment. `created_at` uses the legacy `before` pair;
 CoW is a CMS-only module (migrations `000080` to `000093`). It is off by
 default for every CPO and is switched on by Platform. The detail of every
 operation is in its CoW contract and in the canonical OpenAPI; this section
-only maps the surface. The canonical OpenAPI has 368 operations in total.
+only maps the surface. The canonical OpenAPI has 369 operations in total.
 
 | Plane | Operations | Contracts |
 |---|---|---|

@@ -91,7 +91,10 @@ the smallest change that keeps existing behaviour working.
       merge and VPS2 HAL deploy. Follow-up 1.3b: the `OCPP_REJECTED` stop
       dead end.
    2. Stuck-session auto-close (CPO timeout, default 30 minutes) plus manual
-      close by customer or CPO staff (rules 21 and 22).
+      close by customer or CPO staff (rules 21 and 22). Built 2026-12-08 on
+      `anubhab-claude`; awaiting merge and VPS2 deploy. The CPO close route
+      and the timeout field on CPO settings are for the CPO API workstream
+      (services `CloseChargingSessionByCPO`, `Get/SetStuckSessionTimeout`).
 2. **CoW slice 11b, finish FIXED mode:** the Driver sets a FIXED spot,
    customers see nearby FIXED Units, and the CPO gets a "Units on FIXED duty"
    view.

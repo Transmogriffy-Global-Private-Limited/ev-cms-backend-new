@@ -104,6 +104,7 @@ type ChargingSessionView struct {
 	SettlementStatus     string                        `json:"settlement_status"`
 	StopReason           *string                       `json:"stop_reason,omitempty"`
 	Stop                 *ChargingSessionStopView      `json:"stop,omitempty"`
+	Close                *ChargingSessionCloseView     `json:"close,omitempty"`
 	Charger              ChargingSessionChargerView    `json:"charger"`
 	Connector            ChargingSessionConnectorView  `json:"connector"`
 	Pricing              ChargingSessionPricingView    `json:"pricing"`
@@ -119,6 +120,31 @@ type ChargingSessionStopView struct {
 	RequestedInitiator *string `json:"requested_initiator,omitempty"`
 	RequestedReason    *string `json:"requested_reason,omitempty"`
 	OCPPReason         *string `json:"ocpp_reason,omitempty"`
+}
+
+// ChargingSessionCloseView is present only when CMS ended the session before
+// its charger confirmed the end (ADR 0018 rules 21 and 22). The late fields
+// appear once the charger reported its own end: late_amount is any extra
+// energy debited after the close.
+type ChargingSessionCloseView struct {
+	ClosedBy        string     `json:"closed_by"`
+	ClosedAt        time.Time  `json:"closed_at"`
+	LateStatus      *string    `json:"late_status,omitempty"`
+	LateMeterStopWh *int64     `json:"late_meter_stop_wh,omitempty"`
+	LateCompletedAt *time.Time `json:"late_completed_at,omitempty"`
+	LateAmount      *string    `json:"late_amount,omitempty"`
+}
+
+func customerChargingSessionCloseView(session models.ChargingSession) *ChargingSessionCloseView {
+	if session.ClosedBy == nil || session.ClosedAt == nil {
+		return nil
+	}
+	view := &ChargingSessionCloseView{ClosedBy: *session.ClosedBy, ClosedAt: *session.ClosedAt, LateStatus: session.LateStatus, LateMeterStopWh: session.LateMeterStopWh, LateCompletedAt: session.LateCompletedAt}
+	if session.LateAmount != nil {
+		amount := session.LateAmount.StringFixed(2)
+		view.LateAmount = &amount
+	}
+	return view
 }
 
 // ChargingSessionHistoryQuery uses the same descending timestamp/UUID cursor
@@ -147,6 +173,7 @@ type ChargingSessionHistoryView struct {
 	Currency          string                       `json:"currency"`
 	SettlementStatus  string                       `json:"settlement_status"`
 	Stop              *ChargingSessionStopView     `json:"stop,omitempty"`
+	Close             *ChargingSessionCloseView    `json:"close,omitempty"`
 	InitialSoCPercent *string                      `json:"initial_soc_percent,omitempty"`
 	FinalSoCPercent   *string                      `json:"final_soc_percent,omitempty"`
 	SoCObservedAt     *time.Time                   `json:"soc_observed_at,omitempty"`
@@ -1255,6 +1282,7 @@ func customerChargingSessionHistoryView(session models.ChargingSession) Charging
 		Currency:          session.Currency,
 		SettlementStatus:  session.SettlementStatus,
 		Stop:              customerChargingSessionStopView(session),
+		Close:             customerChargingSessionCloseView(session),
 		InitialSoCPercent: decimalPointerString(session.InitialSoCPercent),
 		FinalSoCPercent:   decimalPointerString(session.LatestSoCPercent),
 		SoCObservedAt:     session.SoCObservedAt,
@@ -1360,6 +1388,7 @@ func customerChargingSessionDetailView(session models.ChargingSession, intent mo
 		SettlementStatus:     session.SettlementStatus,
 		StopReason:           session.StopReason,
 		Stop:                 customerChargingSessionStopView(session),
+		Close:                customerChargingSessionCloseView(session),
 		Charger:              customerChargingSessionChargerView(session.Charger),
 		Connector:            customerChargingSessionConnectorView(session.Connector),
 		Pricing:              customerChargingSessionPricingView(session),

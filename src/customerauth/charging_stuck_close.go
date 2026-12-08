@@ -48,6 +48,9 @@ type sessionCloseRequest struct {
 	// stopInitiator is what HAL records as the stop's requester: CPO for the
 	// automatic and staff closes, CUSTOMER for a customer close.
 	stopInitiator string
+	// halReason is the stop reason sent to HAL when it differs from reason
+	// (a staff close keeps its free-text reason in CMS only).
+	halReason string
 	// eligible re-checks, under the session row lock, that this close is
 	// still allowed (for example the charger is still offline and silent).
 	eligible func(tx *gorm.DB, session models.ChargingSession, now time.Time) (bool, error)
@@ -217,6 +220,13 @@ func (service *Service) closeChargingSession(ctx context.Context, sessionID uuid
 	})
 }
 
+func (request sessionCloseRequest) halStopReason() string {
+	if request.halReason != "" {
+		return request.halReason
+	}
+	return request.reason
+}
+
 func sessionOpenForClose(session models.ChargingSession) bool {
 	if session.EndTime != nil || session.HALTransactionID == nil || session.ClosedBy != nil {
 		return false
@@ -311,7 +321,7 @@ func (service *Service) sendCloseStop(ctx context.Context, sessionID uuid.UUID, 
 			return err
 		}
 		linkage := chargingTraceRoot{StartIntentID: session.StartIntentID, SessionID: &sessionID, CommandID: &commandID}
-		_ = service.recordChargingTraceWithRoot(tx, traceID, session.CPOID, linkage, "CMS", "CMS", "COMMAND", "POSTGRES", "STOPPING", "Stop command persisted for a CMS session close", "", models.JSONB{"cms_command_id": commandID.String(), "status": "PERSISTED", "closed_by": request.closedBy, "reason": request.reason})
+		_ = service.recordChargingTraceWithRoot(tx, traceID, session.CPOID, linkage, "CMS", "CMS", "COMMAND", "POSTGRES", "STOPPING", "Stop command persisted for a CMS session close", "", models.JSONB{"cms_command_id": commandID.String(), "status": "PERSISTED", "closed_by": request.closedBy, "reason": request.halStopReason()})
 		if session.TraceID == nil {
 			if err := tx.Model(&models.ChargingSession{}).Where("id = ?", sessionID).Update("trace_id", traceID).Error; err != nil {
 				return err
@@ -321,7 +331,7 @@ func (service *Service) sendCloseStop(ctx context.Context, sessionID uuid.UUID, 
 	}); err != nil {
 		return err
 	}
-	command, err := service.hal.RequestStop(ctx, halops.StopRequest{TraceID: traceID, CMSCommandID: commandID, CMSChargingSessionID: sessionID, CPOID: session.CPOID, CustomerID: session.CustomerID, CMSChargerID: charger.ID, CMSConnectorID: connector.ID, ChargerOCPPIdentity: charger.OCPPIdentity, OCPPConnectorNumber: connector.ConnectorNumber, HALTransactionID: *session.HALTransactionID, OCPPTransactionID: session.TransactionID, RequestedStopInitiator: request.stopInitiator, RequestedStopReason: request.reason, CommandExpiresAt: expires}, uuid.NewString())
+	command, err := service.hal.RequestStop(ctx, halops.StopRequest{TraceID: traceID, CMSCommandID: commandID, CMSChargingSessionID: sessionID, CPOID: session.CPOID, CustomerID: session.CustomerID, CMSChargerID: charger.ID, CMSConnectorID: connector.ID, ChargerOCPPIdentity: charger.OCPPIdentity, OCPPConnectorNumber: connector.ConnectorNumber, HALTransactionID: *session.HALTransactionID, OCPPTransactionID: session.TransactionID, RequestedStopInitiator: request.stopInitiator, RequestedStopReason: request.halStopReason(), CommandExpiresAt: expires}, uuid.NewString())
 	if err != nil {
 		if markErr := service.markHALStopCommandFailure(ctx, commandID, err); markErr != nil {
 			log.Printf("record stop command failure for session close: %v", markErr)
