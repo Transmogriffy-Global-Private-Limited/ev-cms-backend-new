@@ -46,6 +46,8 @@ type fakeHALStops struct {
 	lookupStatus int // non-zero: answer every command lookup with this status
 	requests     []fakeHALStopRequest
 	commands     map[uuid.UUID]fakeHALCommand
+	// transactions answers the exact transaction read by HAL transaction ID.
+	transactions map[uuid.UUID]map[string]any
 }
 
 type fakeHALStopRequest struct {
@@ -100,7 +102,7 @@ func newSettlementHarness(t *testing.T) *settlementHarness {
 	if err := db.ApplyMigrations(ctx, sqlDB); err != nil {
 		t.Fatalf("apply migrations: %v", err)
 	}
-	stops := &fakeHALStops{stopState: "AMBIGUOUS", commands: map[uuid.UUID]fakeHALCommand{}}
+	stops := &fakeHALStops{stopState: "AMBIGUOUS", commands: map[uuid.UUID]fakeHALCommand{}, transactions: map[uuid.UUID]map[string]any{}}
 	halServer := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		switch {
 		case request.Method == http.MethodPut && strings.HasPrefix(request.URL.Path, "/v1/mappings/chargers/"):
@@ -138,6 +140,16 @@ func newSettlementHarness(t *testing.T) *settlementHarness {
 				"hal_command_id": command.halCommandID, "cms_command_id": stop.CMSCommandID,
 				"kind": "STOP", "state": state, "updated_at": time.Now().UTC(),
 			}})
+		case request.Method == http.MethodGet && strings.HasPrefix(request.URL.Path, "/v1/transactions/"):
+			id, err := uuid.Parse(strings.TrimPrefix(request.URL.Path, "/v1/transactions/"))
+			stops.mu.Lock()
+			transaction, known := stops.transactions[id]
+			stops.mu.Unlock()
+			if err != nil || !known {
+				http.NotFound(writer, request)
+				return
+			}
+			_ = json.NewEncoder(writer).Encode(map[string]any{"transaction": transaction})
 		case request.Method == http.MethodGet && request.URL.Path == "/v1/remote-commands":
 			id, err := uuid.Parse(request.URL.Query().Get("cms_command_id"))
 			stops.mu.Lock()

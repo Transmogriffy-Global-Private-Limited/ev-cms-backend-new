@@ -356,20 +356,189 @@ func TestStuckSessionAutoCloseWithPostgreSQL(t *testing.T) {
 		requireClosed(t, h, &run, SessionClosedByAutoStuck, 100, decimal.Zero)
 	})
 
-	t.Run("a late completion after the close does not settle again", func(t *testing.T) {
+}
+
+// closeAt drives a session to an automatic close with `closedWh` energy and
+// returns the closed bill.
+func (h *settlementHarness) closeAt(run *settlementRun, closedWh int64) decimal.Decimal {
+	h.t.Helper()
+	if closedWh > 0 {
+		h.meterFact(*run, 1, run.session.MeterStartWh+closedWh, time.Now().UTC().Add(-50*time.Minute))
+	}
+	h.setChargerConnection("OFFLINE")
+	h.setLastFact(run, time.Now().UTC().Add(-time.Hour))
+	h.stuckPass()
+	h.reload(run)
+	if run.session.ClosedBy == nil {
+		h.t.Fatalf("session was not closed")
+	}
+	return run.session.TotalAmount
+}
+
+// halHoldsCompletion makes the test HAL answer the exact transaction read
+// with a completion of `consumedWh` energy.
+func (h *settlementHarness) halHoldsCompletion(run settlementRun, consumedWh int64) {
+	h.t.Helper()
+	completed := time.Now().UTC().Truncate(time.Second)
+	h.hal.set(func(f *fakeHALStops) {
+		f.transactions[*run.session.HALTransactionID] = map[string]any{
+			"hal_transaction_id": run.evidence.HALTransactionID, "cms_start_intent_id": run.evidence.CMSStartIntentID, "cms_command_id": run.evidence.CMSCommandID,
+			"cpo_id": run.evidence.CPOID, "cms_charger_id": run.evidence.CMSChargerID, "cms_connector_id": run.evidence.CMSConnectorID,
+			"charger_ocpp_identity": run.evidence.ChargerOCPPIdentity, "ocpp_connector_number": run.evidence.OCPPConnectorNumber, "ocpp_transaction_id": run.evidence.OCPPTransactionID,
+			"actual_started_at": run.evidence.ActualStartedAt, "meter_start_wh": run.evidence.MeterStartWh, "stop_state": "COMPLETED",
+			"completed_at": completed, "meter_stop_wh": run.evidence.MeterStartWh + consumedWh, "requested_stop_initiator": "CPO", "requested_stop_reason": stuckSessionAutoCloseReason, "ocpp_stop_reason": "Remote",
+		}
+	})
+}
+
+func (h *settlementHarness) lateDebits(run settlementRun) []models.WalletTransaction {
+	h.t.Helper()
+	var rows []models.WalletTransaction
+	if err := h.db.Where("session_id = ? AND idempotency_key = ?", run.session.ID, "charging-late-completion-"+run.session.ID.String()).Find(&rows).Error; err != nil {
+		h.t.Fatalf("load late debits: %v", err)
+	}
+	return rows
+}
+
+func requireLate(t *testing.T, run settlementRun, status string, meterStop int64, amount string) {
+	t.Helper()
+	s := run.session
+	if s.LateStatus == nil || *s.LateStatus != status || s.LateMeterStopWh == nil || *s.LateMeterStopWh != meterStop || s.LateAmount == nil || !s.LateAmount.Equal(decimal.RequireFromString(amount)) || s.LateCompletedAt == nil {
+		t.Fatalf("late status=%v meter=%v amount=%v completed=%v, want %s %d %s", s.LateStatus, s.LateMeterStopWh, s.LateAmount, s.LateCompletedAt, status, meterStop, amount)
+	}
+}
+
+// TestLateCompletionAfterCMSCloseWithPostgreSQL pins rule 22: the closed bill
+// stays; extra energy reported by the returning charger is debited once in
+// its own ledger row (wallet may go negative); same or lower meter debits
+// nothing; implausible extra waits for reconciliation; the poll finds a
+// completion HAL holds for up to 7 days after the close.
+func TestLateCompletionAfterCMSCloseWithPostgreSQL(t *testing.T) {
+	t.Run("extra energy is debited once and the closed bill stays", func(t *testing.T) {
 		h := newSettlementHarness(t)
 		run := h.start(time.Hour)
-		h.meterFact(run, 1, 600, time.Now().UTC().Add(-50*time.Minute))
-		h.setChargerConnection("OFFLINE")
-		h.setLastFact(&run, time.Now().UTC().Add(-time.Hour))
-		h.stuckPass()
-		amount := decimal.RequireFromString("5.90")
-		requireClosed(t, h, &run, SessionClosedByAutoStuck, 600, amount)
+		closed := h.closeAt(&run, 500)
+		if !closed.Equal(decimal.RequireFromString("5.90")) {
+			t.Fatalf("closed bill=%s, want 5.90", closed)
+		}
 		run.evidence.OCPPStopReason = "Remote"
-		h.complete(&run, 500)
-		requireClosed(t, h, &run, SessionClosedByAutoStuck, 600, amount)
+		h.complete(&run, 1000)
+		requireLate(t, run, lateStatusBilled, 1100, "5.90")
+		if !run.session.TotalAmount.Equal(closed) || *run.session.MeterStopWh != 600 || run.session.Status != constants.SessionStatusCompleted {
+			t.Fatalf("closed bill changed: total=%s meter_stop=%d status=%s", run.session.TotalAmount, *run.session.MeterStopWh, run.session.Status)
+		}
 		if run.session.OCPPStopReason == nil || *run.session.OCPPStopReason != "Remote" {
-			t.Fatalf("ocpp_stop_reason=%v, want the charger's provenance merged", run.session.OCPPStopReason)
+			t.Fatalf("ocpp_stop_reason=%v, want the charger's provenance", run.session.OCPPStopReason)
+		}
+		late := h.lateDebits(run)
+		if len(late) != 1 || !late[0].Amount.Equal(decimal.RequireFromString("5.90")) || late[0].TransactionType != constants.WalletTransactionTypeDebit || late[0].Status != constants.FinancialStatusCompleted {
+			t.Fatalf("late debits=%+v, want one 5.90 DEBIT", late)
+		}
+		if balance := h.wallet(run).Balance; !balance.Equal(decimal.RequireFromString("988.20")) {
+			t.Fatalf("wallet=%s, want 988.20 (1000 - 5.90 - 5.90)", balance)
+		}
+		if _, payments := h.money(run); payments != 1 {
+			t.Fatalf("payments=%d, want the single settlement payment", payments)
+		}
+		// The same completion again (fact replay or reconciliation) changes nothing.
+		h.complete(&run, 1000)
+		h.complete(&run, 2000)
+		requireLate(t, run, lateStatusBilled, 1100, "5.90")
+		if len(h.lateDebits(run)) != 1 || !h.wallet(run).Balance.Equal(decimal.RequireFromString("988.20")) {
+			t.Fatal("a repeated completion debited again")
+		}
+		found := false
+		for _, summary := range h.traceSummaries(run) {
+			found = found || summary == "Extra energy after a CMS close was debited"
+		}
+		if !found {
+			t.Fatalf("late trace missing: %v", h.traceSummaries(run))
+		}
+	})
+
+	t.Run("same meter confirms with nothing billed", func(t *testing.T) {
+		h := newSettlementHarness(t)
+		run := h.start(time.Hour)
+		h.closeAt(&run, 500)
+		h.complete(&run, 500)
+		requireLate(t, run, lateStatusConfirmedNoExtra, 600, "0")
+		if len(h.lateDebits(run)) != 0 {
+			t.Fatal("no-extra completion debited")
+		}
+	})
+
+	t.Run("lower meter is recorded and never refunded", func(t *testing.T) {
+		h := newSettlementHarness(t)
+		run := h.start(time.Hour)
+		h.closeAt(&run, 500)
+		h.complete(&run, 300)
+		requireLate(t, run, lateStatusLowerMeter, 400, "0")
+		if len(h.lateDebits(run)) != 0 || !h.wallet(run).Balance.Equal(decimal.RequireFromString("994.10")) {
+			t.Fatalf("lower meter changed money: late=%d wallet=%s", len(h.lateDebits(run)), h.wallet(run).Balance)
+		}
+	})
+
+	t.Run("extra past the hold may take the wallet negative", func(t *testing.T) {
+		h := newSettlementHarness(t)
+		run := h.startWithBalance(time.Hour, "100.00")
+		h.closeAt(&run, 0)
+		consumed := whForAmount(decimal.RequireFromString("150.00"))
+		h.complete(&run, consumed)
+		h.reload(&run)
+		if run.session.LateStatus == nil || *run.session.LateStatus != lateStatusBilled {
+			t.Fatalf("late status=%v, want BILLED", run.session.LateStatus)
+		}
+		if balance := h.wallet(run).Balance; !balance.IsNegative() || !balance.Equal(decimal.RequireFromString("100.00").Sub(*run.session.LateAmount)) {
+			t.Fatalf("wallet=%s late=%s, want 100 minus the late amount, below zero", balance, run.session.LateAmount)
+		}
+	})
+
+	t.Run("implausible extra past the hold is not debited", func(t *testing.T) {
+		h := newSettlementHarness(t)
+		run := h.start(time.Hour)
+		h.closeAt(&run, 500)
+		h.setChargerMaxPowerKW(1)
+		h.complete(&run, whForAmount(run.hold.Amount))
+		h.reload(&run)
+		if run.session.LateStatus == nil || *run.session.LateStatus != lateStatusReconciliationRequired || run.session.LateAmount == nil || !run.session.LateAmount.IsPositive() {
+			t.Fatalf("late status=%v amount=%v, want RECONCILIATION_REQUIRED with the extra recorded", run.session.LateStatus, run.session.LateAmount)
+		}
+		if len(h.lateDebits(run)) != 0 {
+			t.Fatal("implausible extra was debited")
+		}
+	})
+
+	t.Run("the reconciliation poll finds a completion HAL holds", func(t *testing.T) {
+		h := newSettlementHarness(t)
+		run := h.start(time.Hour)
+		h.closeAt(&run, 500)
+		h.halHoldsCompletion(run, 1000)
+		// The cursor visits every eligible session within a few passes.
+		for pass := 0; pass < 50 && run.session.LateStatus == nil; pass++ {
+			if err := h.service.hal.ReconcilePending(h.ctx, 1000); err != nil {
+				t.Fatalf("reconcile pending: %v", err)
+			}
+			h.reload(&run)
+		}
+		requireLate(t, run, lateStatusBilled, 1100, "5.90")
+	})
+
+	t.Run("a close older than 7 days is no longer polled", func(t *testing.T) {
+		h := newSettlementHarness(t)
+		run := h.start(time.Hour)
+		h.closeAt(&run, 500)
+		if err := h.db.Model(&models.ChargingSession{}).Where("id = ?", run.session.ID).Update("closed_at", time.Now().UTC().Add(-8*24*time.Hour)).Error; err != nil {
+			t.Fatalf("age close: %v", err)
+		}
+		h.halHoldsCompletion(run, 1000)
+		for pass := 0; pass < 5; pass++ {
+			if err := h.service.hal.ReconcilePending(h.ctx, 1000); err != nil {
+				t.Fatalf("reconcile pending: %v", err)
+			}
+		}
+		h.reload(&run)
+		if run.session.LateStatus != nil {
+			t.Fatalf("old close was polled: late_status=%v", run.session.LateStatus)
 		}
 	})
 }

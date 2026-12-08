@@ -339,3 +339,113 @@ func (service *Service) sendCloseStop(ctx context.Context, sessionID uuid.UUID, 
 	}
 	return service.ReconcileStopCommand(ctx, commandID, command)
 }
+
+// Late-completion outcomes for a session CMS closed before its charger
+// confirmed the end (charging_sessions.late_status, ADR 0018 rule 22).
+const (
+	lateStatusConfirmedNoExtra       = "CONFIRMED_NO_EXTRA"
+	lateStatusBilled                 = "BILLED"
+	lateStatusReconciliationRequired = "RECONCILIATION_REQUIRED"
+	lateStatusLowerMeter             = "LOWER_METER"
+)
+
+// applyLateCompletion handles the charger's completion for a session CMS
+// already closed (ADR 0018 rule 22). The closed bill stays as it is. If the
+// charger delivered more energy after the close, the difference is debited
+// once (its own idempotency key; the wallet may go negative, rule 19). The
+// same meter sanity guard as settlement applies above the hold. A lower
+// meter is recorded but never refunded. Only the first completion counts.
+func (service *Service) applyLateCompletion(tx *gorm.DB, session *models.ChargingSession, ocppTransactionID, meterStop int64, stopped time.Time, stop completionStopMetadata) error {
+	metadataUpdates, err := mergeCompletedSessionStopMetadata(session, stop)
+	if err != nil {
+		return err
+	}
+	if session.LateStatus != nil {
+		if len(metadataUpdates) == 0 {
+			return nil
+		}
+		metadataUpdates["updated_at"] = service.now()
+		return tx.Model(session).Updates(metadataUpdates).Error
+	}
+	if meterStop < session.MeterStartWh || ocppTransactionID != session.TransactionID || stopped.IsZero() || session.MeterStopWh == nil || session.EndTime == nil {
+		return invalidFact()
+	}
+	now := service.now()
+	closedMeter := *session.MeterStopWh
+	status, extra := lateStatusConfirmedNoExtra, decimal.Zero
+	var ledgerID *uuid.UUID
+	switch {
+	case meterStop < closedMeter:
+		status = lateStatusLowerMeter
+	case meterStop > closedMeter:
+		endedAt := stopped
+		if endedAt.Before(session.StartTime) {
+			endedAt = session.StartTime
+		}
+		full, err := chargingAmount(session.TariffSnapshot, session.TaxSnapshot, meterStop-session.MeterStartWh, session.StartTime, endedAt)
+		if err != nil {
+			return err
+		}
+		extra = full.Sub(session.TotalAmount)
+		if !extra.IsPositive() {
+			extra = decimal.Zero
+			break
+		}
+		if session.SettlementStatus != "SETTLED" {
+			// The closed bill itself still awaits reconciliation; the extra is
+			// recorded for the CPO and not debited on top of an unsettled bill.
+			status = lateStatusReconciliationRequired
+			break
+		}
+		var hold models.WalletHold
+		if err := tx.First(&hold, "start_intent_id = ?", session.StartIntentID).Error; err != nil {
+			return err
+		}
+		if full.GreaterThan(hold.Amount) {
+			check := *session
+			check.MeterStopWh, check.EndTime = &meterStop, &endedAt
+			plausible, err := overshootEnergyPlausible(tx, &check)
+			if err != nil {
+				return err
+			}
+			if !plausible {
+				status = lateStatusReconciliationRequired
+				break
+			}
+		}
+		var wallet models.Wallet
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&wallet, "id = ?", hold.WalletID).Error; err != nil {
+			return err
+		}
+		ledger := models.WalletTransaction{ID: uuid.New(), CPOID: session.CPOID, WalletID: wallet.ID, SessionID: &session.ID, Amount: extra, TransactionType: constants.WalletTransactionTypeDebit, Description: "Late charger reading for a charging session", IdempotencyKey: chargingStringPtr("charging-late-completion-" + session.ID.String()), Status: constants.FinancialStatusCompleted, CreatedAt: now, UpdatedAt: now}
+		if err := tx.Create(&ledger).Error; err != nil {
+			return err
+		}
+		if err := tx.Model(&wallet).Updates(map[string]any{"balance": wallet.Balance.Sub(extra), "updated_at": now}).Error; err != nil {
+			return err
+		}
+		status, ledgerID = lateStatusBilled, &ledger.ID
+	}
+	updates := map[string]any{"late_meter_stop_wh": meterStop, "late_completed_at": stopped, "late_amount": extra, "late_status": status, "updated_at": now}
+	for key, value := range metadataUpdates {
+		updates[key] = value
+	}
+	if err := tx.Model(session).Updates(updates).Error; err != nil {
+		return err
+	}
+	session.LateMeterStopWh, session.LateCompletedAt, session.LateAmount, session.LateStatus = &meterStop, &stopped, &extra, &status
+	if session.TraceID != nil {
+		summary := map[string]string{
+			lateStatusConfirmedNoExtra:       "Charger confirmed the end after a CMS close; no extra energy",
+			lateStatusBilled:                 "Extra energy after a CMS close was debited",
+			lateStatusReconciliationRequired: "Extra energy after a CMS close needs reconciliation; not debited",
+			lateStatusLowerMeter:             "Charger reported less energy than the CMS close; no refund",
+		}[status]
+		data := models.JSONB{"late_meter_wh": meterStop, "late_amount": extra.String(), "late_status": status, "meter_wh": closedMeter, "amount": session.TotalAmount.String(), "currency": session.Currency}
+		if ledgerID != nil {
+			data["wallet_transaction_id"] = ledgerID.String()
+		}
+		_ = service.recordChargingTraceWithRoot(tx, *session.TraceID, session.CPOID, chargingTraceRoot{StartIntentID: session.StartIntentID, SessionID: &session.ID}, "CMS", "CMS", "COMMERCIAL", "POSTGRES", "POST_STOP", summary, "", data)
+	}
+	return nil
+}
