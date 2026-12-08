@@ -294,6 +294,7 @@ func run() error {
 	dutyService := driverduty.NewService(gormDB)
 	go dutyService.RunDutyLimits(ctx, 30*time.Second, platformService, dutyLimitInstanceKey)
 	fleetService := cowfleet.NewService(gormDB)
+	fleetService.SetLiveStatus(liveOperations)
 	pricingService := cowpricing.NewService(gormDB)
 	routes.RegisterDriverRoutes(httpRouter, driverAuthService, applicationService, dutyService)
 	routes.RegisterCPODriverApplicationRoutes(httpRouter, authService, applicationService)

@@ -35,6 +35,7 @@ import (
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/auth"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/constants"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cow"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/liveops"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/models"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -81,6 +82,9 @@ var (
 type Service struct {
 	database *gorm.DB
 	now      func() time.Time
+	// live is the HAL live charger state for the FIXED-duty view's connector
+	// status (SetLiveStatus); nil shows UNKNOWN.
+	live *liveops.Service
 }
 
 func NewService(database *gorm.DB) *Service {
