@@ -137,22 +137,22 @@ CPO. Never invent slab, fee or tax values.
 22. When the charger comes back, the stop is retried. If no power flowed after
     the close, nothing more happens. Otherwise the late completion is deduped
     and the extra energy is billed per rule 19.
-    Built 2026-12-08 on `anubhab-claude` (owner decisions in
-    `docs/work/active/WI-20261208-stuck-session-close.md`): auto-close only
+    Built and live (owner decisions in
+    `docs/work/archive/WI-20261208-stuck-session-close.md`): auto-close only
     when HAL's connection fact says `OFFLINE` and HAL answered a stop request;
     the CPO timeout applies live to running sessions; the session ends at the
     last accepted meter reading's time; CMS polls HAL for 7 days for the
     charger's end; the late extra is its own wallet debit (the issued invoice
     is unchanged), a lower late meter is not refunded. Customer close after 10
     minutes of silence; CPO staff close with permission
-    `charging_sessions.close` and a reason (CPO route pending). Contract:
+    `charging_sessions.close` and a reason (`POST /api/v1/cpo/charging-sessions/{id}/close`). Contract:
     `docs/contracts/api/administrative-http-api.md` section 12.4.3.
 23. **HAL exception (owner-approved, 2026-12-07):** HAL keeps one stop workflow
     per transaction. A failed send stays `AMBIGUOUS` and is never re-sent, and
     an `AMBIGUOUS` stop also disables HAL's automatic Wh cap stop on reconnect.
     One HAL change is allowed: re-arm an `AMBIGUOUS` stop when that charger
-    reconnects. Built 2026-12-07 after the cross-verification plan was agreed
-    (HAL `anubhab-claude`): once the charger has been connected for 30 s, HAL
+    reconnects. Built and live on HAL `main` after the cross-verification plan
+    was agreed: once the charger has been connected for 30 s, HAL
     returns its `AMBIGUOUS` stops to `PERSISTED` (transaction still open,
     ambiguity from before this connection, under 5 attempts, no later
     transaction on the connector) and re-sends RemoteStop with the same

@@ -22,7 +22,8 @@ accessing another CPO's data.
   command delivery and protocol recovery.
 - The services integrate through authenticated, idempotent APIs
   (`src/halclient` outbound, `POST /v1/hal-facts` inbound). They never share a
-  database. CoW is built entirely inside the CMS and does not change the HAL.
+  database. CoW is built inside the CMS; its one HAL change is the approved
+  re-arm of an `AMBIGUOUS` stop on charger reconnect (ADR 0018 rule 23).
 
 ## Architectural Direction
 
@@ -65,7 +66,7 @@ All of the following is on `main` and live on the VPS2 development server.
 | Platform | SuperAdmin auth, CPO provisioning, lifecycle, app ID, primary-admin recovery, platform admins, security and mail operations, announcements, overview, audit, workers, realtime | `CPO_ADMINISTRATION.md`, `AUTHENTICATION.md`, `contracts/api/administrative-http-api.md`, `contracts/realtime/platform-events.md` |
 | Subscriptions | Manual plans and CPO subscription periods; lifecycle worker sends expiry warnings and marks periods `EXPIRED` (blocks only new customer starts and recharge orders) | `contracts/api/manual-subscriptions.md`, ADR 0012/0014 |
 | CPO administration | Staff and permissions, organization read, hubs, chargers (with usage scope), connectors, GST, scoped temporal tariffs, user groups, settings and wallet admission policy, integrations (encrypted Razorpay), customers, analytics, ratings, support | `contracts/api/administrative-http-api.md`, `guides/workflows/cpo-admin-network-configuration.md` |
-| Charging | Customer start/stop through the HAL (one open session per customer account), durable start intents, sessions, settlement (a charge above the wallet hold is debited in full; the wallet may go negative), live sessions, chargeability, charger operations with durable dispatch recovery, charging trace, invoices | `integrations/cpo-hal-operational-capability-manual.md`, `integrations/charger-operation-recovery.md`, `contracts/realtime/operational-events.md` |
+| Charging | Customer start/stop through the HAL (one open session per customer account; HAL re-sends an `AMBIGUOUS` stop on reconnect), durable start intents, sessions, stuck-session auto-close after the CPO timeout (default 30 minutes) and manual close by customer or CPO staff, settlement (a charge above the wallet hold is debited in full; the wallet may go negative), live sessions, chargeability, charger operations with durable dispatch recovery, charging trace, invoices | `integrations/cpo-hal-operational-capability-manual.md`, `integrations/charger-operation-recovery.md`, `contracts/realtime/operational-events.md` |
 | Customer app | CPO-scoped signup/login, profile, vehicles, discovery, favourites, price display, wallet and Razorpay recharge, charging, history, invoices, ratings, support with the owning CPO | `contracts/api/administrative-http-api.md`, `guides/workflows/app-user-authentication.md`, `guides/workflows/customer-cpo-support.md` |
 | CoW foundation | Module grant and permissions, saved service addresses, vehicle compatibility, commercial add-on records | `contracts/api/cow-module-entitlement.md`, `cow-customer-service-addresses.md`, `cow-customer-vehicle-compatibility.md`, `cow-commercial-addon-foundation.md` |
 | CoW Drivers | Driver login, applications and documents, roster and duty (worker `cow-duty-limit`) | `contracts/api/cow-driver-authentication.md`, `cow-driver-applications.md`, `cow-driver-duty.md` |
@@ -83,34 +84,23 @@ Order rule (owner, 2026-12-07): changes to live behaviour (regression-bearing)
 first, then what the next code depends on, then new features. Each step is
 the smallest change that keeps existing behaviour working.
 
-1. **Live-behaviour changes for all chargers** (ADR 0018), one slice each, in
-   this order:
-   1. The one approved HAL change: re-arm an `AMBIGUOUS` stop on charger
-      reconnect (rule 23). Plan agreed and built 2026-12-07 on HAL and CMS
-      `anubhab-claude` (CMS change is a regression test only); awaiting
-      merge and VPS2 HAL deploy. Follow-up 1.3b: the `OCPP_REJECTED` stop
-      dead end.
-   2. Stuck-session auto-close (CPO timeout, default 30 minutes) plus manual
-      close by customer or CPO staff (rules 21 and 22). Built 2026-12-08 on
-      `anubhab-claude`; awaiting merge and VPS2 deploy. The CPO close route
-      and the timeout field on CPO settings are for the CPO API workstream
-      (services `CloseChargingSessionByCPO`, `Get/SetStuckSessionTimeout`).
-2. **CoW slice 11b, finish FIXED mode:** the Driver sets a FIXED spot,
-   customers see nearby FIXED Units, and the CPO gets a "Units on FIXED duty"
-   view.
-3. **Driver mode switch:** per-Driver staff toggle (ADR 0018 rule 3).
-4. **CoW ROAMING** per ADR 0018: quote engine and customer quote; booking with
+1. **CoW slice 11b, finish FIXED mode** (in progress,
+   `work/active/WI-20261208-cow-fixed-spot-slice11b.md`): the Driver sets a
+   FIXED spot, customers see nearby FIXED Units, and the CPO gets a "Units on
+   FIXED duty" view.
+2. **Driver mode switch:** per-Driver staff toggle (ADR 0018 rule 3).
+3. **CoW ROAMING** per ADR 0018: quote engine and customer quote; booking with
    unified wallet holds; automatic dispatch (first eligible Driver to accept);
    Roaming charging, restarts and single-debit settlement. An open booking
    must also make its Unit busy (`requireUnitIdle` in
    `src/cowfleet/unit_busy.go`, ADR 0018 rule 2).
-5. **CoW outputs:** CPO fleet and live Driver boards, bookings and
+4. **CoW outputs:** CPO fleet and live Driver boards, bookings and
    reconciliation, Driver job view, schedules, mode policy, reports,
    notifications, incidents, Driver compensation reporting.
-6. Customer app remaining slices (`plans/customer-app-experience.md`):
+5. Customer app remaining slices (`plans/customer-app-experience.md`):
    customer access credentials (RFID/idTag) and group policy, customer inbox
    notifications.
-7. SuperAdmin control plane remaining slice (`plans/superadmin-control-plane.md`):
+6. SuperAdmin control plane remaining slice (`plans/superadmin-control-plane.md`):
    residue, recovery, concurrency and operational verification.
 
 Not authorized yet: CoW C2 commercial enforcement (needs owner sign-off on
@@ -118,6 +108,9 @@ payment and waiver evidence, trials, grace, proration and legacy customers).
 
 ## Open Gaps
 
+- Stop after `OCPP_REJECTED` (follow-up 1.3b, all chargers): a later CMS stop
+  links to the same HAL stop workflow and is never sent (ADR 0018 rule 23).
+  Needs its own plan before it is scheduled.
 - Physical charger acceptance with the paired HAL is still outstanding for the
   charging lifecycle, HAL operational capabilities, typed charger operations
   and charging-trace HAL reconciliation. CMS-side behaviour is shipped and
