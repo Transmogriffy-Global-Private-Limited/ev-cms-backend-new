@@ -36,6 +36,7 @@ The database enforces it (`chk_chargers_usage_scope`, `chk_chargers_usage_scope_
 4. **CPO portal, Hub create / Hub "add chargers" picker**: leave COW_ONLY chargers out of the picker (or show them disabled); handle 409 `charger_cow_only`.
 5. **CPO portal, Charger "assign to hub"**: handle 409 `charger_cow_only`.
 6. **CPO portal, CoW Unit creation and Unit edit (charger swap)**: the charger picker uses `GET /cpo/cow/pairable-chargers`, which now leaves out HUB_ONLY chargers; show the tag on each item; handle 409 `charger_hub_only`.
+   The picker can pass `include_paired=true` to also list chargers already paired in a live Unit (`in_unit: true`, `unit` summary populated).
 7. **CPO portal, CoW Unit detail / fleet board**: show the charger's tag (from the Unit `charger` block).
 8. **SuperAdmin views of chargers**: nothing required; the field appears where the charger model is returned.
 9. **Customer app and Driver app**: nothing for the tag itself. The CoW charger page after scanning a Unit's QR comes with Fixed charging, see `cow-fixed-charging.md`.

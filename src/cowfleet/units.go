@@ -182,8 +182,6 @@ type UnitHistoryPage struct {
 	NextCursor *string           `json:"next_cursor"`
 }
 
-// PairableCharger is a charger that can go into a Unit: no hub, not
-// DECOMMISSIONED and not in a live Unit.
 // PairableChargerUnit summarizes the live CoW Unit and full vehicle details a
 // charger is currently paired into when include_paired=true is requested.
 type PairableChargerUnit struct {
@@ -202,6 +200,8 @@ type PairableChargerFilter struct {
 	Cursor        string
 }
 
+// PairableCharger is a charger that can go into a Unit: no hub, not
+// DECOMMISSIONED and not in a live Unit.
 type PairableCharger struct {
 	UnitCharger
 	InUnit    bool                 `json:"in_unit"`

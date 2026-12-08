@@ -429,7 +429,8 @@ func TestUnitsPairingAndZonesPostgres(t *testing.T) {
 	wantCode(t, err, "charger_not_found")
 
 	pairable := must(f.service.ListPairableChargers(ctx, tn.owner, "", 0, ""))(t)
-	if len(pairable.Items) != 1 || pairable.Items[0].ID != charger || len(pairable.Items[0].Connectors) != 1 {
+	if len(pairable.Items) != 1 || pairable.Items[0].ID != charger || len(pairable.Items[0].Connectors) != 1 ||
+		pairable.Items[0].InUnit || pairable.Items[0].Unit != nil {
 		t.Fatalf("pairable = %+v", pairable)
 	}
 
@@ -443,6 +444,10 @@ func TestUnitsPairingAndZonesPostgres(t *testing.T) {
 	}
 	if pairable = must(f.service.ListPairableChargers(ctx, tn.owner, "", 0, ""))(t); len(pairable.Items) != 0 {
 		t.Fatal("paired charger still pairable")
+	}
+	paired := must(f.service.ListPairableChargersWithFilter(ctx, tn.owner, PairableChargerFilter{IncludePaired: true}))(t)
+	if len(paired.Items) != 1 || paired.Items[0].ID != charger || !paired.Items[0].InUnit || paired.Items[0].Unit == nil || paired.Items[0].Unit.ID != unit.ID {
+		t.Fatalf("paired include_paired=true = %+v", paired)
 	}
 
 	// Same van, same charger, same code are each refused for a second Unit.
