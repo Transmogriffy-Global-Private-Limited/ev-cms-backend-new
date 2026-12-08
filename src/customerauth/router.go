@@ -66,6 +66,7 @@ func RegisterRoutes(group *gin.RouterGroup, service *Service) {
 	protected.PATCH("/profile", handler.updateProfile)
 	protected.GET("/cow/availability", handler.cowAvailability)
 	protected.GET("/cow/chargers/:charger_id", handler.getCowCharger)
+	protected.GET("/cow/fixed-units", handler.listCowFixedUnits)
 	protected.GET("/addresses", handler.cowListAddresses)
 	protected.POST("/addresses", handler.cowCreateAddress)
 	protected.GET("/addresses/:address_id", handler.cowGetAddress)

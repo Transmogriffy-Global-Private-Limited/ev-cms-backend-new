@@ -42,7 +42,7 @@ type CustomerCowPositionView struct {
 // CustomerCowChargerView is what the customer app shows after scanning the
 // QR on a CoW Unit's charger: the charger and connectors with the same
 // chargeability fields as a hub charger, the Unit, its Zone, the Unit's last
-// position, and the Zone FIXED price this customer would pay.
+// position, its FIXED spot, and the Zone FIXED price this customer would pay.
 type CustomerCowChargerView struct {
 	ID                    uuid.UUID                `json:"id"`
 	ChargerID             string                   `json:"charger_id"`
@@ -61,7 +61,9 @@ type CustomerCowChargerView struct {
 	Unit                  CustomerCowUnitView      `json:"unit"`
 	Zone                  *CustomerCowZoneView     `json:"zone"`
 	Position              *CustomerCowPositionView `json:"position"`
-	Price                 CustomerPriceResponse    `json:"price"`
+	// Spot is the van's current FIXED spot (slice 11b), null when none.
+	Spot  *CustomerCowSpotView  `json:"spot"`
+	Price CustomerPriceResponse `json:"price"`
 }
 
 // GetCustomerCowCharger answers 404 charger_not_found when the charger is not
@@ -105,6 +107,13 @@ func (service *Service) GetCustomerCowCharger(ctx context.Context, principal Pri
 			return CustomerCowChargerView{}, err
 		}
 		response.Price = price
+	}
+	spots, err := cowfleet.CurrentFixedSpots(service.database.WithContext(ctx), principal.CPOID, []uuid.UUID{fixed.UnitID}, now)
+	if err != nil {
+		return CustomerCowChargerView{}, err
+	}
+	if spot, ok := spots[fixed.UnitID]; ok {
+		response.Spot = customerCowSpot(&spot)
 	}
 	if fixed.Position != nil {
 		response.Position = &CustomerCowPositionView{Latitude: fixed.Position.Latitude, Longitude: fixed.Position.Longitude,

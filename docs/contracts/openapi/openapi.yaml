@@ -157,7 +157,7 @@ paths:
       tags: [App User CoW]
       operationId: getCoWCustomerCharger
       summary: Show a CoW Unit's charger after the customer scans its QR
-      description: "Use this when the normal charger lookup answers 404 for a scanned charger ID. Returns the charger and connectors with the same availability and chargeability fields as a hub charger, the CoW Unit code, the Zone it stands in for FIXED charging, the Unit's latest GPS position and the Zone FIXED price this customer would pay (customer-group price first, Zone GST). can_charge is true only when the Unit is ACTIVE in FIXED mode, its Zone is ACTIVE, an ACTIVE Driver is assigned and on an open duty shift, and the latest GPS reading is under 30 minutes old and inside the Zone; otherwise chargeability_reason names the first rule that fails (UNIT_NOT_ACTIVE, UNIT_NOT_IN_FIXED_MODE, ZONE_NOT_ACTIVE, NO_DRIVER_ASSIGNED, DRIVER_NOT_ON_DUTY, UNIT_POSITION_MISSING, UNIT_POSITION_STALE, UNIT_OUTSIDE_ZONE) before the usual live and wallet reasons. Start charging with the normal POST /api/v1/app/charging/start. 404 charger_not_found when the charger is not in a live CoW Unit of this CPO or CoW is not available to this customer, so CoW inventory is never revealed."
+      description: "Use this when the normal charger lookup answers 404 for a scanned charger ID. Returns the charger and connectors with the same availability and chargeability fields as a hub charger, the CoW Unit code, the Zone it stands in for FIXED charging, the Unit's latest GPS position, its FIXED spot (`spot`, null when none) and the Zone FIXED price this customer would pay (customer-group price first, Zone GST). can_charge is true only when the Unit is ACTIVE in FIXED mode, its Zone is ACTIVE, an ACTIVE Driver is assigned and on an open duty shift, and the latest GPS reading is under 30 minutes old and inside the Zone; otherwise chargeability_reason names the first rule that fails (UNIT_NOT_ACTIVE, UNIT_NOT_IN_FIXED_MODE, ZONE_NOT_ACTIVE, NO_DRIVER_ASSIGNED, DRIVER_NOT_ON_DUTY, UNIT_POSITION_MISSING, UNIT_POSITION_STALE, UNIT_OUTSIDE_ZONE) before the usual live and wallet reasons. Start charging with the normal POST /api/v1/app/charging/start. 404 charger_not_found when the charger is not in a live CoW Unit of this CPO or CoW is not available to this customer, so CoW inventory is never revealed."
       security: [{BearerAuth: []}]
       parameters:
         - {$ref: "#/components/parameters/CPOAppIDHeader"}
@@ -168,6 +168,26 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/CPOBusinessForbidden"}
         "404": {description: "`charger_not_found`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+  /api/v1/app/cow/fixed-units:
+    get:
+      tags: [App User CoW]
+      operationId: listCoWCustomerFixedUnits
+      summary: List FIXED CoW vans near the customer that can sell now
+      description: "Lists this CPO's CoW vans in FIXED mode that pass the FIXED start gate now (same rules as can_charge on GET /api/v1/app/cow/chargers/{charger_id}: Unit ACTIVE in FIXED mode, Zone ACTIVE, Driver assigned and on duty, latest GPS under 30 minutes old and inside the Zone) and whose Zone has a FIXED price for this customer's group. Each van is shown at its spot, or at its latest GPS reading when it has no spot or is more than 150 m from it, and is listed when that point is within radius_km of lat/lng, nearest first. Connector availability is shown, not filtered on: a listed van can still have can_charge false (for example its charger is offline). 404 cow_not_available when CoW is not available to this customer."
+      security: [{BearerAuth: []}]
+      parameters:
+        - {$ref: "#/components/parameters/CPOAppIDHeader"}
+        - {name: lat, in: query, required: true, schema: {type: number, minimum: -90, maximum: 90}}
+        - {name: lng, in: query, required: true, schema: {type: number, minimum: -180, maximum: 180}}
+        - {name: radius_km, in: query, schema: {type: number, exclusiveMinimum: true, minimum: 0, maximum: 50, default: 10}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 50, default: 20}}
+      responses:
+        "200": {description: Nearby sellable FIXED vans, content: {application/json: {schema: {$ref: "#/components/schemas/CoWCustomerFixedUnits"}}}}
+        "400": {description: "`invalid_latitude`, `invalid_longitude`, `invalid_radius_km` or `invalid_limit`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/CPOBusinessForbidden"}
+        "404": {description: "`cow_not_available`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
         "500": {$ref: "#/components/responses/InternalError"}
   /api/v1/app/addresses:
     get:
@@ -11061,7 +11081,7 @@ components:
     CoWCustomerCharger:
       type: object
       additionalProperties: false
-      required: [id, charger_id, max_power_kw, ocpp_version, status, availability, availability_freshness, can_charge, chargeability_reason, connectors, unit, zone, position, price]
+      required: [id, charger_id, max_power_kw, ocpp_version, status, availability, availability_freshness, can_charge, chargeability_reason, connectors, unit, zone, position, spot, price]
       properties:
         id: {type: string, format: uuid}
         charger_id: {type: string}
@@ -11104,7 +11124,76 @@ components:
             observed_at: {type: string, format: date-time}
             stale: {type: boolean, description: True when the reading is 30 minutes old or more.}
             inside_zone: {type: boolean}
+        spot:
+          allOf: [{$ref: "#/components/schemas/CoWCustomerSpot"}]
+          nullable: true
         price: {$ref: "#/components/schemas/CustomerPriceResponse"}
+    CoWCustomerSpot:
+      type: object
+      additionalProperties: false
+      description: Where the FIXED van's Driver (or the office) says it stands. Display only. `away` is true when the van's GPS reading (under 30 minutes old) is more than 150 m from the spot.
+      required: [latitude, longitude, label, away]
+      properties:
+        latitude: {type: number}
+        longitude: {type: number}
+        label: {type: string}
+        away: {type: boolean}
+    CoWCustomerFixedUnits:
+      type: object
+      additionalProperties: false
+      required: [items, radius_km]
+      properties:
+        radius_km: {type: number}
+        items:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [unit, zone, location, spot, last_seen_at, distance_km, price, charger]
+            properties:
+              unit:
+                type: object
+                additionalProperties: false
+                required: [code]
+                properties:
+                  code: {type: string}
+              zone:
+                type: object
+                additionalProperties: false
+                required: [id, name, state]
+                properties:
+                  id: {type: string, format: uuid}
+                  name: {type: string}
+                  state: {type: string}
+              location:
+                type: object
+                additionalProperties: false
+                description: Where to show the van. SPOT when it has a spot and is not away from it; otherwise its latest GPS reading (GPS).
+                required: [latitude, longitude, source]
+                properties:
+                  latitude: {type: number}
+                  longitude: {type: number}
+                  source: {type: string, enum: [SPOT, GPS]}
+              spot:
+                allOf: [{$ref: "#/components/schemas/CoWCustomerSpot"}]
+                nullable: true
+              last_seen_at: {type: string, format: date-time, description: Time of the van's latest GPS reading.}
+              distance_km: {type: number, description: Straight-line distance from the query point to `location`.}
+              price: {$ref: "#/components/schemas/CustomerPriceResponse"}
+              charger:
+                type: object
+                additionalProperties: false
+                required: [id, charger_id, max_power_kw, availability, availability_freshness, can_charge, chargeability_reason, connectors]
+                properties:
+                  id: {type: string, format: uuid}
+                  charger_id: {type: string, description: Public charger ID; start with POST /api/v1/app/charging/start.}
+                  charger_name: {type: string}
+                  max_power_kw: {type: number}
+                  availability: {type: string, enum: [AVAILABLE, CHARGING, FAULTED, UNAVAILABLE, UNKNOWN]}
+                  availability_freshness: {type: string, enum: [FRESH, STALE, UNKNOWN]}
+                  can_charge: {type: boolean}
+                  chargeability_reason: {$ref: "#/components/schemas/CustomerChargeabilityReason"}
+                  connectors: {type: array, items: {$ref: "#/components/schemas/CustomerConnector"}}
     CoWAddressPage:
       type: object
       additionalProperties: false

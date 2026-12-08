@@ -28,6 +28,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -670,5 +671,82 @@ func (service *Service) ClearUnitFixedSpotByStaff(ctx context.Context, principal
 	if err != nil {
 		return StaffFixedSpotView{}, err
 	}
+	return result, nil
+}
+
+// NearbyFixedUnit is a FIXED Unit that passes the FIXED start gate now, with
+// the point a customer is shown: the spot when the Unit has one and is not
+// away from it, otherwise its latest GPS reading.
+type NearbyFixedUnit struct {
+	Site       FixedChargingSite
+	Spot       *FixedSpot
+	Latitude   float64
+	Longitude  float64
+	FromSpot   bool
+	LastSeenAt time.Time
+	DistanceKM float64
+}
+
+// FixedUnitsNear lists the CPO's FIXED Units whose shown point is within
+// radiusKM of the given point and that pass the FIXED start gate
+// (FixedChargingSiteForCharger, no locks), nearest first, then by Unit code.
+// Pricing is the caller's check. Units are pre-filtered by their latest GPS
+// reading before the gate runs.
+func FixedUnitsNear(database *gorm.DB, cpoID uuid.UUID, latitude, longitude, radiusKM float64, now time.Time) ([]NearbyFixedUnit, error) {
+	var units []unitRow
+	if err := database.Raw(`SELECT u.* FROM cow_units u JOIN cow_zones z ON z.cpo_id = u.cpo_id AND z.id = u.zone_id
+        WHERE u.cpo_id = ? AND u.status = ? AND u.operating_mode = ? AND z.status = ?`,
+		cpoID, StatusActive, ModeFixed, StatusActive).Scan(&units).Error; err != nil {
+		return nil, fmt.Errorf("load fixed units: %w", err)
+	}
+	if len(units) == 0 {
+		return []NearbyFixedUnit{}, nil
+	}
+	ids := make([]uuid.UUID, 0, len(units))
+	for _, unit := range units {
+		ids = append(ids, unit.ID)
+	}
+	positions, err := latestPositions(database, cpoID, ids)
+	if err != nil {
+		return nil, err
+	}
+	spots, err := CurrentFixedSpots(database, cpoID, ids, now)
+	if err != nil {
+		return nil, err
+	}
+	result := []NearbyFixedUnit{}
+	for _, unit := range units {
+		position, ok := positions[unit.ID]
+		if !ok || position.Latitude == nil || position.Longitude == nil || isStale(position.ObservedAt, now) {
+			continue
+		}
+		item := NearbyFixedUnit{Latitude: *position.Latitude, Longitude: *position.Longitude, LastSeenAt: position.ObservedAt.UTC()}
+		if spot, ok := spots[unit.ID]; ok {
+			spotCopy := spot
+			item.Spot = &spotCopy
+			if !spot.Away {
+				item.Latitude, item.Longitude, item.FromSpot = spot.Latitude, spot.Longitude, true
+			}
+		}
+		item.DistanceKM = roundTo(DistanceKM(latitude, longitude, item.Latitude, item.Longitude), 3)
+		if item.DistanceKM > radiusKM {
+			continue
+		}
+		site, found, err := FixedChargingSiteForCharger(database, cpoID, unit.ChargerID, now, false)
+		if err != nil {
+			return nil, err
+		}
+		if !found || !site.Ready || site.UnitID != unit.ID {
+			continue
+		}
+		item.Site = site
+		result = append(result, item)
+	}
+	sort.Slice(result, func(i, j int) bool {
+		if result[i].DistanceKM != result[j].DistanceKM {
+			return result[i].DistanceKM < result[j].DistanceKM
+		}
+		return result[i].Site.UnitCode < result[j].Site.UnitCode
+	})
 	return result, nil
 }
