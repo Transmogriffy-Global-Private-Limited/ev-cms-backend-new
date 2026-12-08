@@ -502,6 +502,7 @@ func RegisterCPORoutes(
 	tariffsManage := by(cpopermissions.TariffsManage)
 	customersRead := by(cpopermissions.CustomersRead)
 	sessionsRead := by(cpopermissions.ChargingSessionsRead)
+	sessionsClose := by(cpopermissions.ChargingSessionsClose)
 	sessionDeliveryManage := group.Group("", auth.RequireCPOPermission(service.database, cpopermissions.ChargingSessionsRead), auth.RequireCPOPermission(service.database, cpopermissions.SettingsManage))
 	tracesRead := by(cpopermissions.ChargingTracesRead)
 	analyticsRead := by(cpopermissions.AnalyticsRead)
@@ -612,6 +613,7 @@ func RegisterCPORoutes(
 	settingsRead.GET("/settings/invoice-logo", handler.getInvoiceLogo)
 	sessionsRead.GET("/charging-sessions", handler.listChargingSessions)
 	sessionsRead.GET("/charging-sessions/:session_id", handler.getChargingSession)
+	sessionsClose.POST("/charging-sessions/:session_id/close", handler.closeChargingSession)
 	sessionsRead.GET("/charging-sessions/:session_id/invoice", handler.downloadInvoice)
 	sessionDeliveryManage.POST("/charging-sessions/:session_id/invoice/delivery-recovery", handler.recoverInvoiceDelivery)
 	tracesRead.GET("/charging-sessions/:session_id/trace", handler.getChargingSessionTrace)
@@ -1007,6 +1009,25 @@ func (handler *Handler) getChargingSession(ctx *gin.Context) {
 		return
 	}
 	ctx.JSON(http.StatusOK, record)
+}
+
+func (handler *Handler) closeChargingSession(ctx *gin.Context) {
+	principal, _ := auth.CurrentPrincipal(ctx)
+	sessionID, ok := parseSessionID(ctx)
+	if !ok {
+		return
+	}
+	var request CloseChargingSessionRequest
+	if err := decodeJSON(ctx, &request); err != nil {
+		writeError(ctx, invalid("body", "The request body is invalid."))
+		return
+	}
+	result, err := handler.service.CloseChargingSession(ctx.Request.Context(), principal, sessionID, request.Reason)
+	if err != nil {
+		writeError(ctx, err)
+		return
+	}
+	ctx.JSON(http.StatusOK, result)
 }
 
 func (handler *Handler) downloadInvoice(ctx *gin.Context) {

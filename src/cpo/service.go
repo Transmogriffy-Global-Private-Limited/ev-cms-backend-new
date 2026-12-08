@@ -62,24 +62,51 @@ var (
 	currentCPOSubscriptionStatuses = []string{"TRIAL", "ACTIVE", "PAUSED", "PAST_DUE"}
 )
 
+type ChargingSessionCloser func(ctx context.Context, cpoID, staffUserID, sessionID uuid.UUID, reason string) (ChargingSessionCloseResult, error)
+
 type Service struct {
-	database             *gorm.DB
-	outbox               *cmsmail.Outbox
-	mailEnabled          bool
-	events               *platformops.Service
-	now                  func() time.Time
-	chargerConnectionURL string
-	halOperations        *halops.Service
-	liveOperations       *liveops.Service
-	operationalEvents    *operationalrealtime.Service
-	frontend             config.FrontendLinks
-	repository           Repository
-	invoices             *invoice.Service
+	database              *gorm.DB
+	outbox                *cmsmail.Outbox
+	mailEnabled           bool
+	events                *platformops.Service
+	now                   func() time.Time
+	chargerConnectionURL  string
+	halOperations         *halops.Service
+	liveOperations        *liveops.Service
+	operationalEvents     *operationalrealtime.Service
+	frontend              config.FrontendLinks
+	repository            Repository
+	invoices              *invoice.Service
+	chargingSessionCloser ChargingSessionCloser
 }
 
 func (service *Service) WithInvoices(invoices *invoice.Service) *Service {
 	service.invoices = invoices
 	return service
+}
+
+func (service *Service) WithChargingSessionCloser(closer ChargingSessionCloser) *Service {
+	service.chargingSessionCloser = closer
+	return service
+}
+
+func (service *Service) CloseChargingSession(
+	ctx context.Context,
+	principal auth.Principal,
+	sessionID uuid.UUID,
+	reason string,
+) (ChargingSessionCloseResult, error) {
+	if err := requireCPOContext(principal); err != nil {
+		return ChargingSessionCloseResult{}, err
+	}
+	if service.chargingSessionCloser == nil {
+		return ChargingSessionCloseResult{}, &auth.APIError{
+			Status:  http.StatusServiceUnavailable,
+			Code:    "charging_session_close_unavailable",
+			Message: "Charging session close is temporarily unavailable.",
+		}
+	}
+	return service.chargingSessionCloser(ctx, *principal.CPOID, principal.UserID, sessionID, reason)
 }
 
 // RecoverChargingSessionInvoiceDelivery is a CPO-authorized, audited manual
@@ -663,6 +690,7 @@ func toChargingSessionView(session models.ChargingSession) ChargingSessionView {
 		Status:            session.Status,
 		StopReason:        session.StopReason,
 		Stop:              chargingSessionStopView(session),
+		Close:             chargingSessionCloseView(session),
 		InitialSoCPercent: session.InitialSoCPercent,
 		FinalSoCPercent:   session.LatestSoCPercent,
 		SoCObservedAt:     session.SoCObservedAt,
@@ -8301,10 +8329,11 @@ func (service *Service) GetSettings(
 	}
 
 	return SettingsView{
-		InvoiceLogo:            settings.InvoiceLogo,
-		InvoiceNote:            settings.InvoiceNote,
-		WalletMinBalance:       settings.WalletMinBalance,
-		WalletBufferMinBalance: settings.WalletBufferMinBalance,
+		InvoiceLogo:                settings.InvoiceLogo,
+		InvoiceNote:                settings.InvoiceNote,
+		WalletMinBalance:           settings.WalletMinBalance,
+		WalletBufferMinBalance:     settings.WalletBufferMinBalance,
+		StuckSessionTimeoutMinutes: effectiveStuckSessionTimeoutMinutes(settings.StuckSessionTimeoutMinutes),
 	}, nil
 }
 
@@ -8335,6 +8364,10 @@ func (service *Service) CreateOrUpdateSettings(
 	if err != nil {
 		return SettingsView{}, err
 	}
+	stuckSessionTimeoutMinutes, err := optionalStuckSessionTimeoutFormValue(ctx, "stuck_session_timeout_minutes")
+	if err != nil {
+		return SettingsView{}, err
+	}
 
 	var settings models.Settings
 	err = service.database.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -8344,7 +8377,8 @@ func (service *Service) CreateOrUpdateSettings(
 			}
 			// Settings not found, create new
 			settings = models.Settings{
-				CPOID: cpoID,
+				CPOID:                      cpoID,
+				StuckSessionTimeoutMinutes: StuckSessionTimeoutDefaultMinutes,
 			}
 		}
 
@@ -8369,10 +8403,15 @@ func (service *Service) CreateOrUpdateSettings(
 		if walletBufferMinBalance != nil {
 			settings.WalletBufferMinBalance = *walletBufferMinBalance
 		}
+		updateColumns := []string{"invoice_logo", "invoice_note", "wallet_min_balance", "wallet_buffer_min_balance", "updated_at"}
+		if stuckSessionTimeoutMinutes != nil {
+			settings.StuckSessionTimeoutMinutes = *stuckSessionTimeoutMinutes
+			updateColumns = append(updateColumns, "stuck_session_timeout_minutes")
+		}
 
 		if err := tx.Clauses(clause.OnConflict{
 			Columns:   []clause.Column{{Name: "cpo_id"}},
-			DoUpdates: clause.AssignmentColumns([]string{"invoice_logo", "invoice_note", "wallet_min_balance", "wallet_buffer_min_balance", "updated_at"}),
+			DoUpdates: clause.AssignmentColumns(updateColumns),
 		}).Create(&settings).Error; err != nil {
 			return fmt.Errorf("failed to save settings: %w", err)
 		}
@@ -8385,10 +8424,11 @@ func (service *Service) CreateOrUpdateSettings(
 	}
 
 	return SettingsView{
-		InvoiceLogo:            settings.InvoiceLogo,
-		InvoiceNote:            settings.InvoiceNote,
-		WalletMinBalance:       settings.WalletMinBalance,
-		WalletBufferMinBalance: settings.WalletBufferMinBalance,
+		InvoiceLogo:                settings.InvoiceLogo,
+		InvoiceNote:                settings.InvoiceNote,
+		WalletMinBalance:           settings.WalletMinBalance,
+		WalletBufferMinBalance:     settings.WalletBufferMinBalance,
+		StuckSessionTimeoutMinutes: effectiveStuckSessionTimeoutMinutes(settings.StuckSessionTimeoutMinutes),
 	}, nil
 }
 
@@ -8468,6 +8508,54 @@ func optionalNonNegativeWholeCurrencyFormValue(ctx *gin.Context, field string) (
 		return nil, invalid(field, "Wallet policy values must be non-negative whole currency amounts.")
 	}
 	return &value, nil
+}
+
+func optionalStuckSessionTimeoutFormValue(ctx *gin.Context, field string) (*int, error) {
+	raw, present := ctx.GetPostForm(field)
+	if !present {
+		return nil, nil
+	}
+	value, err := strconv.Atoi(strings.TrimSpace(raw))
+	if err != nil || value < StuckSessionTimeoutMinMinutes || value > StuckSessionTimeoutMaxMinutes {
+		return nil, &auth.APIError{
+			Status:  http.StatusBadRequest,
+			Code:    "invalid_stuck_session_timeout",
+			Message: fmt.Sprintf("Stuck-session timeout must be an integer between %d and %d minutes.", StuckSessionTimeoutMinMinutes, StuckSessionTimeoutMaxMinutes),
+		}
+	}
+	return &value, nil
+}
+
+func effectiveStuckSessionTimeoutMinutes(minutes int) int {
+	if minutes <= 0 {
+		return StuckSessionTimeoutDefaultMinutes
+	}
+	return minutes
+}
+
+func chargingSessionCloseView(session models.ChargingSession) *ChargingSessionCloseView {
+	if session.ClosedBy == nil {
+		return nil
+	}
+	var closedAt time.Time
+	if session.ClosedAt != nil {
+		closedAt = *session.ClosedAt
+	}
+	view := &ChargingSessionCloseView{
+		ClosedBy:            *session.ClosedBy,
+		ClosedAt:            closedAt,
+		CloseReason:         session.CloseReason,
+		ClosedByActorID:     session.ClosedByActorID,
+		CloseTimeoutMinutes: session.CloseTimeoutMinutes,
+		LateStatus:          session.LateStatus,
+		LateMeterStopWh:     session.LateMeterStopWh,
+		LateCompletedAt:     session.LateCompletedAt,
+	}
+	if session.LateAmount != nil {
+		amount := session.LateAmount.StringFixed(2)
+		view.LateAmount = &amount
+	}
+	return view
 }
 
 // DownloadInvoiceLogo retrieves the invoice logo file for the authenticated CPO.

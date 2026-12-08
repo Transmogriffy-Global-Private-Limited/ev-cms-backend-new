@@ -215,6 +215,57 @@ func run() error {
 	}
 	go invoiceService.Run(ctx)
 
+	cpoService.WithChargingSessionCloser(func(
+		ctx context.Context,
+		cpoID, staffUserID, sessionID uuid.UUID,
+		reason string,
+	) (cpo.ChargingSessionCloseResult, error) {
+		result, err := customerAuthService.CloseChargingSessionByCPO(ctx, cpoID, staffUserID, sessionID, reason)
+		if err != nil {
+			var reasonErr *customerauth.CPOSessionCloseReasonError
+			switch {
+			case errors.As(err, &reasonErr):
+				return cpo.ChargingSessionCloseResult{}, &auth.APIError{
+					Status:  http.StatusBadRequest,
+					Code:    "invalid_close_reason",
+					Message: reasonErr.Error(),
+				}
+			case errors.Is(err, customerauth.ErrCPOSessionCloseNotFound):
+				return cpo.ChargingSessionCloseResult{}, &auth.APIError{
+					Status:  http.StatusNotFound,
+					Code:    "charging_session_not_found",
+					Message: "Charging session not found.",
+				}
+			case errors.Is(err, customerauth.ErrCPOSessionCloseNotAllowed):
+				return cpo.ChargingSessionCloseResult{}, &auth.APIError{
+					Status:  http.StatusConflict,
+					Code:    "session_not_closable",
+					Message: "Charging session cannot be closed in its current state.",
+				}
+			case errors.Is(err, customerauth.ErrCPOSessionCloseHALUnavailable):
+				return cpo.ChargingSessionCloseResult{}, &auth.APIError{
+					Status:  http.StatusServiceUnavailable,
+					Code:    "hal_unavailable",
+					Message: "Charger gateway is temporarily unavailable.",
+				}
+			default:
+				return cpo.ChargingSessionCloseResult{}, err
+			}
+		}
+		return cpo.ChargingSessionCloseResult{
+			SessionID:        result.SessionID,
+			Status:           result.Status,
+			SettlementStatus: result.SettlementStatus,
+			ClosedBy:         result.ClosedBy,
+			ClosedAt:         result.ClosedAt,
+			CloseReason:      result.CloseReason,
+			MeterStopWh:      result.MeterStopWh,
+			TotalKWh:         result.TotalKWh,
+			TotalAmount:      result.TotalAmount,
+			Currency:         result.Currency,
+		}, nil
+	})
+
 	httpRouter := routes.New(
 		sqlDB,
 		authService,

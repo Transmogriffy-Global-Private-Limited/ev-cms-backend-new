@@ -3882,23 +3882,36 @@ with the full customer session view (also for a session that already ended,
 returned unchanged), `404` for a session that is not the caller's, `409
 session_not_closable`, `503 hal_unavailable` (nothing was closed).
 
-**CPO staff close.** Service `CloseChargingSessionByCPO` is built and tested;
-the CPO HTTP route is owned by the CPO API workstream and is not served yet.
-It needs the new permission `charging_sessions.close` (default for Owner,
-Admin, Operator) and a reason of 1 to 200 characters. Staff may close any open
+**CPO staff close.**
+
+```text
+POST /api/v1/cpo/charging-sessions/{session_id}/close
+```
+
+Requires permission `charging_sessions.close` (default for Owner, Admin,
+Operator) and a JSON body `{"reason": "..."}` with a reason of 1 to 200
+characters (`400 invalid_close_reason` otherwise). Staff may close any open
 session with no silence minimum; a session that ended but waits in
 `RECONCILIATION_REQUIRED` is settled at the lower of its amount and its wallet
 hold. If the charger ended it, the staff close is recorded with `late_status`
 `CONFIRMED_NO_EXTRA`; if CMS closed it earlier, its original close record and
-its pending late completion are kept and the staff decision is in the trace. The CPO timeout is read and written through `GetStuckSessionTimeout` and
-`SetStuckSessionTimeout` (400 `invalid_stuck_session_timeout`), also awaiting
-its CPO settings route.
+its pending late completion are kept and the staff decision is in the trace.
+Returns `200` with `session_id`, `status`, `settlement_status`, `closed_by`,
+`closed_at`, `close_reason`, `meter_stop_wh`, `total_kwh`, `total_amount`, and
+`currency` (`404 charging_session_not_found`, `409 session_not_closable`,
+`503 hal_unavailable`). The CPO timeout (`stuck_session_timeout_minutes`,
+10-240, default 30) is exposed on `GET /api/v1/cpo/settings` and accepted as an
+optional form field on `POST` and `PUT /api/v1/cpo/settings` (`400
+invalid_stuck_session_timeout`).
 
-Customer session detail and history carry an optional `close` object only when
-CMS ended the session before the charger confirmed: `closed_by`
-(`AUTO_STUCK`, `CUSTOMER`, `CPO_STAFF`), `closed_at`, and once the charger
-reports its end `late_status`, `late_meter_stop_wh`, `late_completed_at`,
-`late_amount`. The CPO diagnostic trace shows the close and late events.
+Customer and CPO session detail and history (`GET /api/v1/cpo/charging-sessions`
+and `GET /api/v1/cpo/charging-sessions/{session_id}`) carry an optional `close`
+object only when CMS ended the session before the charger confirmed:
+`closed_by` (`AUTO_STUCK`, `CUSTOMER`, `CPO_STAFF`), `closed_at`, and once the
+charger reports its end `late_status`, `late_meter_stop_wh`,
+`late_completed_at`, `late_amount` (with CPO session views also exposing
+`close_reason`, `closed_by_actor_id`, and `close_timeout_minutes`). The CPO
+diagnostic trace shows the close and late events.
 
 ### 12.5 CPO charging diagnostic trace
 

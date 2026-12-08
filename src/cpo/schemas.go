@@ -715,10 +715,11 @@ type ChargerStatusResponse struct {
 }
 
 type SettingsView struct {
-	InvoiceLogo            *string `json:"invoice_logo,omitempty"`
-	InvoiceNote            *string `json:"invoice_note,omitempty"`
-	WalletMinBalance       int     `json:"wallet_min_balance"`
-	WalletBufferMinBalance int     `json:"wallet_buffer_min_balance"`
+	InvoiceLogo                *string `json:"invoice_logo,omitempty"`
+	InvoiceNote                *string `json:"invoice_note,omitempty"`
+	WalletMinBalance           int     `json:"wallet_min_balance"`
+	WalletBufferMinBalance     int     `json:"wallet_buffer_min_balance"`
+	StuckSessionTimeoutMinutes int     `json:"stuck_session_timeout_minutes"`
 }
 
 type OperationalChargerResponse struct {
@@ -881,7 +882,37 @@ type ChargingSessionView struct {
 	CGSTPercent         decimal.Decimal              `json:"cgst_percent"`
 	IGSTPercent         decimal.Decimal              `json:"igst_percent"`
 	CreatedAt           time.Time                    `json:"created_at"`
+	Close               *ChargingSessionCloseView    `json:"close,omitempty"`
 	Invoice             invoice.CPOSummary           `json:"invoice"`
+}
+
+type CloseChargingSessionRequest struct {
+	Reason string `json:"reason"`
+}
+
+type ChargingSessionCloseResult struct {
+	SessionID        uuid.UUID               `json:"session_id"`
+	Status           constants.SessionStatus `json:"status"`
+	SettlementStatus string                  `json:"settlement_status"`
+	ClosedBy         string                  `json:"closed_by"`
+	ClosedAt         time.Time               `json:"closed_at"`
+	CloseReason      string                  `json:"close_reason"`
+	MeterStopWh      int64                   `json:"meter_stop_wh"`
+	TotalKWh         string                  `json:"total_kwh"`
+	TotalAmount      string                  `json:"total_amount"`
+	Currency         string                  `json:"currency"`
+}
+
+type ChargingSessionCloseView struct {
+	ClosedBy            string     `json:"closed_by"`
+	ClosedAt            time.Time  `json:"closed_at"`
+	CloseReason         *string    `json:"close_reason,omitempty"`
+	ClosedByActorID     *uuid.UUID `json:"closed_by_actor_id,omitempty"`
+	CloseTimeoutMinutes *int       `json:"close_timeout_minutes,omitempty"`
+	LateStatus          *string    `json:"late_status,omitempty"`
+	LateMeterStopWh     *int64     `json:"late_meter_stop_wh,omitempty"`
+	LateCompletedAt     *time.Time `json:"late_completed_at,omitempty"`
+	LateAmount          *string    `json:"late_amount,omitempty"`
 }
 
 type ChargingSessionListResponse struct {

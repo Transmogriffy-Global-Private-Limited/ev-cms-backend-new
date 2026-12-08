@@ -2401,6 +2401,67 @@ paths:
                 $ref: "#/components/schemas/ErrorEnvelope"
         "500":
           $ref: "#/components/responses/InternalError"
+  /api/v1/cpo/charging-sessions/{session_id}/close:
+    post:
+      tags: [CPO Operations - Charging Sessions]
+      operationId: closeCPOChargingSession
+      summary: Close a charging session as CPO staff
+      description: |
+        Closes an open charging session or settles a `RECONCILIATION_REQUIRED` session on behalf of CPO staff.
+        Requires `charging_sessions.close` and a non-empty `reason` (1-200 characters).
+      security:
+        - BearerAuth: []
+          CPOAppID: []
+      parameters:
+        - name: session_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CloseCPOChargingSessionRequest"
+      responses:
+        "200":
+          description: Session closed or settled.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CloseCPOChargingSessionResponse"
+        "400":
+          description: "`invalid_request` or `invalid_close_reason`"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CPOBusinessForbidden"
+        "404":
+          description: "`charging_session_not_found`"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "409":
+          description: "`session_not_closable`"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "503":
+          description: "`hal_unavailable` or `charging_session_close_unavailable`"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "500":
+          $ref: "#/components/responses/InternalError"
   /api/v1/cpo/charging-sessions/{session_id}/trace:
     get:
       tags: [CPO Operations - Charging Sessions]
@@ -6394,6 +6455,7 @@ paths:
       summary: Create or update the CPO's settings
       description: |
         Creates or updates the settings for the authenticated CPO.
+        Returns `400 invalid_stuck_session_timeout` when `stuck_session_timeout_minutes` is not an integer between 10 and 240.
       security:
         - BearerAuth: []
           CPOAppID: []
@@ -6427,6 +6489,7 @@ paths:
       summary: Update the CPO's settings
       description: |
         Updates the settings for the authenticated CPO.
+        Returns `400 invalid_stuck_session_timeout` when `stuck_session_timeout_minutes` is not an integer between 10 and 240.
       security:
         - BearerAuth: []
           CPOAppID: []
@@ -15037,6 +15100,49 @@ components:
         late_completed_at: {type: string, format: date-time, nullable: true}
         late_amount: {type: string, pattern: "^[0-9]+\\.[0-9]{2}$", nullable: true, description: Extra amount after the close; debited only when late_status is BILLED.}
 
+    CPOChargingSessionClose:
+      type: object
+      additionalProperties: false
+      required: [closed_by, closed_at]
+      description: "Present only when CMS ended the session before its charger confirmed the end (ADR 0018 rules 21 and 22)."
+      properties:
+        closed_by: {type: string, enum: [AUTO_STUCK, CUSTOMER, CPO_STAFF]}
+        closed_at: {type: string, format: date-time}
+        close_reason: {type: string, nullable: true}
+        closed_by_actor_id: {type: string, format: uuid, nullable: true}
+        close_timeout_minutes: {type: integer, nullable: true}
+        late_status: {type: string, enum: [CONFIRMED_NO_EXTRA, BILLED, RECONCILIATION_REQUIRED, LOWER_METER], nullable: true}
+        late_meter_stop_wh: {type: integer, format: int64, nullable: true}
+        late_completed_at: {type: string, format: date-time, nullable: true}
+        late_amount: {type: string, pattern: "^[0-9]+\\.[0-9]{2}$", nullable: true, description: Extra amount after the close; debited only when late_status is BILLED.}
+
+    CloseCPOChargingSessionRequest:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: Mandatory CPO staff reason for closing the session.
+
+    CloseCPOChargingSessionResponse:
+      type: object
+      additionalProperties: false
+      required: [session_id, status, settlement_status, closed_by, closed_at, close_reason, meter_stop_wh, total_kwh, total_amount, currency]
+      properties:
+        session_id: {type: string, format: uuid}
+        status: {$ref: "#/components/schemas/SessionStatus"}
+        settlement_status: {type: string}
+        closed_by: {type: string, enum: [AUTO_STUCK, CUSTOMER, CPO_STAFF]}
+        closed_at: {type: string, format: date-time}
+        close_reason: {type: string}
+        meter_stop_wh: {type: integer, format: int64}
+        total_kwh: {type: string}
+        total_amount: {type: string}
+        currency: {type: string}
+
     ChargingSessionCharger:
       type: object
       additionalProperties: false
@@ -15120,7 +15226,7 @@ components:
     CpoSettings:
       type: object
       additionalProperties: false
-      required: [wallet_min_balance, wallet_buffer_min_balance]
+      required: [wallet_min_balance, wallet_buffer_min_balance, stuck_session_timeout_minutes]
       properties:
         invoice_logo:
           type: string
@@ -15136,6 +15242,11 @@ components:
           type: integer
           minimum: 0
           description: Whole-currency amount withheld from affordability for each new charging session.
+        stuck_session_timeout_minutes:
+          type: integer
+          minimum: 10
+          maximum: 240
+          description: Silence timeout in minutes before an offline stuck charging session is auto-closed (10-240, default 30).
 
     GetCpoSettingsResponse:
       $ref: "#/components/schemas/CpoSettings"
@@ -15158,6 +15269,11 @@ components:
           type: integer
           minimum: 0
           description: Optional non-negative whole-currency amount removed from usable balance at each start.
+        stuck_session_timeout_minutes:
+          type: integer
+          minimum: 10
+          maximum: 240
+          description: Optional silence timeout in minutes for auto-closing stuck sessions (10-240).
 
     FleetOperationsResponse:
       type: object
@@ -15760,6 +15876,8 @@ components:
           description: Legacy compatibility projection of the charger-reported OCPP stop reason when available.
         stop:
           $ref: "#/components/schemas/ChargingSessionStop"
+        close:
+          $ref: "#/components/schemas/CPOChargingSessionClose"
         initial_soc_percent:
           type: string
           nullable: true
