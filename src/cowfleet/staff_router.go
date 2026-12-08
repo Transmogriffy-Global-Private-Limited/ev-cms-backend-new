@@ -23,8 +23,8 @@ func respondStatus(ctx *gin.Context, status int, body any, err error) {
 	ctx.JSON(status, body)
 }
 
-// RegisterCPORoutes mounts the 32 CPO staff CoW fleet, Zone, telemetry, and
-// driver-assignment routes on group (normally /api/v1/cpo/cow).
+// RegisterCPORoutes mounts the 36 CPO staff CoW fleet, Zone, telemetry, FIXED-duty,
+// fixed-spot, and driver-assignment routes on group (normally /api/v1/cpo/cow).
 func RegisterCPORoutes(group *gin.RouterGroup, authService *auth.Service, service *Service) {
 	if group == nil || authService == nil || service == nil {
 		return
@@ -52,6 +52,7 @@ func RegisterCPORoutes(group *gin.RouterGroup, authService *auth.Service, servic
 	unitsAssign := units.Group("", perm(cpopermissions.CowFleetAssign))
 
 	telemetryRead := group.Group("/telemetry", perm(cpopermissions.CowFleetRead))
+	fixedUnitsRead := group.Group("/fixed-units", perm(cpopermissions.CowFleetRead))
 	driversRead := group.Group("/drivers", perm(cpopermissions.CowFleetRead))
 
 	// Zones (7)
@@ -511,6 +512,57 @@ func RegisterCPORoutes(group *gin.RouterGroup, authService *auth.Service, servic
 		}
 		page, err := service.ListFleetTelemetry(ctx.Request.Context(), principal, filter)
 		respondStatus(ctx, http.StatusOK, page, err)
+	})
+
+	// Fixed duty & spots (3)
+	fixedUnitsRead.GET("", func(ctx *gin.Context) {
+		principal, ok := auth.CurrentPrincipal(ctx)
+		if !ok {
+			WriteError(ctx, errForbidden)
+			return
+		}
+		filter, ok := ParseFixedDutyFilter(ctx)
+		if !ok {
+			return
+		}
+		page, err := service.ListFixedDutyUnits(ctx.Request.Context(), principal, filter)
+		respondStatus(ctx, http.StatusOK, page, err)
+	})
+
+	unitsMaintenance.PUT("/:unit_id/fixed-spot", func(ctx *gin.Context) {
+		principal, ok := auth.CurrentPrincipal(ctx)
+		if !ok {
+			WriteError(ctx, errForbidden)
+			return
+		}
+		unitID, ok := UnitIDParam(ctx)
+		if !ok {
+			return
+		}
+		var req FixedSpotRequest
+		if !DecodeJSON(ctx, &req) {
+			return
+		}
+		view, err := service.SetUnitFixedSpotByStaff(ctx.Request.Context(), principal, unitID, req)
+		respondStatus(ctx, http.StatusOK, view, err)
+	})
+
+	unitsMaintenance.POST("/:unit_id/fixed-spot/clear", func(ctx *gin.Context) {
+		principal, ok := auth.CurrentPrincipal(ctx)
+		if !ok {
+			WriteError(ctx, errForbidden)
+			return
+		}
+		unitID, ok := UnitIDParam(ctx)
+		if !ok {
+			return
+		}
+		var req FixedSpotClearRequest
+		if !DecodeJSON(ctx, &req) {
+			return
+		}
+		view, err := service.ClearUnitFixedSpotByStaff(ctx.Request.Context(), principal, unitID, req)
+		respondStatus(ctx, http.StatusOK, view, err)
 	})
 
 	// Driver assignment (5)

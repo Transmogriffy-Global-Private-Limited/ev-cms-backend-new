@@ -1476,6 +1476,90 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "500": {$ref: "#/components/responses/InternalError"}
 
+  /api/v1/cpo/cow/fixed-units:
+    get:
+      tags: [CPO Operations - CoW Fleet]
+      operationId: listCPOCowFixedDutyUnits
+      summary: List every CoW Unit in FIXED mode with its start-gate state
+      description: "Requires `cow.fleet.read`, an active CPO, and an enabled CoW module grant. Lists every non-retired Unit in FIXED mode (on duty or not), ordered by Unit code. `ready`/`reason` are the FIXED start gate's answer. Errors: 400 `invalid_zone_id`, `invalid_ready`, `invalid_on_duty`, `invalid_reason_filter`, `invalid_limit`, `invalid_cursor`."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - name: zone_id
+          in: query
+          schema: {type: string, format: uuid}
+        - name: ready
+          in: query
+          schema: {type: boolean}
+        - name: reason
+          in: query
+          schema: {type: string, enum: [UNIT_NOT_ACTIVE, UNIT_NOT_IN_FIXED_MODE, ZONE_NOT_ACTIVE, NO_DRIVER_ASSIGNED, DRIVER_NOT_ON_DUTY, UNIT_POSITION_MISSING, UNIT_POSITION_STALE, UNIT_OUTSIDE_ZONE]}
+        - name: on_duty
+          in: query
+          schema: {type: boolean}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+        - name: cursor
+          in: query
+          schema: {type: string}
+      responses:
+        "200": {description: Units on FIXED duty, content: {application/json: {schema: {$ref: "#/components/schemas/CPOCowFixedDutyPage"}}}}
+        "400": {description: "Invalid FIXED-duty query", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/cpo/cow/units/{unit_id}/fixed-spot:
+    put:
+      tags: [CPO Operations - CoW Fleet]
+      operationId: setCPOCowUnitFixedSpot
+      summary: Set a FIXED Unit's spot from the office
+      description: "Requires `cow.fleet.maintenance`, an active CPO, and an enabled CoW module grant. The office spot wins over the Driver's: the Driver cannot change or clear it. Not a GPS reading. Errors: 400 `invalid_request`, `invalid_position`, `invalid_accuracy`, `invalid_label`, `invalid_reason`; 404 `unit_not_found`; 409 `unit_retired`, `unit_not_active`, `unit_not_fixed`, `zone_not_active`, `no_driver_assigned`, `driver_not_on_duty`, `spot_outside_zone`, `unit_busy`."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - name: unit_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CoWFixedSpotRequest"}
+      responses:
+        "200": {description: The Unit's spot after the change, content: {application/json: {schema: {$ref: "#/components/schemas/CPOCowFixedSpotView"}}}}
+        "400": {description: "Invalid spot request", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {description: "Unit not found", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "409": {description: "Unit not ready for a spot, point outside the Zone, or Unit busy", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/cpo/cow/units/{unit_id}/fixed-spot/clear:
+    post:
+      tags: [CPO Operations - CoW Fleet]
+      operationId: clearCPOCowUnitFixedSpot
+      summary: Clear a FIXED Unit's spot from the office
+      description: "Requires `cow.fleet.maintenance`, an active CPO, and an enabled CoW module grant. Clears a Driver or office spot; allowed while the Unit is charging. With no current spot it returns `spot: null` and records nothing. Errors: 400 `invalid_request`, `invalid_reason`; 404 `unit_not_found`."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - name: unit_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CPOCowFixedSpotClearRequest"}
+      responses:
+        "200": {description: The Unit's spot after the clear (null), content: {application/json: {schema: {$ref: "#/components/schemas/CPOCowFixedSpotView"}}}}
+        "400": {description: "Invalid clear request", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {description: "Unit not found", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+
   /api/v1/cpo/cow/units/{unit_id}/driver:
     post:
       tags: [CPO Operations - CoW Fleet]
@@ -10494,111 +10578,6 @@ paths:
   /api/v1/driver/unit/fixed-spot:
     put:
       tags: [CoW Driver Units]
-      operationId: setDriverFixedSpot
-      summary: Set the FIXED spot of the assigned Unit
-      description: |
-        The Driver marks where the assigned FIXED van stands: a point and a label of 3 to 80 characters, shown to
-        customers and the office. Display only: whether the van can sell is still decided by its latest GPS reading
-        (fresh, inside the Zone). The Driver must be on an open duty shift; the Unit must be ACTIVE, in FIXED mode in an
-        ACTIVE Zone, and the point inside that Zone's circle. Refused while the Unit's charger has an unfinished
-        session (`unit_busy`) and when the office set the current spot (`spot_set_by_office`). The same call stores a
-        DRIVER_APP GPS reading at the point, so the Unit's position is fresh. Each call writes a new spot.
-        A spot ends by itself when the duty shift ends, the Driver is unassigned, the Unit leaves its Zone or FIXED
-        mode, goes to MAINTENANCE or is retired, or a Zone edit leaves the point outside the circle.
-      security:
-        - BearerAuth: []
-      parameters:
-        - $ref: "#/components/parameters/CPOAppIDHeader"
-      requestBody:
-        required: true
-        content: {application/json: {schema: {$ref: "#/components/schemas/CoWFixedSpotRequest"}}}
-      responses:
-        "200":
-          description: The current spot.
-          content:
-            application/json:
-              schema:
-                type: object
-                additionalProperties: false
-                required: [fixed_spot]
-                properties:
-                  fixed_spot: {$ref: "#/components/schemas/CoWFixedSpot"}
-        "400":
-          description: "`invalid_request`, `invalid_position`, `invalid_accuracy`, `invalid_label` or `invalid_reason` (reason is for CPO staff only)."
-          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
-        "401": {$ref: "#/components/responses/Unauthorized"}
-        "403":
-          description: "`cow_driver_unavailable` — CoW disabled, CPO no longer ACTIVE or Driver account not ACTIVE; or `cpo_app_id_mismatch`."
-          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
-        "404":
-          description: "`no_unit_assigned`."
-          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
-        "409":
-          description: "`duty_not_active`, `unit_retired`, `unit_not_active`, `unit_not_fixed`, `zone_not_active`, `spot_outside_zone`, `spot_set_by_office` or `unit_busy`."
-          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
-        "500": {$ref: "#/components/responses/InternalError"}
-    delete:
-      tags: [CoW Driver Units]
-      operationId: clearDriverFixedSpot
-      summary: Clear the FIXED spot the Driver set
-      description: |
-        Clears the current spot of the assigned Unit. Allowed while the Unit is busy. Answers 204 also when there is
-        no current spot (nothing is written). A spot set by the office cannot be cleared from the Driver app.
-      security:
-        - BearerAuth: []
-      parameters:
-        - $ref: "#/components/parameters/CPOAppIDHeader"
-      responses:
-        "204":
-          description: No current spot any more.
-        "401": {$ref: "#/components/responses/Unauthorized"}
-        "403":
-          description: "`cow_driver_unavailable` — CoW disabled, CPO no longer ACTIVE or Driver account not ACTIVE; or `cpo_app_id_mismatch`."
-          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
-        "404":
-          description: "`no_unit_assigned`."
-          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
-        "409":
-          description: "`duty_not_active` or `spot_set_by_office`."
-          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
-        "500": {$ref: "#/components/responses/InternalError"}
-
-components:
-  headers:
-    RequestID:
-      description: Server-generated UUID for correlation with the HTTP completion log.
-      schema:
-        type: string
-        format: uuid
-
-  securitySchemes:
-    BearerAuth:
-      type: http
-      scheme: bearer
-      bearerFormat: JWE
-      description: Short-lived signed-then-encrypted administrative access token.
-    HALFactBearer:
-      type: http
-      scheme: bearer
-      description: Independent opaque HAL-to-CMS service bearer. It is never a customer or staff access token.
-    HALTraceBearer:
-      type: http
-      scheme: bearer
-      description: Dedicated opaque HAL-to-CMS diagnostic trace bearer. It cannot authorize authoritative fact ingestion.
-    CPOAppID:
-      type: apiKey
-      in: header
-      name: X-CPO-App-ID
-      description: |
-        Current app ID for the CPO already established by BearerAuth. This is
-        routing metadata, not an authentication secret or tenant selector.
-
-  parameters:
-    CoWAddressID:
-      name: address_id
-      in: path
-      required: true
-      schema: {type: string, format: uuid}
       description: Nonzero ID of a saved address owned by the authenticated customer.
     CPOAppIDHeader:
       name: X-CPO-App-ID
@@ -17208,6 +17187,129 @@ components:
           type: array
           items: {$ref: "#/components/schemas/CPOCowUnitHistoryView"}
         next_cursor: {type: string, nullable: true}
+    CPOCowFixedSpotClearRequest:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason: {type: string, description: "3 to 1000 bytes."}
+    CPOCowStaffFixedSpot:
+      type: object
+      additionalProperties: false
+      description: "A FIXED van's current spot as CPO staff see it. Exactly one of set_by_driver_id / set_by_user_id is set; reason only for OFFICE; driver_reading_id only for DRIVER."
+      required: [latitude, longitude, accuracy_meters, label, set_by, set_at, set_by_driver_id, set_by_user_id, reason, away, driver_reading_id]
+      properties:
+        latitude: {type: number}
+        longitude: {type: number}
+        accuracy_meters: {type: number, nullable: true}
+        label: {type: string}
+        set_by: {type: string, enum: [DRIVER, OFFICE]}
+        set_at: {type: string, format: date-time}
+        set_by_driver_id: {type: string, format: uuid, nullable: true}
+        set_by_user_id: {type: string, format: uuid, nullable: true}
+        reason: {type: string, nullable: true}
+        away: {type: boolean}
+        driver_reading_id: {type: string, format: uuid, nullable: true}
+    CPOCowFixedSpotView:
+      type: object
+      additionalProperties: false
+      required: [unit_id, unit_code, spot]
+      properties:
+        unit_id: {type: string, format: uuid}
+        unit_code: {type: string}
+        spot:
+          nullable: true
+          allOf: [{$ref: "#/components/schemas/CPOCowStaffFixedSpot"}]
+    CPOCowFixedDutyPage:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        next_cursor: {type: string, nullable: true}
+        items:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [unit, zone, ready, reason, driver, spot, position, charger, current_session]
+            properties:
+              unit:
+                type: object
+                additionalProperties: false
+                required: [id, code, status, version]
+                properties:
+                  id: {type: string, format: uuid}
+                  code: {type: string}
+                  status: {type: string, enum: [ACTIVE, MAINTENANCE]}
+                  version: {type: integer, format: int64}
+              zone:
+                type: object
+                nullable: true
+                additionalProperties: false
+                required: [id, name, status]
+                properties:
+                  id: {type: string, format: uuid}
+                  name: {type: string}
+                  status: {type: string}
+              ready: {type: boolean}
+              reason:
+                type: string
+                nullable: true
+                enum: [UNIT_NOT_ACTIVE, UNIT_NOT_IN_FIXED_MODE, ZONE_NOT_ACTIVE, NO_DRIVER_ASSIGNED, DRIVER_NOT_ON_DUTY, UNIT_POSITION_MISSING, UNIT_POSITION_STALE, UNIT_OUTSIDE_ZONE, null]
+              driver:
+                type: object
+                nullable: true
+                additionalProperties: false
+                required: [id, full_name, on_duty, on_duty_since]
+                properties:
+                  id: {type: string, format: uuid}
+                  full_name: {type: string}
+                  on_duty: {type: boolean}
+                  on_duty_since: {type: string, format: date-time, nullable: true}
+              spot:
+                nullable: true
+                allOf: [{$ref: "#/components/schemas/CPOCowStaffFixedSpot"}]
+              position:
+                type: object
+                nullable: true
+                additionalProperties: false
+                required: [reading_id, latitude, longitude, observed_at, stale, inside_zone]
+                properties:
+                  reading_id: {type: string, format: uuid}
+                  latitude: {type: number}
+                  longitude: {type: number}
+                  observed_at: {type: string, format: date-time}
+                  stale: {type: boolean}
+                  inside_zone: {type: boolean, nullable: true}
+              charger:
+                type: object
+                additionalProperties: false
+                required: [id, charger_id, status, connection_state, connectors]
+                properties:
+                  id: {type: string, format: uuid}
+                  charger_id: {type: string}
+                  status: {type: string}
+                  connection_state: {type: string, enum: [ONLINE, OFFLINE, UNKNOWN]}
+                  connectors:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [connector_number, connector_type, availability, freshness]
+                      properties:
+                        connector_number: {type: integer}
+                        connector_type: {type: string}
+                        availability: {type: string, enum: [AVAILABLE, CHARGING, FAULTED, UNAVAILABLE, UNKNOWN]}
+                        freshness: {type: string, enum: [FRESH, STALE, UNKNOWN]}
+              current_session:
+                type: object
+                nullable: true
+                additionalProperties: false
+                required: [id, status, started_at]
+                properties:
+                  id: {type: string, format: uuid, nullable: true, description: "Null while the start has not become a session yet."}
+                  status: {type: string}
+                  started_at: {type: string, format: date-time}
     CPOCowUnitTelemetryView:
       type: object
       additionalProperties: false

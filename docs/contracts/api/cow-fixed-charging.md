@@ -137,7 +137,7 @@ The backend does not remind or alert.
 | `ClearUnitFixedSpotByStaff(ctx, p, unitID, FixedSpotClearRequest)` | `cow.fleet.maintenance` | `reason` required; clears a Driver or office spot; `spot: null` and no row when there was none; audit `COW_UNIT_FIXED_SPOT_CLEARED` |
 
 The staff spot adds `set_by_driver_id`, `set_by_user_id`, `reason` and
-`driver_reading_id`. Planned routes: `PUT /api/v1/cpo/cow/units/{unit_id}/fixed-spot`
+`driver_reading_id`. Routes: `PUT /api/v1/cpo/cow/units/{unit_id}/fixed-spot`
 and `POST /api/v1/cpo/cow/units/{unit_id}/fixed-spot/clear`.
 
 ## Nearby FIXED vans (customer, slice 11b)
@@ -168,7 +168,7 @@ shape, null when there is none).
 ## CPO "Units on FIXED duty" view (machinery, slice 11b)
 
 `ListFixedDutyUnits(ctx, p, FixedDutyFilter)`, permission `cow.fleet.read`.
-Planned route: `GET /api/v1/cpo/cow/fixed-units`.
+Route: `GET /api/v1/cpo/cow/fixed-units`.
 
 - Lists every non-retired van in FIXED mode (on duty or not, MAINTENANCE
   included), by Unit code then id.

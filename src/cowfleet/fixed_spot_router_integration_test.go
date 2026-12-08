@@ -9,10 +9,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/auth"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/config"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/constants"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/driverauth"
 	cmsmail "github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/mail"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/models"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/security"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -111,5 +113,150 @@ func TestDriverFixedSpotRoutesWithPostgreSQL(t *testing.T) {
 	other := f.tenant(true)
 	if r := f.driverRouter(w.driver, other.cpo.AppID)(http.MethodPut, "/api/v1/driver/unit/fixed-spot", `{"latitude":22.551,"longitude":88.351,"label":"Gate 2"}`); r.Code != http.StatusForbidden {
 		t.Fatalf("foreign app id = %d %s", r.Code, r.Body.String())
+	}
+}
+
+func TestCPOFixedSpotRoutesWithPostgreSQL(t *testing.T) {
+	t.Parallel()
+	gin.SetMode(gin.TestMode)
+
+	f := newFixture(t)
+	w := f.spotWorld("SPOT-CPO")
+
+	tokens, err := security.NewTokenManager(
+		"cow-fixed-spot-test",
+		"cow-fixed-spot-test-api",
+		15*time.Minute,
+		[]byte(strings.Repeat("s", 32)),
+		[]byte(strings.Repeat("e", 32)),
+	)
+	if err != nil {
+		t.Fatalf("create token manager: %v", err)
+	}
+	authService, err := auth.NewService(
+		f.database,
+		config.Auth{
+			Issuer:          "cow-fixed-spot-test",
+			Audience:        "cow-fixed-spot-test-api",
+			AccessTTL:       15 * time.Minute,
+			SessionTTL:      time.Hour,
+			RateLimitWindow: time.Minute,
+			RateLimitMax:    100,
+		},
+		false,
+		nil,
+		tokens,
+	)
+	if err != nil {
+		t.Fatalf("create auth service: %v", err)
+	}
+
+	issueToken := func(p auth.Principal) string {
+		now := time.Now().UTC()
+		sessionID := uuid.New()
+		session := models.AuthSession{
+			ID:           sessionID,
+			UserID:       p.UserID,
+			Scope:        constants.AuthScopeCPO,
+			CPOID:        p.CPOID,
+			Role:         p.Role,
+			TokenVersion: 1,
+			CreatedAt:    now,
+			LastSeenAt:   now,
+			ExpiresAt:    now.Add(time.Hour),
+		}
+		if err := f.database.Create(&session).Error; err != nil {
+			t.Fatalf("create staff session: %v", err)
+		}
+		tok, _, err := tokens.Issue(now, p.UserID, sessionID, constants.AuthScopeCPO, p.CPOID, p.Role, 1)
+		if err != nil {
+			t.Fatalf("issue staff token: %v", err)
+		}
+		return tok
+	}
+
+	ownerToken := issueToken(w.tn.owner)
+	viewerToken := issueToken(f.staff(w.tn.cpo.ID, constants.CPORoleViewer))
+
+	router := gin.New()
+	RegisterCPORoutes(router.Group("/api/v1/cpo/cow"), authService, f.service)
+
+	send := func(method, path, bearer, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, path, bytes.NewReader([]byte(body)))
+		if body != "" {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		if bearer != "" {
+			req.Header.Set("Authorization", "Bearer "+bearer)
+		}
+		req.Header.Set("X-CPO-App-ID", w.tn.cpo.AppID)
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if rec.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("%s %s missing Cache-Control: no-store", method, path)
+		}
+		return rec
+	}
+	decode := func(rec *httptest.ResponseRecorder) map[string]any {
+		var body map[string]any
+		_ = json.Unmarshal(rec.Body.Bytes(), &body)
+		return body
+	}
+	errorCode := func(rec *httptest.ResponseRecorder) string {
+		if e, ok := decode(rec)["error"].(map[string]any); ok {
+			code, _ := e["code"].(string)
+			return code
+		}
+		return ""
+	}
+
+	// Route 1: GET /fixed-units lists the FIXED Unit with ready=true; bad ready=maybe -> 400.
+	r := send(http.MethodGet, "/api/v1/cpo/cow/fixed-units", viewerToken, "")
+	if r.Code != http.StatusOK {
+		t.Fatalf("GET /fixed-units = %d %s", r.Code, r.Body.String())
+	}
+	items, ok := decode(r)["items"].([]any)
+	if !ok || len(items) != 1 {
+		t.Fatalf("GET /fixed-units items = %s", r.Body.String())
+	}
+	if first, _ := items[0].(map[string]any); first["ready"] != true {
+		t.Fatalf("GET /fixed-units first ready = %v, want true (%s)", first["ready"], r.Body.String())
+	}
+	if bad := send(http.MethodGet, "/api/v1/cpo/cow/fixed-units?ready=maybe", viewerToken, ""); bad.Code != http.StatusBadRequest || errorCode(bad) != "invalid_ready" {
+		t.Fatalf("GET /fixed-units?ready=maybe = %d %s, want 400 invalid_ready", bad.Code, bad.Body.String())
+	}
+
+	spotPath := "/api/v1/cpo/cow/units/" + w.unit.ID.String() + "/fixed-spot"
+	clearPath := spotPath + "/clear"
+
+	// Viewer without cow.fleet.maintenance gets 403 on routes 2 and 3.
+	if v := send(http.MethodPut, spotPath, viewerToken, `{"latitude":22.551,"longitude":88.351,"label":"Gate 2","reason":"Move van"}`); v.Code != http.StatusForbidden {
+		t.Fatalf("viewer PUT /fixed-spot = %d %s, want 403", v.Code, v.Body.String())
+	}
+	if v := send(http.MethodPost, clearPath, viewerToken, `{"reason":"Done"}`); v.Code != http.StatusForbidden {
+		t.Fatalf("viewer POST /fixed-spot/clear = %d %s, want 403", v.Code, v.Body.String())
+	}
+
+	// Route 2: missing reason -> 400; outside Zone -> 409 spot_outside_zone; valid -> 200 set_by=OFFICE.
+	if bad := send(http.MethodPut, spotPath, ownerToken, `{"latitude":22.551,"longitude":88.351,"label":"Gate 2"}`); bad.Code != http.StatusBadRequest || errorCode(bad) != "invalid_reason" {
+		t.Fatalf("PUT without reason = %d %s, want 400 invalid_reason", bad.Code, bad.Body.String())
+	}
+	if out := send(http.MethodPut, spotPath, ownerToken, `{"latitude":22.58,"longitude":88.35,"label":"Gate 2","reason":"Outside"}`); out.Code != http.StatusConflict || errorCode(out) != "spot_outside_zone" {
+		t.Fatalf("PUT outside zone = %d %s, want 409 spot_outside_zone", out.Code, out.Body.String())
+	}
+	set := send(http.MethodPut, spotPath, ownerToken, `{"latitude":22.551,"longitude":88.351,"label":"Office Gate","reason":"Move to gate"}`)
+	spot, _ := decode(set)["spot"].(map[string]any)
+	if set.Code != http.StatusOK || spot["set_by"] != "OFFICE" || spot["label"] != "Office Gate" {
+		t.Fatalf("PUT /fixed-spot = %d %s", set.Code, set.Body.String())
+	}
+
+	// Route 3: clear returns 200 with spot=null; second clear is still 200.
+	clr := send(http.MethodPost, clearPath, ownerToken, `{"reason":"Shift over"}`)
+	if body := decode(clr); clr.Code != http.StatusOK || body["spot"] != nil {
+		t.Fatalf("POST /fixed-spot/clear = %d %s", clr.Code, clr.Body.String())
+	}
+	clr2 := send(http.MethodPost, clearPath, ownerToken, `{"reason":"Retry"}`)
+	if body := decode(clr2); clr2.Code != http.StatusOK || body["spot"] != nil {
+		t.Fatalf("second POST /fixed-spot/clear = %d %s", clr2.Code, clr2.Body.String())
 	}
 }
