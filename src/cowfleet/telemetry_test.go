@@ -162,4 +162,20 @@ func TestTelemetryHTTPHelpers(t *testing.T) {
 	if rec := run("/?zone_id=x", func(c *gin.Context) { ParseFleetTelemetryFilter(c) }); !strings.Contains(rec.Body.String(), "invalid_zone_id") {
 		t.Fatal("bad zone_id")
 	}
+	var duty FixedDutyFilter
+	run("/?zone_id="+zone.String()+"&ready=false&reason=DRIVER_NOT_ON_DUTY&on_duty=true&limit=4&cursor=abc", func(c *gin.Context) {
+		duty, _ = ParseFixedDutyFilter(c)
+	})
+	if *duty.ZoneID != zone || *duty.Ready || duty.Reason != "DRIVER_NOT_ON_DUTY" || !*duty.OnDuty || duty.Limit != 4 || duty.Cursor != "abc" {
+		t.Fatalf("duty filter = %+v", duty)
+	}
+	run("/", func(c *gin.Context) { duty, _ = ParseFixedDutyFilter(c) })
+	if duty.ZoneID != nil || duty.Ready != nil || duty.OnDuty != nil || duty.Reason != "" || duty.Limit != 0 {
+		t.Fatalf("empty duty filter = %+v", duty)
+	}
+	for query, code := range map[string]string{"/?zone_id=x": "invalid_zone_id", "/?ready=yes": "invalid_ready", "/?on_duty=1": "invalid_on_duty", "/?limit=ten": "invalid_limit"} {
+		if rec := run(query, func(c *gin.Context) { ParseFixedDutyFilter(c) }); rec.Code != 400 || !strings.Contains(rec.Body.String(), code) {
+			t.Fatalf("%s: %d %s", query, rec.Code, rec.Body.String())
+		}
+	}
 }

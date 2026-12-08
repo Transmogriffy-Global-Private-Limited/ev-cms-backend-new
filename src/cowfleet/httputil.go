@@ -238,3 +238,29 @@ func ParseFleetTelemetryFilter(ctx *gin.Context) (FleetTelemetryFilter, bool) {
 	}
 	return filter, true
 }
+
+// ParseFixedDutyFilter reads the FIXED-duty view query: zone_id, ready,
+// reason, on_duty, limit and cursor. The reason code and the limit range are
+// checked by ListFixedDutyUnits.
+func ParseFixedDutyFilter(ctx *gin.Context) (FixedDutyFilter, bool) {
+	filter := FixedDutyFilter{Reason: ctx.Query("reason"), Cursor: ctx.Query("cursor")}
+	if raw, ok := ctx.GetQuery("zone_id"); ok {
+		id, err := uuid.Parse(raw)
+		if err != nil || id == uuid.Nil {
+			WriteError(ctx, apiError(http.StatusBadRequest, "invalid_zone_id", "zone_id must be a UUID."))
+			return FixedDutyFilter{}, false
+		}
+		filter.ZoneID = &id
+	}
+	var ok bool
+	if filter.Ready, ok = optionalBool(ctx, "ready"); !ok {
+		return FixedDutyFilter{}, false
+	}
+	if filter.OnDuty, ok = optionalBool(ctx, "on_duty"); !ok {
+		return FixedDutyFilter{}, false
+	}
+	if filter.Limit, ok = ParseLimit(ctx); !ok {
+		return FixedDutyFilter{}, false
+	}
+	return filter, true
+}
