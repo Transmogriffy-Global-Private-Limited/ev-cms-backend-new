@@ -122,6 +122,7 @@ func TestCPOFixedSpotRoutesWithPostgreSQL(t *testing.T) {
 
 	f := newFixture(t)
 	w := f.spotWorld("SPOT-CPO")
+	must(f.service.SetDriverFixedSpot(ctx, w.driver, spotRequest(22.551, 88.351, "Driver gate")))(t)
 
 	tokens, err := security.NewTokenManager(
 		"cow-fixed-spot-test",
