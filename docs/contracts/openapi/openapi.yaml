@@ -1559,7 +1559,6 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {description: "Unit not found", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
         "500": {$ref: "#/components/responses/InternalError"}
-
   /api/v1/cpo/cow/units/{unit_id}/driver:
     post:
       tags: [CPO Operations - CoW Fleet]
@@ -10578,6 +10577,111 @@ paths:
   /api/v1/driver/unit/fixed-spot:
     put:
       tags: [CoW Driver Units]
+      operationId: setDriverFixedSpot
+      summary: Set the FIXED spot of the assigned Unit
+      description: |
+        The Driver marks where the assigned FIXED van stands: a point and a label of 3 to 80 characters, shown to
+        customers and the office. Display only: whether the van can sell is still decided by its latest GPS reading
+        (fresh, inside the Zone). The Driver must be on an open duty shift; the Unit must be ACTIVE, in FIXED mode in an
+        ACTIVE Zone, and the point inside that Zone's circle. Refused while the Unit's charger has an unfinished
+        session (`unit_busy`) and when the office set the current spot (`spot_set_by_office`). The same call stores a
+        DRIVER_APP GPS reading at the point, so the Unit's position is fresh. Each call writes a new spot.
+        A spot ends by itself when the duty shift ends, the Driver is unassigned, the Unit leaves its Zone or FIXED
+        mode, goes to MAINTENANCE or is retired, or a Zone edit leaves the point outside the circle.
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CPOAppIDHeader"
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: "#/components/schemas/CoWFixedSpotRequest"}}}
+      responses:
+        "200":
+          description: The current spot.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [fixed_spot]
+                properties:
+                  fixed_spot: {$ref: "#/components/schemas/CoWFixedSpot"}
+        "400":
+          description: "`invalid_request`, `invalid_position`, `invalid_accuracy`, `invalid_label` or `invalid_reason` (reason is for CPO staff only)."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403":
+          description: "`cow_driver_unavailable` — CoW disabled, CPO no longer ACTIVE or Driver account not ACTIVE; or `cpo_app_id_mismatch`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "404":
+          description: "`no_unit_assigned`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "409":
+          description: "`duty_not_active`, `unit_retired`, `unit_not_active`, `unit_not_fixed`, `zone_not_active`, `spot_outside_zone`, `spot_set_by_office` or `unit_busy`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+    delete:
+      tags: [CoW Driver Units]
+      operationId: clearDriverFixedSpot
+      summary: Clear the FIXED spot the Driver set
+      description: |
+        Clears the current spot of the assigned Unit. Allowed while the Unit is busy. Answers 204 also when there is
+        no current spot (nothing is written). A spot set by the office cannot be cleared from the Driver app.
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CPOAppIDHeader"
+      responses:
+        "204":
+          description: No current spot any more.
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403":
+          description: "`cow_driver_unavailable` — CoW disabled, CPO no longer ACTIVE or Driver account not ACTIVE; or `cpo_app_id_mismatch`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "404":
+          description: "`no_unit_assigned`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "409":
+          description: "`duty_not_active` or `spot_set_by_office`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+components:
+  headers:
+    RequestID:
+      description: Server-generated UUID for correlation with the HTTP completion log.
+      schema:
+        type: string
+        format: uuid
+
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWE
+      description: Short-lived signed-then-encrypted administrative access token.
+    HALFactBearer:
+      type: http
+      scheme: bearer
+      description: Independent opaque HAL-to-CMS service bearer. It is never a customer or staff access token.
+    HALTraceBearer:
+      type: http
+      scheme: bearer
+      description: Dedicated opaque HAL-to-CMS diagnostic trace bearer. It cannot authorize authoritative fact ingestion.
+    CPOAppID:
+      type: apiKey
+      in: header
+      name: X-CPO-App-ID
+      description: |
+        Current app ID for the CPO already established by BearerAuth. This is
+        routing metadata, not an authentication secret or tenant selector.
+
+  parameters:
+    CoWAddressID:
+      name: address_id
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
       description: Nonzero ID of a saved address owned by the authenticated customer.
     CPOAppIDHeader:
       name: X-CPO-App-ID
