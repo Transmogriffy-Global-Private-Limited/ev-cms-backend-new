@@ -217,6 +217,19 @@ means no diagnostic evidence is retained, not a session error.
   says `available: true`. When a scanned charger answers `404` on
   `/api/v1/app/chargers/{id}`, try `/api/v1/app/cow/chargers/{id}` (CoW Fixed
   charging); see `docs/contracts/api/cow-fixed-charging.md`.
+- CoW nearby FIXED vans (customer app): `GET /api/v1/app/cow/fixed-units`
+  with the customer's `lat` and `lng` (both required). Show `location` on the
+  map and the `spot` label when present; when `spot.away` is true say the van
+  is away from its usual spot. A `404 cow_not_available` means hide the
+  section. Items with `charger.can_charge: false` are busy or offline: show
+  them, but do not offer a start.
+- CoW Driver app: on duty, post a GPS position to
+  `POST /api/v1/driver/unit/telemetry` at least every 30 minutes and after
+  every move, or the van stops being sellable. Set the stand with
+  `PUT /api/v1/driver/unit/fixed-spot` (point + label 3 to 80 characters); it
+  is refused while charging (`409 unit_busy`). When `fixed_spot.set_by` is
+  OFFICE, show "set by office" and hide edit and clear
+  (`409 spot_set_by_office`).
 - CoW (CPO portal): Unit edit, Zone/mode assign, Zone unassign, MAINTENANCE
   and retire answer `409 unit_busy` while the Unit's charger has an unfinished
   session. The Unit view says so: `busy: true`, and `allowed_actions` keeps

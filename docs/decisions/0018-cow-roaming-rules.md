@@ -41,6 +41,13 @@ CPO. Never invent slab, fee or tax values.
 4. Mode minutes are the on-duty minutes while the Unit is in that mode, taken
    from duty shifts plus `cow_unit_history`. They are advisory only.
 
+Note (slice 11b, owner 2026-12-08, not a numbered rule): the Driver marks
+where a FIXED Unit stands (point inside the Zone, label); CPO staff may set or
+clear it as backup and an office spot wins. It is display only and never
+changes the FIXED start gate. It ends with the duty shift, a Zone or mode
+change, Zone or Driver unassign, MAINTENANCE or retire. The Driver app posts
+GPS at least every 30 minutes on duty. See `contracts/api/cow-fixed-charging.md`.
+
 ## Quote, booking and dispatch
 
 5. The ₹ limit is all-in: F + charging + GST. A booking is refused if

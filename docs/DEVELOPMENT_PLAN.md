@@ -29,7 +29,7 @@ accessing another CPO's data.
 
 - Go modular monolith on Gin, GORM and PostgreSQL (durable source of truth).
 - Explicit, immutable, versioned SQL migrations (`db/migrations/`, through
-  `000095`).
+  `000096`).
 - Source-controlled CPO permission catalog with role defaults and auditable
   per-membership `ALLOW`/`DENY` overrides; `DENY` wins.
 - Loopback-only listener by default.

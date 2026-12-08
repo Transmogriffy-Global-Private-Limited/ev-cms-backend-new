@@ -4046,17 +4046,17 @@ the final absent-score segment. `created_at` uses the legacy `before` pair;
 
 ## Charging on Wheels (CoW) operations
 
-CoW is a CMS-only module (migrations `000080` to `000093`). It is off by
+CoW is a CMS-only module (migrations `000080` to `000093`, and `000096`). It is off by
 default for every CPO and is switched on by Platform. The detail of every
 operation is in its CoW contract and in the canonical OpenAPI; this section
-only maps the surface. The canonical OpenAPI has 369 operations in total.
+only maps the surface. The canonical OpenAPI has 374 operations in total.
 
 | Plane | Operations | Contracts |
 |---|---|---|
 | Platform (`/api/v1/platform`) | 6: GET/PUT `/api/v1/platform/cpos/{cpo_id}/modules/cow` (versioned CoW grant, `{enabled,expected_version,reason}`, `409` on a stale version); GET `/api/v1/platform/plans/{plan_id}/addons/cow`, PUT `/api/v1/platform/plans/{plan_id}/draft/addons/cow`, GET/PUT `/api/v1/platform/cpos/{cpo_id}/subscription/addons/cow` (commercial offerings only; they never grant access) | `cow-module-entitlement.md`, `cow-commercial-addon-foundation.md` |
-| CPO staff (`/api/v1/cpo/cow`, `Bearer` + `X-CPO-App-ID` + active CPO + CoW grant + the route's `cow.*` permission) | 63: access discovery (GET `/api/v1/cpo/cow/access`, the current session tenant's eligibility and allowed `cow.*` keys), Driver applications and documents review (9), Driver roster and duty (`/drivers`, `/duty-policy`), vehicles, Units (including telemetry and Driver assignment), Zones and zone lookup, pairable chargers, Zone price sheets and Roaming policies | `cow-driver-applications.md`, `cow-driver-duty.md`, `cow-fleet-zones.md`, `cow-unit-telemetry.md`, `cow-unit-driver-assignment.md`, `cow-zone-pricing.md` |
-| Driver (`/api/v1/driver`, Driver `Bearer` + `X-CPO-App-ID`) | 31: login plane (16; all need the CoW grant except the three session-termination routes), application (5), documents (4), work and duty (4), assigned Unit and its telemetry (2) | `cow-driver-authentication.md`, `cow-driver-applications.md`, `cow-driver-duty.md`, `cow-unit-telemetry.md` |
-| Customer app (`/api/v1/app`, customer `Bearer` + `X-CPO-App-ID`) | 8: addresses (6: GET/POST `/api/v1/app/addresses`, GET/PATCH/DELETE `/api/v1/app/addresses/{address_id}`, POST `/api/v1/app/addresses/{address_id}/make-default`; owner-only, optimistic versions), GET `/api/v1/app/cow/availability`, GET `/api/v1/app/cow/chargers/{charger_id}` | `cow-customer-service-addresses.md`, `cow-customer-availability.md`, `cow-fixed-charging.md` |
+| CPO staff (`/api/v1/cpo/cow`, `Bearer` + `X-CPO-App-ID` + active CPO + CoW grant + the route's `cow.*` permission) | 64: access discovery (GET `/api/v1/cpo/cow/access`, the current session tenant's eligibility and allowed `cow.*` keys), Driver applications and documents review (9), Driver roster and duty (`/drivers`, `/duty-policy`), vehicles, Units (including telemetry and Driver assignment), Zones and zone lookup, pairable and paired chargers, Zone price sheets and Roaming policies | `cow-driver-applications.md`, `cow-driver-duty.md`, `cow-fleet-zones.md`, `cow-unit-telemetry.md`, `cow-unit-driver-assignment.md`, `cow-zone-pricing.md` |
+| Driver (`/api/v1/driver`, Driver `Bearer` + `X-CPO-App-ID`) | 33: login plane (16; all need the CoW grant except the three session-termination routes), application (5), documents (4), work and duty (4), assigned Unit and its telemetry (2), FIXED spot (2: PUT/DELETE `/api/v1/driver/unit/fixed-spot`) | `cow-driver-authentication.md`, `cow-driver-applications.md`, `cow-driver-duty.md`, `cow-unit-telemetry.md`, `cow-fixed-charging.md` |
+| Customer app (`/api/v1/app`, customer `Bearer` + `X-CPO-App-ID`) | 9: addresses (6: GET/POST `/api/v1/app/addresses`, GET/PATCH/DELETE `/api/v1/app/addresses/{address_id}`, POST `/api/v1/app/addresses/{address_id}/make-default`; owner-only, optimistic versions), GET `/api/v1/app/cow/availability`, GET `/api/v1/app/cow/chargers/{charger_id}` (with the FIXED `spot`), GET `/api/v1/app/cow/fixed-units` (nearby sellable FIXED vans) | `cow-customer-service-addresses.md`, `cow-customer-availability.md`, `cow-fixed-charging.md` |
 
 Rules that change existing, non-CoW routes:
 
