@@ -2433,7 +2433,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/CloseCPOChargingSessionResponse"
         "400":
-          description: "`invalid_request` or `invalid_close_reason`"
+          description: "`invalid_body` (malformed JSON or unknown field) or `invalid_close_reason`"
           content:
             application/json:
               schema:
