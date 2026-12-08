@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -32,6 +33,49 @@ type settlementHarness struct {
 	service *Service
 	fixture chargingAdmissionFixture
 	ocppID  int64
+	hal     *fakeHALStops
+}
+
+// fakeHALStops is the harness HAL's stop behaviour. By default a stop is
+// answered AMBIGUOUS (what HAL says for an offline charger) and remembered,
+// so the exact command lookup returns it.
+type fakeHALStops struct {
+	mu           sync.Mutex
+	stopState    string
+	stopStatus   int // non-zero: answer every stop with this HTTP status
+	lookupStatus int // non-zero: answer every command lookup with this status
+	requests     []fakeHALStopRequest
+	commands     map[uuid.UUID]fakeHALCommand
+}
+
+type fakeHALStopRequest struct {
+	CMSCommandID           uuid.UUID `json:"cms_command_id"`
+	CMSChargingSessionID   uuid.UUID `json:"cms_charging_session_id"`
+	RequestedStopInitiator string    `json:"requested_stop_initiator"`
+	RequestedStopReason    string    `json:"requested_stop_reason"`
+}
+
+type fakeHALCommand struct {
+	halCommandID uuid.UUID
+	state        string
+}
+
+func (f *fakeHALStops) set(change func(*fakeHALStops)) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	change(f)
+}
+
+func (f *fakeHALStops) stopsFor(sessionID uuid.UUID) []fakeHALStopRequest {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []fakeHALStopRequest
+	for _, request := range f.requests {
+		if request.CMSChargingSessionID == sessionID {
+			out = append(out, request)
+		}
+	}
+	return out
 }
 
 type settlementRun struct {
@@ -56,6 +100,7 @@ func newSettlementHarness(t *testing.T) *settlementHarness {
 	if err := db.ApplyMigrations(ctx, sqlDB); err != nil {
 		t.Fatalf("apply migrations: %v", err)
 	}
+	stops := &fakeHALStops{stopState: "AMBIGUOUS", commands: map[uuid.UUID]fakeHALCommand{}}
 	halServer := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		switch {
 		case request.Method == http.MethodPut && strings.HasPrefix(request.URL.Path, "/v1/mappings/chargers/"):
@@ -73,16 +118,43 @@ func newSettlementHarness(t *testing.T) *settlementHarness {
 			}})
 		case request.Method == http.MethodPost && request.URL.Path == "/v1/remote-commands/stop":
 			// HAL's answer for a stop sent while the charger is offline.
-			var stop struct {
-				CMSCommandID uuid.UUID `json:"cms_command_id"`
-			}
+			var stop fakeHALStopRequest
 			if err := json.NewDecoder(request.Body).Decode(&stop); err != nil {
 				t.Errorf("decode HAL stop: %v", err)
 			}
+			stops.mu.Lock()
+			status, state := stops.stopStatus, stops.stopState
+			if status == 0 {
+				stops.requests = append(stops.requests, stop)
+				stops.commands[stop.CMSCommandID] = fakeHALCommand{halCommandID: uuid.New(), state: state}
+			}
+			command := stops.commands[stop.CMSCommandID]
+			stops.mu.Unlock()
+			if status != 0 {
+				writer.WriteHeader(status)
+				return
+			}
 			_ = json.NewEncoder(writer).Encode(map[string]any{"command": map[string]any{
-				"hal_command_id": uuid.New(), "cms_command_id": stop.CMSCommandID,
-				"kind": "STOP", "state": "AMBIGUOUS", "updated_at": time.Now().UTC(),
+				"hal_command_id": command.halCommandID, "cms_command_id": stop.CMSCommandID,
+				"kind": "STOP", "state": state, "updated_at": time.Now().UTC(),
 			}})
+		case request.Method == http.MethodGet && request.URL.Path == "/v1/remote-commands":
+			id, err := uuid.Parse(request.URL.Query().Get("cms_command_id"))
+			stops.mu.Lock()
+			status := stops.lookupStatus
+			command, known := stops.commands[id]
+			stops.mu.Unlock()
+			switch {
+			case status != 0:
+				writer.WriteHeader(status)
+			case err != nil || !known:
+				http.NotFound(writer, request)
+			default:
+				_ = json.NewEncoder(writer).Encode(map[string]any{"command": map[string]any{
+					"hal_command_id": command.halCommandID, "cms_command_id": id,
+					"kind": "STOP", "state": command.state, "updated_at": time.Now().UTC(),
+				}})
+			}
 		default:
 			http.NotFound(writer, request)
 		}
@@ -95,7 +167,7 @@ func newSettlementHarness(t *testing.T) *settlementHarness {
 	}
 	halConfig := config.HAL{BaseURL: halServer.URL, CMSBearerToken: "test", MeterStaleAfter: time.Minute, ConnectionStaleAfter: 15 * time.Minute}
 	service.WithHALOperations(halops.New(gormDB, halConfig), liveops.New(gormDB, halConfig), halConfig)
-	return &settlementHarness{t: t, ctx: ctx, db: gormDB, service: service, fixture: fixture, ocppID: 5000}
+	return &settlementHarness{t: t, ctx: ctx, db: gormDB, service: service, fixture: fixture, ocppID: 5000, hal: stops}
 }
 
 func (h *settlementHarness) setChargerMaxPowerKW(kw float64) {

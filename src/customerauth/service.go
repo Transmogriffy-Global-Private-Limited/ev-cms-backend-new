@@ -87,6 +87,7 @@ func (service *Service) WithHALOperations(operations *halops.Service, live *live
 		operations.WithCompletionMaterializer(service.MaterializeAuthoritativeCompletion)
 		operations.WithCompletionReconciliationObserver(service.ObserveAuthoritativeCompletionReconciliation)
 		operations.WithSettlementReconciler(service.ReconcileCompletedSettlements)
+		operations.WithStuckSessionCloser(service.CloseStuckSessions)
 	}
 	service.live = live
 	service.halFactBearer = cfg.FactBearerToken

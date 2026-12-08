@@ -670,7 +670,9 @@ func optionalStopMetadataString(value string) *string {
 // finalizeAuthoritativeCompletion is the sole CMS completion/settlement path
 // for both immutable HAL facts and exact HAL recovery reads.
 func (service *Service) finalizeAuthoritativeCompletion(tx *gorm.DB, session *models.ChargingSession, ocppTransactionID, meterStop int64, stopped time.Time, stop completionStopMetadata) error {
-	if session.Status == constants.SessionStatusCompleted {
+	// A session CMS already closed is never re-settled here: the charger's
+	// late completion only adds stop provenance (ADR 0018 rule 22).
+	if session.Status == constants.SessionStatusCompleted || session.ClosedBy != nil {
 		metadataUpdates, err := mergeCompletedSessionStopMetadata(session, stop)
 		if err != nil {
 			return err

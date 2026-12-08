@@ -38,6 +38,7 @@ type Service struct {
 	completionMaterializer    CompletionMaterializer
 	completionObserver        CompletionReconciliationObserver
 	settlementReconciler      SettlementReconciler
+	stuckSessionCloser        StuckSessionCloser
 	startReconcileAfter       time.Duration
 	observer                  workerobs.Observer
 	workerName                string
@@ -107,6 +108,10 @@ type StopCommandAbsentHandler func(context.Context, uuid.UUID) error
 type StopCommandReconciler func(context.Context, uuid.UUID, Command) error
 type SettlementReconciler func(context.Context, int) error
 
+// StuckSessionCloser closes, in bounded batches, sessions whose charger is
+// offline and silent past the CPO timeout.
+type StuckSessionCloser func(context.Context, int) error
+
 // ErrCommandNotFound is returned only when HAL's exact CMS command lookup
 // responds with HTTP 404. It is authoritative absence, not a transport error.
 var ErrCommandNotFound = errors.New("HAL command not found")
@@ -168,6 +173,15 @@ func (service *Service) WithCompletionReconciliationObserver(observer Completion
 	service.completionObserver = observer
 	return service
 }
+
+// WithStuckSessionCloser registers the business close of sessions whose
+// charger is offline and silent (ADR 0018 rule 21). It runs in every
+// reconciliation pass.
+func (service *Service) WithStuckSessionCloser(closer StuckSessionCloser) *Service {
+	service.stuckSessionCloser = closer
+	return service
+}
+
 func (service *Service) WithSettlementReconciler(reconciler SettlementReconciler) *Service {
 	service.settlementReconciler = reconciler
 	return service
@@ -492,10 +506,21 @@ func (service *Service) ReconcilePending(ctx context.Context, limit int) error {
 	if err := service.reconcileMaterializedSessions(ctx, limit); err != nil {
 		return err
 	}
-	if service.settlementReconciler != nil {
-		return service.settlementReconciler(ctx, limit)
+	// The stuck-session close runs after HAL was asked about every open
+	// session, so a real completion always wins over a CMS close. Its error is
+	// kept apart: settlement reconciliation still runs.
+	var closeErr error
+	if service.stuckSessionCloser != nil {
+		if err := service.stuckSessionCloser(ctx, limit); err != nil {
+			closeErr = fmt.Errorf("close stuck charging sessions: %w", err)
+		}
 	}
-	return nil
+	if service.settlementReconciler != nil {
+		if err := service.settlementReconciler(ctx, limit); err != nil {
+			return errors.Join(closeErr, err)
+		}
+	}
+	return closeErr
 }
 
 // reconcileMaterializedSessions reads only known HAL transaction identities.

@@ -156,6 +156,7 @@ func sanitizedChargingTraceData(input models.JSONB) models.JSONB {
 		"state", "error_class", "meter_wh", "reason", "amount", "currency", "status", "settlement_status",
 		"wallet_hold_id", "wallet_transaction_id", "payment_id", "hold_amount", "overshoot_amount", "limit_type", "energy_limit_wh", "energy_limit_source",
 		"max_duration_seconds", "duration_limit_source", "stop_reason", "requested_stop_initiator", "requested_stop_reason", "ocpp_stop_reason",
+		"closed_by", "close_timeout_minutes", "late_meter_wh", "late_amount", "late_status",
 	} {
 		if value, ok := input[key]; ok {
 			output[key] = value
