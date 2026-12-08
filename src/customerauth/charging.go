@@ -104,6 +104,7 @@ type ChargingSessionView struct {
 	SettlementStatus     string                        `json:"settlement_status"`
 	StopReason           *string                       `json:"stop_reason,omitempty"`
 	Stop                 *ChargingSessionStopView      `json:"stop,omitempty"`
+	Close                *ChargingSessionCloseView     `json:"close,omitempty"`
 	Charger              ChargingSessionChargerView    `json:"charger"`
 	Connector            ChargingSessionConnectorView  `json:"connector"`
 	Pricing              ChargingSessionPricingView    `json:"pricing"`
@@ -119,6 +120,31 @@ type ChargingSessionStopView struct {
 	RequestedInitiator *string `json:"requested_initiator,omitempty"`
 	RequestedReason    *string `json:"requested_reason,omitempty"`
 	OCPPReason         *string `json:"ocpp_reason,omitempty"`
+}
+
+// ChargingSessionCloseView is present only when CMS ended the session before
+// its charger confirmed the end (ADR 0018 rules 21 and 22). The late fields
+// appear once the charger reported its own end: late_amount is any extra
+// energy debited after the close.
+type ChargingSessionCloseView struct {
+	ClosedBy        string     `json:"closed_by"`
+	ClosedAt        time.Time  `json:"closed_at"`
+	LateStatus      *string    `json:"late_status,omitempty"`
+	LateMeterStopWh *int64     `json:"late_meter_stop_wh,omitempty"`
+	LateCompletedAt *time.Time `json:"late_completed_at,omitempty"`
+	LateAmount      *string    `json:"late_amount,omitempty"`
+}
+
+func customerChargingSessionCloseView(session models.ChargingSession) *ChargingSessionCloseView {
+	if session.ClosedBy == nil || session.ClosedAt == nil {
+		return nil
+	}
+	view := &ChargingSessionCloseView{ClosedBy: *session.ClosedBy, ClosedAt: *session.ClosedAt, LateStatus: session.LateStatus, LateMeterStopWh: session.LateMeterStopWh, LateCompletedAt: session.LateCompletedAt}
+	if session.LateAmount != nil {
+		amount := session.LateAmount.StringFixed(2)
+		view.LateAmount = &amount
+	}
+	return view
 }
 
 // ChargingSessionHistoryQuery uses the same descending timestamp/UUID cursor
@@ -147,6 +173,7 @@ type ChargingSessionHistoryView struct {
 	Currency          string                       `json:"currency"`
 	SettlementStatus  string                       `json:"settlement_status"`
 	Stop              *ChargingSessionStopView     `json:"stop,omitempty"`
+	Close             *ChargingSessionCloseView    `json:"close,omitempty"`
 	InitialSoCPercent *string                      `json:"initial_soc_percent,omitempty"`
 	FinalSoCPercent   *string                      `json:"final_soc_percent,omitempty"`
 	SoCObservedAt     *time.Time                   `json:"soc_observed_at,omitempty"`
@@ -219,6 +246,29 @@ var chargingSessionOccupancyStatuses = []constants.SessionStatus{
 	constants.SessionStatusActive,
 	constants.SessionStatusStopPending,
 	constants.SessionStatusReconciliationRequired,
+}
+
+// customerHasOpenCharging reports whether the customer already owns an
+// unmaterialized start intent or an occupying session anywhere in the CPO.
+// One customer account may run only one charging session at a time (ADR 0018
+// rule 24); the start transaction serializes on the CPO and wallet row locks.
+func customerHasOpenCharging(query *gorm.DB, cpoID, customerID uuid.UUID) (bool, error) {
+	var intents int64
+	if err := query.Model(&models.ChargingStartIntent{}).Where("cpo_id = ? AND customer_id = ? AND materialized_session_id IS NULL AND status IN ?", cpoID, customerID, chargingStartActiveStatuses).Limit(1).Count(&intents).Error; err != nil {
+		return false, err
+	}
+	if intents > 0 {
+		return true, nil
+	}
+	var sessions int64
+	if err := query.Model(&models.ChargingSession{}).Where("cpo_id = ? AND customer_id = ? AND status IN ?", cpoID, customerID, chargingSessionOccupancyStatuses).Limit(1).Count(&sessions).Error; err != nil {
+		return false, err
+	}
+	return sessions > 0, nil
+}
+
+func chargingSessionAlreadyOpen() *APIError {
+	return &APIError{http.StatusConflict, "charging_session_already_open", "This account already has a charging session open. Stop it or let it finish before starting another."}
 }
 
 func connectorNotAvailableForCharging() *APIError {
@@ -436,6 +486,11 @@ func (service *Service) admitChargingStart(ctx context.Context, principal Princi
 			return err
 		} else if occupied {
 			return connectorNotAvailableForCharging()
+		}
+		if open, err := customerHasOpenCharging(tx, principal.CPOID, principal.CustomerID); err != nil {
+			return err
+		} else if open {
+			return chargingSessionAlreadyOpen()
 		}
 		var connectors []models.Connector
 		if err := tx.Where("cpo_id = ? AND charger_id = ?", principal.CPOID, charger.ID).Order("connector_number ASC").Find(&connectors).Error; err != nil {
@@ -1227,6 +1282,7 @@ func customerChargingSessionHistoryView(session models.ChargingSession) Charging
 		Currency:          session.Currency,
 		SettlementStatus:  session.SettlementStatus,
 		Stop:              customerChargingSessionStopView(session),
+		Close:             customerChargingSessionCloseView(session),
 		InitialSoCPercent: decimalPointerString(session.InitialSoCPercent),
 		FinalSoCPercent:   decimalPointerString(session.LatestSoCPercent),
 		SoCObservedAt:     session.SoCObservedAt,
@@ -1332,6 +1388,7 @@ func customerChargingSessionDetailView(session models.ChargingSession, intent mo
 		SettlementStatus:     session.SettlementStatus,
 		StopReason:           session.StopReason,
 		Stop:                 customerChargingSessionStopView(session),
+		Close:                customerChargingSessionCloseView(session),
 		Charger:              customerChargingSessionChargerView(session.Charger),
 		Connector:            customerChargingSessionConnectorView(session.Connector),
 		Pricing:              customerChargingSessionPricingView(session),

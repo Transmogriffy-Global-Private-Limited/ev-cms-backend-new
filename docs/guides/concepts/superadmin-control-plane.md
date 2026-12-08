@@ -80,8 +80,7 @@ and committed platform event in one transaction.
 
 Administrative forgot/reset keeps its public response generic while the
 eligible recipient's encrypted email supplies the recovery ID, code, and
-expiry needed by reset. The exact SuperAdmin FE-ready and blocked surface is
-recorded in `../../SUPERADMIN_FRONTEND_HANDOFF.md`.
+expiry needed by reset. Client rules are in `../workflows/frontend-integration.md`.
 
 ## Realtime and Recovery
 

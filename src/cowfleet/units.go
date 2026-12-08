@@ -118,7 +118,10 @@ type UnitZone struct {
 
 // UnitView is one Unit. AllowedActions lists UPDATE, SET_ACTIVE,
 // SET_MAINTENANCE, RETIRE, ASSIGN_ZONE and UNASSIGN_ZONE as the state allows;
-// it does not look at the caller's permissions.
+// it does not look at the caller's permissions. Busy is true while the Unit's
+// charger has an unfinished charging session (ADR 0018 rule 2); a busy Unit
+// lists only SET_ACTIVE (from MAINTENANCE). Both are a snapshot: a write can
+// still answer 409 unit_busy.
 type UnitView struct {
 	ID                   uuid.UUID   `json:"id"`
 	Code                 string      `json:"code"`
@@ -132,6 +135,7 @@ type UnitView struct {
 	ZoneAssignedAt       *time.Time  `json:"zone_assigned_at"`
 	ZoneAssignedByUserID *uuid.UUID  `json:"zone_assigned_by_user_id"`
 	Version              int64       `json:"version"`
+	Busy                 bool        `json:"busy"`
 	AllowedActions       []string    `json:"allowed_actions"`
 	CreatedByUserID      uuid.UUID   `json:"created_by_user_id"`
 	UpdatedByUserID      uuid.UUID   `json:"updated_by_user_id"`
@@ -463,7 +467,15 @@ func unitAuditDetails(row unitRow) models.JSONB {
 	return details
 }
 
-func unitActions(row unitRow) []string {
+// unitActions lists the actions the Unit's state allows. While busy only
+// MAINTENANCE -> ACTIVE stays; every other action answers 409 unit_busy.
+func unitActions(row unitRow, busy bool) []string {
+	if busy {
+		if row.Status == StatusMaintenance {
+			return []string{ActionSetActive}
+		}
+		return []string{}
+	}
 	switch row.Status {
 	case StatusActive:
 		actions := []string{ActionUpdate, ActionSetMaintenance, ActionRetire, ActionAssignZone}
@@ -555,6 +567,10 @@ func (service *Service) unitViews(database *gorm.DB, cpoID uuid.UUID, rows []uni
 	if err != nil {
 		return nil, err
 	}
+	busyChargers, err := busyChargerIDs(database, cpoID, chargerIDs)
+	if err != nil {
+		return nil, err
+	}
 	zoneByID := map[uuid.UUID]zoneRow{}
 	if len(zoneIDs) > 0 {
 		var zones []zoneRow
@@ -567,12 +583,13 @@ func (service *Service) unitViews(database *gorm.DB, cpoID uuid.UUID, rows []uni
 	}
 	for _, row := range rows {
 		vehicle := vehicleByID[row.VehicleID]
+		busy := row.Status != StatusRetired && busyChargers[row.ChargerID]
 		view := UnitView{
 			ID: row.ID, Code: row.Code, Status: row.Status, StatusReason: row.StatusReason, BatteryCapacityKWH: row.BatteryCapacityKWH,
 			Vehicle:       unitVehicle(vehicle, now),
 			Charger:       unitCharger(chargerByID[row.ChargerID], connectors[row.ChargerID]),
 			OperatingMode: row.OperatingMode, ZoneAssignedAt: row.ZoneAssignedAt, ZoneAssignedByUserID: row.ZoneAssignedByUserID,
-			Version: row.Version, AllowedActions: unitActions(row), CreatedByUserID: row.CreatedByUserID, UpdatedByUserID: row.UpdatedByUserID,
+			Version: row.Version, Busy: busy, AllowedActions: unitActions(row, busy), CreatedByUserID: row.CreatedByUserID, UpdatedByUserID: row.UpdatedByUserID,
 			CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt, RetiredAt: row.RetiredAt,
 		}
 		if row.ZoneID != nil {
@@ -873,7 +890,9 @@ func (service *Service) CreateUnit(ctx context.Context, principal auth.Principal
 
 // UpdateUnit replaces a Unit's code, van, charger and battery capacity
 // (cow.fleet.manage). Swapping the charger turns the old one back to FIXED and
-// the new one MOBILE. A RETIRED Unit cannot change.
+// the new one MOBILE. A RETIRED Unit cannot change. Any edit is refused with
+// 409 unit_busy while the Unit is busy, and a swap also while the new charger
+// has an unfinished session.
 func (service *Service) UpdateUnit(ctx context.Context, principal auth.Principal, unitID uuid.UUID, request UnitRequest) (UnitView, error) {
 	ctx = requireContext(ctx)
 	expected, err := expectedVersion(request.ExpectedVersion)
@@ -902,6 +921,14 @@ func (service *Service) UpdateUnit(ctx context.Context, principal auth.Principal
 		}
 		if row.Code == input.code && row.VehicleID == input.vehicleID && row.ChargerID == input.chargerID && row.BatteryCapacityKWH == input.battery {
 			return errUnitNoChange
+		}
+		if err := requireUnitIdle(tx, row); err != nil {
+			return err
+		}
+		if input.chargerID != row.ChargerID {
+			if err := requireChargerIdle(tx, cpoID, input.chargerID); err != nil {
+				return err
+			}
 		}
 		previous := unitAuditDetails(row)
 		if input.vehicleID != row.VehicleID {
@@ -941,7 +968,8 @@ func (service *Service) UpdateUnit(ctx context.Context, principal auth.Principal
 
 // SetUnitStatus moves a Unit between ACTIVE and MAINTENANCE
 // (cow.fleet.maintenance). MAINTENANCE needs a reason; the Zone assignment is
-// kept so the Unit returns to the same Zone.
+// kept so the Unit returns to the same Zone. The move into MAINTENANCE is
+// refused with 409 unit_busy while the Unit is busy; back to ACTIVE is not.
 func (service *Service) SetUnitStatus(ctx context.Context, principal auth.Principal, unitID uuid.UUID, request StatusRequest) (UnitView, error) {
 	ctx = requireContext(ctx)
 	expected, err := expectedVersion(request.ExpectedVersion)
@@ -959,6 +987,11 @@ func (service *Service) SetUnitStatus(ctx context.Context, principal auth.Princi
 		if row.Status == request.Status {
 			return "", "", nil, apiError(http.StatusConflict, "invalid_unit_transition", "The unit already has this status.")
 		}
+		if request.Status == StatusMaintenance {
+			if err := requireUnitIdle(tx, *row); err != nil {
+				return "", "", nil, err
+			}
+		}
 		row.Status, row.StatusReason = request.Status, nil
 		if request.Status == StatusMaintenance {
 			row.StatusReason = reason
@@ -970,7 +1003,7 @@ func (service *Service) SetUnitStatus(ctx context.Context, principal auth.Princi
 // RetireUnit retires a Unit for good (cow.fleet.manage). reason is required.
 // The Zone assignment is cleared, the charger turns back to FIXED, the van and
 // charger are free for another Unit, and its Driver assignment (if any) ends
-// as UNIT_RETIRED.
+// as UNIT_RETIRED. Refused with 409 unit_busy while the Unit is busy.
 func (service *Service) RetireUnit(ctx context.Context, principal auth.Principal, unitID uuid.UUID, request StatusRequest) (UnitView, error) {
 	ctx = requireContext(ctx)
 	expected, err := expectedVersion(request.ExpectedVersion)
@@ -982,6 +1015,9 @@ func (service *Service) RetireUnit(ctx context.Context, principal auth.Principal
 		return UnitView{}, err
 	}
 	return service.unitChange(ctx, principal, cpopermissions.CowFleetManage, unitID, expected, func(tx *gorm.DB, row *unitRow, now time.Time) (string, string, *string, error) {
+		if err := requireUnitIdle(tx, *row); err != nil {
+			return "", "", nil, err
+		}
 		row.Status, row.StatusReason, row.RetiredAt = StatusRetired, reason, &now
 		row.ZoneID, row.OperatingMode, row.ZoneAssignedAt, row.ZoneAssignedByUserID = nil, nil, nil, nil
 		if err := setDeploymentMode(tx, row.CPOID, row.ChargerID, DeploymentFixed, now); err != nil {
@@ -999,7 +1035,7 @@ func (service *Service) RetireUnit(ctx context.Context, principal auth.Principal
 // Unit that is already assigned. The Zone must be ready to sell that mode
 // (cowpricing.ZoneReadinessAt): a Zone default price in force, a usable Zone
 // GST profile and, for ROAMING, a Roaming policy. Otherwise 409
-// zone_mode_not_ready.
+// zone_mode_not_ready. Refused with 409 unit_busy while the Unit is busy.
 func (service *Service) AssignUnitZone(ctx context.Context, principal auth.Principal, unitID uuid.UUID, request UnitZoneRequest) (UnitView, error) {
 	ctx = requireContext(ctx)
 	expected, err := expectedVersion(request.ExpectedVersion)
@@ -1023,6 +1059,9 @@ func (service *Service) AssignUnitZone(ctx context.Context, principal auth.Princ
 		}
 		if row.ZoneID != nil && *row.ZoneID == zoneID && row.OperatingMode != nil && *row.OperatingMode == mode {
 			return "", "", nil, errUnitNoChange
+		}
+		if err := requireUnitIdle(tx, *row); err != nil {
+			return "", "", nil, err
 		}
 		var zones []zoneRow
 		if err := tx.Clauses(clause.Locking{Strength: "SHARE"}).Where("cpo_id = ? AND id = ?", row.CPOID, zoneID).Find(&zones).Error; err != nil {
@@ -1063,7 +1102,8 @@ func requireZoneModeReady(tx *gorm.DB, cpoID, zoneID uuid.UUID, mode string, now
 }
 
 // UnassignUnitZone takes a Unit out of its Zone (cow.fleet.assign). reason is
-// optional. Works for ACTIVE and MAINTENANCE Units.
+// optional. Works for ACTIVE and MAINTENANCE Units. Refused with 409
+// unit_busy while the Unit is busy.
 func (service *Service) UnassignUnitZone(ctx context.Context, principal auth.Principal, unitID uuid.UUID, request StatusRequest) (UnitView, error) {
 	ctx = requireContext(ctx)
 	expected, err := expectedVersion(request.ExpectedVersion)
@@ -1077,6 +1117,9 @@ func (service *Service) UnassignUnitZone(ctx context.Context, principal auth.Pri
 	return service.unitChange(ctx, principal, cpopermissions.CowFleetAssign, unitID, expected, func(tx *gorm.DB, row *unitRow, now time.Time) (string, string, *string, error) {
 		if row.ZoneID == nil {
 			return "", "", nil, errUnitNoZone
+		}
+		if err := requireUnitIdle(tx, *row); err != nil {
+			return "", "", nil, err
 		}
 		row.ZoneID, row.OperatingMode, row.ZoneAssignedAt, row.ZoneAssignedByUserID = nil, nil, nil, nil
 		return UnitChangeUnzone, "COW_UNIT_ZONE_UNASSIGNED", reason, nil

@@ -1,6 +1,6 @@
-# CoW Driver authentication (Run 3A slice 1)
+# CoW Driver authentication
 
-**Status:** source candidate. Not accepted, committed, migrated or deployed until the owner says so.
+**Status:** live. Migration `000084`.
 
 The CoW Driver plane is a fourth principal plane, separate from Platform staff, CPO staff and customers. A Driver account belongs to exactly one CPO. The same email can hold an independent Driver account at another CPO, and a Driver account is never a customer or staff identity (and vice versa), even for the same human.
 

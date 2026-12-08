@@ -213,13 +213,23 @@ func TestCursors(t *testing.T) {
 
 func TestUnitActions(t *testing.T) {
 	zone := uuid.New()
-	if got := unitActions(unitRow{Status: StatusActive}); strings.Join(got, ",") != "UPDATE,SET_MAINTENANCE,RETIRE,ASSIGN_ZONE" {
+	if got := unitActions(unitRow{Status: StatusActive}, false); strings.Join(got, ",") != "UPDATE,SET_MAINTENANCE,RETIRE,ASSIGN_ZONE" {
 		t.Fatal(got)
 	}
-	if got := unitActions(unitRow{Status: StatusMaintenance, ZoneID: &zone}); strings.Join(got, ",") != "UPDATE,SET_ACTIVE,RETIRE,UNASSIGN_ZONE" {
+	if got := unitActions(unitRow{Status: StatusMaintenance, ZoneID: &zone}, false); strings.Join(got, ",") != "UPDATE,SET_ACTIVE,RETIRE,UNASSIGN_ZONE" {
 		t.Fatal(got)
 	}
-	if got := unitActions(unitRow{Status: StatusRetired}); len(got) != 0 || got == nil {
+	if got := unitActions(unitRow{Status: StatusRetired}, false); len(got) != 0 || got == nil {
+		t.Fatal(got)
+	}
+	// Busy (ADR 0018 rule 2): only MAINTENANCE -> ACTIVE stays.
+	if got := unitActions(unitRow{Status: StatusActive, ZoneID: &zone}, true); len(got) != 0 || got == nil {
+		t.Fatal(got)
+	}
+	if got := unitActions(unitRow{Status: StatusMaintenance, ZoneID: &zone}, true); strings.Join(got, ",") != "SET_ACTIVE" {
+		t.Fatal(got)
+	}
+	if got := unitActions(unitRow{Status: StatusRetired}, true); len(got) != 0 || got == nil {
 		t.Fatal(got)
 	}
 }

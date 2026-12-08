@@ -3,6 +3,7 @@ package customerauth
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -378,7 +379,7 @@ func TestCowFixedChargingWithPostgreSQL(t *testing.T) {
 		t.Fatalf("hub intent changed shape: %+v", hubIntent)
 	}
 
-	// Maintenance and duty end stop new starts (running ones are not touched).
+	// Maintenance and duty end stop new starts.
 	second := f.cow.newConnector(t)
 	setChargingAdmissionProjection(t, database, f.cow, second.ID, "ONLINE", "Available", time.Now().UTC())
 	request.ConnectorID = second.ID
@@ -392,14 +393,22 @@ func TestCowFixedChargingWithPostgreSQL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// ADR 0018 rule 2: MAINTENANCE is refused while the earlier start is open,
+	// and the refusal leaves that start alone.
+	if _, err := f.fleet.SetUnitStatus(ctx, f.owner, f.unit.ID, cowfleet.StatusRequest{ExpectedVersion: &unit.Version, Status: "MAINTENANCE", Reason: "Tyre change"}); !isFleetError(err, cowfleet.ErrCodeUnitBusy) {
+		t.Fatalf("unit maintenance during an open start = %v, want %s", err, cowfleet.ErrCodeUnitBusy)
+	}
+	var openIntent models.ChargingStartIntent
+	if err := database.First(&openIntent, "id = ?", started.StartIntentID).Error; err != nil || openIntent.Status != constants.StartIntentStatusProtocolAcknowledged {
+		t.Fatalf("earlier start touched by refused maintenance: %+v %v", openIntent, err)
+	}
+	if err := database.Exec(`UPDATE charging_start_intents SET status = 'EXPIRED' WHERE id = ?`, started.StartIntentID).Error; err != nil {
+		t.Fatalf("finish earlier start: %v", err)
+	}
 	if _, err := f.fleet.SetUnitStatus(ctx, f.owner, f.unit.ID, cowfleet.StatusRequest{ExpectedVersion: &unit.Version, Status: "MAINTENANCE", Reason: "Tyre change"}); err != nil {
 		t.Fatalf("unit maintenance: %v", err)
 	}
 	notReady(cowfleet.FixedReasonUnitNotActive)
-	var openIntent models.ChargingStartIntent
-	if err := database.First(&openIntent, "id = ?", started.StartIntentID).Error; err != nil || openIntent.Status != constants.StartIntentStatusProtocolAcknowledged {
-		t.Fatalf("earlier start touched by maintenance: %+v %v", openIntent, err)
-	}
 
 	// Once a Zone priced a start, migration 000093 DOWN refuses to run.
 	down, err := os.ReadFile("../../db/migrations/000093_cow_fixed_charging.down.sql")
@@ -548,4 +557,10 @@ func TestMobileChargerActiveRulesWithPostgreSQL(t *testing.T) {
 	if err := database.Exec(`UPDATE chargers SET status = 'ACTIVE' WHERE id = ?`, f.cow.charger.ID).Error; err == nil {
 		t.Fatal("database let a hubless FIXED charger become ACTIVE")
 	}
+}
+
+// isFleetError reports whether err is the cowfleet (auth.APIError) error code.
+func isFleetError(err error, code string) bool {
+	var apiErr *auth.APIError
+	return errors.As(err, &apiErr) && apiErr.Code == code
 }

@@ -1,6 +1,6 @@
-# CoW Commercial Add-on Foundation C1 (2026-12-01)
+# CoW Commercial Add-on Foundation (C1)
 
-**Status: Source package for reviewed application; NOT published, migrated or deployed.**
+**Status:** live. Migration `000083`.
 
 ## Boundary and purpose
 
@@ -55,7 +55,3 @@ DOWN intentionally refuses to drop any of the four tables while records/events e
 ## Explicitly deferred to C2
 
 Manual payment/waiver attestation; external receipt proof, tax/proration/trial/grace policy; plan-versus-subscription precedence; renew/downgrade carryover; reconciliation of legacy-enabled CPOs; read-only effective-eligibility shadow evaluation; transactional enforcement on both CPO and customer CoW paths; Driver recruitment authority. No C1 API is a payment endpoint. Introducing any gate without those decisions would cause premature denial to existing users.
-
-## Required verification before source acceptance
-
-Run Go full tests/vet/build and docs verifier; OpenAPI parse and runtime route parity must report **273** operations (269 existing + 4 new) when the exact branch is pinned. Run focused PG17 tests on a **verified disposable** database and inspect unexpected skips; test PostgreSQL migration 83, positive/negative constraints, historical immutable child insert/update, per-period proposal binding, plan switch, renewal, concurrency, version CAS, audit events, CPO scope and genuine Run 1/2 regression tests. Perform populated PG19 migration rehearsal separately before any VPS2 deployment. This document does not certify those tests until actual outputs are observed.

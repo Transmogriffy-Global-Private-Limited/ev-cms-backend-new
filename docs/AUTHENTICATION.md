@@ -4,8 +4,8 @@ For a complete endpoint-by-endpoint contract, use
 `docs/contracts/api/administrative-http-api.md`. The validated machine-readable
 contract is `docs/contracts/openapi/openapi.yaml`; while the service runs it is
 available through Swagger UI at `/docs/` and directly at `/openapi.yaml`.
-SuperAdmin frontend implementers should start with
-`docs/SUPERADMIN_FRONTEND_HANDOFF.md`.
+Frontend implementers should also read
+`docs/guides/workflows/frontend-integration.md`.
 
 ## Boundary
 
@@ -469,6 +469,6 @@ OTP values are not logged. SMTP delivery errors are bounded before storage.
   code, owning `auth` component, status, and Go error type. Submitted identity,
   credential, token, error message, and database/provider values stay excluded.
 
-## CoW Driver plane (2026-12-02 source candidate)
+## CoW Driver plane
 
 A fourth principal plane: CPO-scoped Driver accounts with their own challenge, session and refresh-token tables, token scope `DRIVER` and audience `AUTH_AUDIENCE:cow-driver`. Same password policy, OTP key/expiry/cooldown, lockout and rate-limit settings as customers; no new configuration. See `contracts/api/cow-driver-authentication.md`.

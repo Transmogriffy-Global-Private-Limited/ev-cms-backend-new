@@ -818,6 +818,11 @@ and `EnergyLimitWh` from `balance - wallet_buffer_min_balance`; physical
 connector capacity and the existing maximum-duration bound still cap the Wh
 limit. `wallet_minimum_balance_not_met` and `insufficient_wallet_balance` are
 terminal admission responses: no intent, hold, or HAL command is created.
+Before the wallet checks, under the same CPO and wallet locks, a customer
+that already owns an open start intent or occupying session on any other
+connector is refused with `409 charging_session_already_open` (one open
+session per account, ADR 0018 rule 24); a same-connector retry still replays
+the existing intent.
 
 #### 33.7 Actual StartTransaction
 
@@ -866,8 +871,12 @@ charger stops independently -> HAL observes StopTransaction -> completion fact
 ```text
 completion fact -> lock session/hold/wallet -> exact meter + tariff/tax snapshot
                 -> ledger/payment + hold capture + COMPLETED/SETTLED -> event
-                -> unsafe amount/balance -> durable terminal evidence +
-                   session/hold RECONCILIATION_REQUIRED -> bounded retry
+                -> amount above the hold -> same single full debit; the
+                   wallet may go negative (ADR 0018 rule 19)
+                -> metered Wh above charger max_power_kw x hours x 1.10
+                   (only checked above the hold; 0 kW = unchecked) ->
+                   session/hold RECONCILIATION_REQUIRED, nothing debited ->
+                   bounded retry
 ```
 
 #### 33.14 HAL retry after lost CMS acknowledgement

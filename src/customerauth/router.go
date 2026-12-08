@@ -31,6 +31,7 @@ type Handler struct {
 type chargingController interface {
 	StartCharging(context.Context, Principal, ChargingStartRequest, string) (ChargingStartResponse, error)
 	StopCharging(context.Context, Principal, uuid.UUID, ChargingStopRequest, string) error
+	CloseChargingSession(context.Context, Principal, uuid.UUID) (ChargingSessionView, error)
 }
 
 // requestCorrelationID returns the canonical CMS request identity for a
@@ -101,6 +102,7 @@ func RegisterRoutes(group *gin.RouterGroup, service *Service) {
 	continuation.GET("/charging-start-intents/:start_intent_id", handler.getChargingStartIntent)
 	continuation.GET("/charging-sessions/:session_id", handler.getChargingSession)
 	continuation.POST("/charging-sessions/:session_id/stop", handler.stopCharging)
+	continuation.POST("/charging-sessions/:session_id/close", handler.closeChargingSession)
 	protected.GET("/operations/events", handler.operationalEvents)
 	protected.GET("/operations/realtime/stream", handler.operationalStream)
 	protected.GET("/operations/live-sessions", handler.liveChargingSessionsStream)
@@ -718,6 +720,27 @@ func (handler *Handler) stopCharging(ctx *gin.Context) {
 		return
 	}
 	ctx.Status(http.StatusAccepted)
+}
+
+// closeChargingSession is the customer's manual close of a session whose
+// charger has gone silent (ADR 0018 rule 21). It takes no body.
+func (handler *Handler) closeChargingSession(ctx *gin.Context) {
+	principal, ok := CurrentPrincipal(ctx)
+	if !ok {
+		writeError(ctx, errUnauthorized)
+		return
+	}
+	id, err := uuid.Parse(ctx.Param("session_id"))
+	if err != nil {
+		writeError(ctx, &APIError{http.StatusBadRequest, "invalid_session_id", "The charging session ID is invalid."})
+		return
+	}
+	view, err := handler.charging.CloseChargingSession(ctx.Request.Context(), principal, id)
+	if err != nil {
+		writeError(ctx, err)
+		return
+	}
+	ctx.JSON(http.StatusOK, view)
 }
 
 func (handler *Handler) chargerImage(ctx *gin.Context) {

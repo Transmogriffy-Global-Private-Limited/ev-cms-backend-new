@@ -1,6 +1,6 @@
 # Charger usage scope (CoW slice 11a)
 
-Status: machinery and contract on branch `anubhab-claude`. Migration `000092_charger_usage_scope`. OpenAPI operation count unchanged (schema fields and error codes only).
+Status: live. Migration `000092_charger_usage_scope`. OpenAPI operation count unchanged (schema fields and error codes only).
 
 ## Why
 

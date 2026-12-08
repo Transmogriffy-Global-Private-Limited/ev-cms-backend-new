@@ -111,26 +111,26 @@ protocol responsibilities.
 Before any meaningful change, read:
 
 - `README.md` and `docs/README.md`
-- `docs/DEVELOPMENT_PLAN.md`, `docs/PROJECT_STATE.md`, and
-  `docs/AI_CHANGELOG.md`
+- `docs/guides/concepts/backend-engineering-rules.md` (tenancy, CPO security
+  rules, CMS/HAL boundary, slice, endpoint and tenant-isolation checklists)
+- `docs/DEVELOPMENT_PLAN.md`
 - `docs/SCHEMA.md`, `docs/AUTHENTICATION.md`, and
   `docs/CPO_ADMINISTRATION.md` when their surfaces are relevant
 - relevant guides, integrations, contracts, ADRs, and detailed plans under
   `docs/`
-- `docs/SUPERADMIN_FRONTEND_HANDOFF.md` for every SuperAdmin frontend or
-  frontend-integration task; it must distinguish callable, blocked, planned,
-  and intentionally unsupported behaviour
-- `docs/CPO_BACKEND_AGENT_HANDOFF.md` for every CPO-side backend task
-- `docs/plans/superadmin-control-plane.md`,
-  `docs/plans/manual-platform-subscriptions.md`, and
-  `docs/plans/cpo-admin-network-configuration.md` while their work is active
+- `docs/guides/workflows/frontend-integration.md` for every change a client
+  (SuperAdmin, CPO portal, User App, Driver app) must react to
+- the plans in `docs/plans/` for unbuilt work you touch (a plan is deleted
+  once its feature is built; its rules then live in the contracts)
 - `docs/work/active/` and any overlapping work item before changing a shared
   responsibility
 
-`docs/README.md` is the documentation index. Keep the canonical contract,
-educational/integration guidance, plan, project state, changelog, and any
-relevant ADR synchronized with actual behaviour. Do not claim verification that
-was not run. Run `./scripts/verify-docs.ps1` after meaningful documentation,
+`docs/README.md` is the documentation index. Documentation describes the
+system as it is today: keep the canonical contract, educational/integration
+guidance, plan, and any relevant ADR synchronized with actual behaviour, and
+rewrite stale statements instead of appending dated status logs. Release and
+change history lives in Git and in archived work items, not in descriptive
+docs. Do not claim verification that was not run. Run `./scripts/verify-docs.ps1` after meaningful documentation,
 route, or configuration changes (use PowerShell where it is available; report
 its absence separately).
 
@@ -140,6 +140,9 @@ its absence separately).
   narrowly scoped work item for meaningful work, list claimed surfaces, and
   coordinate genuine overlap rather than independently changing the same
   contract, invariant, or migration. Move completed items to `archive/`.
+- Treat `main` and `anubhab-work` as the authoritative lines unless the human
+  explicitly changes that decision. A contributor branch may lag; do not
+  overwrite, merge, delete, or publish it without explicit instruction.
 - Inspect `git status --short` before editing. Preserve unrelated user changes.
   Use explicit file lists for staging only when a commit is explicitly
   requested; never use broad staging by default.

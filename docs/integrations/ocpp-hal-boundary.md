@@ -292,7 +292,12 @@ non-terminal stop states (`NONE`, `PERSISTED`, `PENDING_DELIVERY`,
 `DELIVERY_ATTEMPTED`, `OCPP_ACCEPTED`, `OCPP_REJECTED`, and
 `AMBIGUOUS`, and `RECONCILIATION_REQUIRED`) as ordinary active evidence.
 `AMBIGUOUS` means delivery outcome remains unresolved; it neither completes
-the CMS session nor changes its occupancy or financial state. `COMPLETED`
+the CMS session nor changes its occupancy or financial state. Since HAL's
+stop re-arm (ADR 0018 rule 23), a STOP command may move `AMBIGUOUS` ->
+`PERSISTED` -> `OCPP_ACCEPTED` through ordinary `command.updated` facts after
+the charger reconnects; CMS keeps the session `STOP_PENDING` and settles once
+on `transaction.completed` (pinned by
+`TestStopRearmedByHALKeepsSessionStopPendingWithPostgreSQL`). `COMPLETED`
 without a timestamp, any unknown state without a timestamp, or a timestamp
 paired with a non-`COMPLETED` state is malformed terminal evidence. A completed
 snapshot also requires final meter evidence at or above the start meter and a

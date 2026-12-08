@@ -38,6 +38,7 @@ type Service struct {
 	completionMaterializer    CompletionMaterializer
 	completionObserver        CompletionReconciliationObserver
 	settlementReconciler      SettlementReconciler
+	stuckSessionCloser        StuckSessionCloser
 	startReconcileAfter       time.Duration
 	observer                  workerobs.Observer
 	workerName                string
@@ -107,6 +108,10 @@ type StopCommandAbsentHandler func(context.Context, uuid.UUID) error
 type StopCommandReconciler func(context.Context, uuid.UUID, Command) error
 type SettlementReconciler func(context.Context, int) error
 
+// StuckSessionCloser closes, in bounded batches, sessions whose charger is
+// offline and silent past the CPO timeout.
+type StuckSessionCloser func(context.Context, int) error
+
 // ErrCommandNotFound is returned only when HAL's exact CMS command lookup
 // responds with HTTP 404. It is authoritative absence, not a transport error.
 var ErrCommandNotFound = errors.New("HAL command not found")
@@ -168,6 +173,15 @@ func (service *Service) WithCompletionReconciliationObserver(observer Completion
 	service.completionObserver = observer
 	return service
 }
+
+// WithStuckSessionCloser registers the business close of sessions whose
+// charger is offline and silent (ADR 0018 rule 21). It runs in every
+// reconciliation pass.
+func (service *Service) WithStuckSessionCloser(closer StuckSessionCloser) *Service {
+	service.stuckSessionCloser = closer
+	return service
+}
+
 func (service *Service) WithSettlementReconciler(reconciler SettlementReconciler) *Service {
 	service.settlementReconciler = reconciler
 	return service
@@ -492,10 +506,21 @@ func (service *Service) ReconcilePending(ctx context.Context, limit int) error {
 	if err := service.reconcileMaterializedSessions(ctx, limit); err != nil {
 		return err
 	}
-	if service.settlementReconciler != nil {
-		return service.settlementReconciler(ctx, limit)
+	// The stuck-session close runs after HAL was asked about every open
+	// session, so a real completion always wins over a CMS close. Its error is
+	// kept apart: settlement reconciliation still runs.
+	var closeErr error
+	if service.stuckSessionCloser != nil {
+		if err := service.stuckSessionCloser(ctx, limit); err != nil {
+			closeErr = fmt.Errorf("close stuck charging sessions: %w", err)
+		}
 	}
-	return nil
+	if service.settlementReconciler != nil {
+		if err := service.settlementReconciler(ctx, limit); err != nil {
+			return errors.Join(closeErr, err)
+		}
+	}
+	return closeErr
 }
 
 // reconcileMaterializedSessions reads only known HAL transaction identities.
@@ -551,6 +576,10 @@ func (service *Service) reconcileMaterializedSessions(ctx context.Context, limit
 	return nil
 }
 
+// closedSessionCompletionPollWindow is how long HAL is still asked for the
+// completion of a session CMS closed before its charger confirmed the end.
+const closedSessionCompletionPollWindow = 7 * 24 * time.Hour
+
 // claimMaterializedSessionReconciliationBatch advances one durable cursor
 // under a row lock, then returns at most limit open sessions after that cursor.
 // A second bounded range wraps to the beginning, so a fixed unresolved head
@@ -568,8 +597,12 @@ func (service *Service) claimMaterializedSessionReconciliationBatch(ctx context.
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&cursor, "name = ?", materializedSessionReconciliationCursor).Error; err != nil {
 			return fmt.Errorf("lock materialized-session reconciliation cursor: %w", err)
 		}
+		// Open sessions, plus sessions CMS closed in the last 7 days whose
+		// charger has not yet reported the end (ADR 0018 rule 22): HAL also
+		// pushes that completion, this poll is the safety net.
+		closedSince := now.Add(-closedSessionCompletionPollWindow)
 		eligible := func(query *gorm.DB) *gorm.DB {
-			return query.Where("status IN ? AND end_time IS NULL AND hal_transaction_id IS NOT NULL", []string{"ACTIVE", "STOP_PENDING", "RECONCILIATION_REQUIRED"})
+			return query.Where("hal_transaction_id IS NOT NULL AND ((status IN ? AND end_time IS NULL) OR (closed_by IS NOT NULL AND late_status IS NULL AND closed_at >= ?))", []string{"ACTIVE", "STOP_PENDING", "RECONCILIATION_REQUIRED"}, closedSince)
 		}
 		first := eligible(tx.Session(&gorm.Session{NewDB: true})).Order("id ASC").Limit(limit)
 		if cursor.LastSessionID != nil {

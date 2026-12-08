@@ -1,19 +1,11 @@
 # CMS Schema
 
-## 2026-11-27 - CoW Run 2B local source and focused PostgreSQL 17 acceptance; VPS2 pending
-
-- **Verified by owner on Windows:** exact 16-path CoW Run 2B candidate at base `4ba588c8324bddc3a2f06405eae0eb075d403422` passed Go 1.25.3 full tests (`-p 1 -count=1`), vet, build, PowerShell documentation verifier, Gin/OpenAPI route-parity test and `git diff --check`. The submitted output ended `RUN2B_SOURCE_GATES=PASS`.
-- **Disposable database:** the checked runner reported a new private localhost-only PostgreSQL 17 cluster; all 80 migration records through `000082`, migration replay, four required focused integration tests, checks/tenant FK, legacy nulls and version semantics, invalid direct SQL rejection, guarded DOWN refusal and private-cluster removal all passed. User output ended `COW_RUN2B_PG17_ACCEPTANCE=PASS`. Detailed local `SUMMARY.json`/step logs have not been independently inspected here.
-- The existing `vehicles` table/five customer routes are extended additively with nullable customer-declared EV charging metadata and a positive `version`; saved and temporary CoW vehicle snapshots copy declarations independently. No fabricated charger compatibility, new customer vehicle registry, ServiceJob, HAL action or new HTTP operation. Existing customer/CPO tenant authority preserved.
-- **Not VPS2 verified:** migration `000082` has not run on the populated PostgreSQL 19 development database, the new binary has not been deployed, and authenticated customer HTTP E2E, parallel PATCH-race stress, physical charger/HAL, SMTP and longer-running worker/recovery evidence remain separate. The 26 Nov Run 1/2A VPS2 release remains the last documented live state.
-- Contract: `docs/contracts/api/cow-customer-vehicle-compatibility.md`; source work item: `docs/work/archive/WI-20261127-cow-run2b-vehicle-compatibility.md`. Git publication and VPS2 activation require separate explicit approval and verification.
-
-
-## Historical Run 1/2A schema (migrations 000080 and 000081, through commit `77d2d85885d2fa4db8559ccbeb7c8049a0d9f974`)
+## CoW module grant, addresses and vehicle compatibility (migrations 000080 to 000082)
 
 - `000080`: `cpo_module_entitlements` stores the CPO-scoped `cow` enabled state, optimistic version, reason/actor/timestamp. Absent row means disabled/version 0. `cpo_module_entitlement_events` preserves real transitions by (CPO,module,version); Platform audit is transactionally coupled. Rollback refuses deletion of recorded grant history.
 - `000081`: `cow_customer_addresses` has composite (CPO,customer) ownership FK, bounded location/instruction fields, optional paired coordinates, `is_active`, `is_default`, positive version, and timestamps. A partial unique index `uq_cow_customer_addresses_active_default` permits **at most one** active default per CPO/customer; serialized customer-row locking supports default promotion on removal. Delete is soft. DOWN refuses destructive loss of saved addresses.
-- The existing `vehicles` table and customer credential system remain authoritative. `BuildCowServiceContext` validates and copies saved/temporary vehicle/address inputs into an internal response; it does not persist jobs or modify saved master data. These migrations passed fresh isolated PG17 tests through `000081` on the owner's machine, but no live VPS2/populated-schema verification is claimed. Details: [grant](contracts/api/cow-module-entitlement.md), [address](contracts/api/cow-customer-service-addresses.md).
+- `000082`: the existing `vehicles` table and five customer routes are extended additively with nullable customer-declared EV charging metadata and a positive `version`; saved and temporary CoW vehicle snapshots copy declarations independently. No fabricated charger compatibility, new customer vehicle registry, ServiceJob, HAL action or new HTTP operation. Existing customer/CPO tenant authority preserved.
+- The existing `vehicles` table and customer credential system remain authoritative. `BuildCowServiceContext` validates and copies saved/temporary vehicle/address inputs into an internal response; it does not persist jobs or modify saved master data. Details: [grant](contracts/api/cow-module-entitlement.md), [address](contracts/api/cow-customer-service-addresses.md).
 
 ## Customer-to-CPO support (migrations 72, 73, and 74)
 
@@ -532,7 +524,7 @@ loopback-only PostgreSQL 17 database. The full CPO lifecycle test covered
 creation correlation, search/cursor behavior, profile replacement, reasoned
 idempotent lifecycle change, administrator replacement, targeted session
 revocation, credential-free resend, and platform-session isolation.
-# 2026-09-22 rating projections
+## Rating projections
 
 Charger rating projections are not persisted columns. They are read-time
 `AVG(customer_ratings.overall_rating)` and `COUNT(*)` over session-owned rows,
@@ -540,46 +532,54 @@ tenant-scoped by `cpo_id` and `charger_id`. Migration 71's
 `idx_customer_ratings_charger (cpo_id, charger_id)` supports that bounded
 relation; no migration was added for the rating discovery/history release.
 
-## 2026-12-01 CoW commercial C1 candidate migration 000083
+## CoW commercial C1 (migration 000083)
 
-Additive `cow_plan_addon_offerings` and events; `cow_subscription_addon_proposals` and events. The first is constrained to draft parent Plan versions; published child offerings are immutable, including late INSERT. The second is bound to the existing parent subscription's exact CPO, plan version and period sequence, and does not automatically roll over. Both use CAS versions and append-only events. No existing Plan/Subscription or CoW technical-grant columns change. DOWN refuses loss of any written offering/proposal/event. This is proposed source, not evidence that migration 000083 ran on any database. See `contracts/api/cow-commercial-addon-foundation.md`.
+Additive `cow_plan_addon_offerings` and events; `cow_subscription_addon_proposals` and events. The first is constrained to draft parent Plan versions; published child offerings are immutable, including late INSERT. The second is bound to the existing parent subscription's exact CPO, plan version and period sequence, and does not automatically roll over. Both use CAS versions and append-only events. No existing Plan/Subscription or CoW technical-grant columns change. DOWN refuses loss of any written offering/proposal/event. See `contracts/api/cow-commercial-addon-foundation.md`.
 
-## 2026-12-02 CoW Driver login plane candidate migration 000084
+## CoW Driver login plane (migration 000084)
 
 Additive `cow_driver_accounts` (unique `(cpo_id, email)`), `cow_driver_signup_challenges`, `cow_driver_auth_challenges`, `cow_driver_auth_sessions`, `cow_driver_auth_refresh_tokens`; `chk_mail_outbox_template` widened by `DRIVER_SIGNUP_OTP`, `DRIVER_LOGIN_OTP`, `DRIVER_PASSWORD_RESET_OTP`. One open challenge per signup identity or Driver/purpose (partial unique indexes); closed signup challenges keep no password hash. No existing table changes. DOWN refuses while Driver data or Driver mail intents exist. See `contracts/api/cow-driver-authentication.md`.
 
-## 2026-12-02 CoW Driver applications candidate migration 000085
+## CoW Driver applications (migration 000085)
 
 Additive `cow_driver_applications` (versioned head row; FK `(cpo_id, driver_id)` to `cow_driver_accounts`; one open application per Driver via partial unique index on non-REJECTED/WITHDRAWN rows; unique `(cpo_id, driver_id, attempt_no)`; CHECKs for completeness after submission, reviewer on review statuses, decider on decisions, reason on ACTION_REQUIRED/REJECTED) and `cow_driver_application_events` (append-only via trigger, unique `(application_id, version)`, actor DRIVER xor CPO_STAFF). DOWN refuses while any row exists.
 
-## 2026-12-02 CoW Driver documents candidate migration 000086
+## CoW Driver documents (migration 000086)
 
 Additive `cow_driver_documents`: one row per (application, doc_type) with FK `(cpo_id, application_id)` to `cow_driver_applications`; doc_type DRIVING_LICENCE, EPIC, AADHAAR, PAN; status UPLOADED, VERIFIED, REJECTED with reviewer and reason CHECKs; per-type number CHECK (Aadhaar: `aadhaar_last4` only, `document_number` must be NULL; licence needs `expiry_date`); front file required, back optional, each with content type (JPEG, PNG, PDF), size up to 5 MiB, SHA-256, storage key and the encryption key ID. File bytes live encrypted on disk, not in the database. DOWN refuses while any row exists.
 
-## 2026-12-02 CoW Driver duty candidate migration 000087
+## CoW Driver duty (migration 000087)
 
 Additive `cow_driver_workforce` (PK `(cpo_id, driver_id)`, FK to `cow_driver_accounts` and `(cpo_id, application_id)` to `cow_driver_applications`; status ACTIVE or SUSPENDED with suspension CHECK; version), `cow_driver_duty_sessions` (one open shift per Driver by partial unique index; `max_end_at` within 24 h of start; end reason and actor CHECKs) and `cow_duty_policies` (one row per CPO, 60 to 1440 minutes). UP backfills Drivers with an APPROVED application as ACTIVE. DOWN refuses once any shift or policy exists or a roster row changed.
 
-## 2026-12-03 CoW fleet and Zones candidate migration 000088
+## CoW fleet and Zones (migration 000088)
 
 `chargers` gains `deployment_mode` (NOT NULL DEFAULT 'FIXED', CHECK FIXED/MOBILE) and `chk_chargers_mobile_unassigned` (MOBILE implies `hub_id IS NULL` and not customer-visible). Additive `cow_zones` (versioned head; FK `(cpo_id, gst_id)` to `gsts`; radius 100 to 200000 m; unique name per CPO case-insensitive and unique circle), `cow_zone_versions` (PK `(zone_id, version)`), `cow_service_vehicles` (registration `^[A-Z0-9]{6,12}$` unique per CPO among non-retired; ACTIVE/MAINTENANCE/RETIRED with reason and `retired_at` CHECKs), `cow_units` (FKs to vans, `chargers` and `cow_zones` by `(cpo_id, id)`; live-only partial unique van, charger and code; Zone/mode/assigned-at/assigned-by all-or-none; RETIRED has no Zone) and `cow_unit_history` (PK `(unit_id, version)`). DOWN refuses once any Zone, van or Unit exists or any charger is MOBILE.
 
-## 2026-12-03 CoW Unit position and battery candidate migration 000089
+## CoW Unit position and battery (migration 000089)
 
 Additive `cow_unit_telemetry` (append-only readings of a CoW Unit): `source` MANUAL_OPERATOR (with `recorded_by_user_id`) or DRIVER_APP (with `recorded_by_driver_id`, FK `(cpo_id, recorded_by_driver_id)` to `cow_driver_accounts`); `observed_at` and `recorded_at` (`observed_at <= recorded_at + 2 minutes`); optional position (`latitude`, `longitude`, `accuracy_meters`, all-or-none, not `0,0`) with the covering Zone (`zone_id`, `zone_version`, FKs to `cow_zones` and `cow_zone_versions`); optional battery (`battery_percent` 0 to 100, `battery_kwh` 0 to `battery_capacity_kwh`, all-or-none); at least one of the two; optional `note`. FK `(cpo_id, unit_id)` to `cow_units`. Indexes for history and for latest position / latest battery. No existing table changes. DOWN refuses once any reading exists.
 
-## 2026-12-03 CoW Driver-to-Unit assignment candidate migration 000090
+## CoW Driver-to-Unit assignment (migration 000090)
 
 Additive `cow_unit_driver_assignments`: `unit_id` (FK `(cpo_id, unit_id)` to `cow_units`), `driver_id` (FK `(cpo_id, driver_id)` to `cow_driver_workforce`), `assigned_at`, `assigned_by_user_id`, optional `note`; ended rows carry `ended_at`, `end_reason` (`UNASSIGNED` with `ended_by_user_id`, `UNIT_RETIRED`, `DRIVER_SUSPENDED`) and optional `end_note`. Partial unique indexes keep one live (`ended_at IS NULL`) row per Unit and per Driver. DOWN refuses once any row exists.
 
-## 2026-12-04 CoW Zone pricing candidate migration 000091
+## CoW Zone pricing (migration 000091)
 
 Additive `cow_zone_price_sheets` (one per Zone + channel FIXED/ROAMING + optional `user_group_id`; partial unique indexes for the default and each group; default always ACTIVE), `cow_zone_price_versions` (immutable, `effective_from`, `price_type`/`units` shape CHECK, ROAMING energy-only CHECK, `transport_fee`/`visit_fee` only on ROAMING defaults), `cow_zone_price_slabs` (`from_meters`, nullable `to_meters`, `minimum_charge`), `cow_roaming_policies` (CPO-wide `zone_id` NULL always ACTIVE, or Zone override) and `cow_roaming_policy_versions`. `tariffs` is unchanged. DOWN refuses once any sheet or policy exists.
 
-## 2026-12-04 Charger usage scope migration 000092
+## Charger usage scope (migration 000092)
 
 `chargers.usage_scope varchar(10) NOT NULL DEFAULT 'ANY'` with `chk_chargers_usage_scope` (ANY, HUB_ONLY, COW_ONLY), `chk_chargers_usage_scope_hub_only` (HUB_ONLY is never MOBILE) and `chk_chargers_usage_scope_cow_only` (COW_ONLY has no hub and is never customer-visible), plus partial index `ix_chargers_cpo_usage_scope`. Every existing row becomes ANY. DOWN refuses once any charger is tagged HUB_ONLY or COW_ONLY. See `contracts/api/charger-usage-scope.md`.
 
-## 2026-12-04 CoW Fixed charging migration 000093
+## CoW Fixed charging (migration 000093)
 
 `chargers_active_requires_hub` becomes `status <> 'ACTIVE' OR hub_id IS NOT NULL OR deployment_mode = 'MOBILE'`. `charging_start_intents`: `tariff_id` nullable; new `charging_site_kind varchar(16) NOT NULL DEFAULT 'HUB'` (HUB, COW_ZONE), `cow_unit_id`, `cow_zone_id`, `cow_zone_version`, `cow_price_sheet_id`, `cow_price_version`, `service_location_snapshot jsonb`; `chk_charging_start_intents_site_shape` (HUB: tariff set, CoW fields NULL; COW_ZONE: tariff NULL, every CoW field set, object snapshot); tenant FKs to `cow_units`, `cow_zones`, `cow_zone_price_sheets`; index `ix_charging_start_intents_cow_unit`. `charging_sessions.tariff_id` nullable with `chk_charging_sessions_tariff_or_intent`. DOWN refuses once a COW_ZONE intent, a NULL-tariff session or an ACTIVE hubless charger exists. See `contracts/api/cow-fixed-charging.md`.
+
+## Negative wallet balance (migration 000094)
+
+Drops `chk_wallets_balance` (`balance >= 0`) so a charging session that cost more than its wallet hold is debited in full and the wallet may go negative (ADR 0018 rule 19). Only charging settlement debits a wallet; Razorpay recharge only credits it. A negative balance refuses new starts through the existing CPO minimum-balance check. DOWN refuses while any wallet balance is negative.
+
+## Stuck-session close (migration 000095)
+
+`charging_sessions` gains `last_hal_fact_at` (CMS clock of the last accepted start, meter or SoC fact; open rows backfilled from the newest of start, meter and SoC times), the close record `closed_by` (AUTO_STUCK, CUSTOMER, CPO_STAFF), `closed_at`, `close_reason`, `closed_by_actor_id`, `close_timeout_minutes`, and what the charger reported after a CMS close: `late_meter_stop_wh`, `late_completed_at`, `late_amount`, `late_status` (CONFIRMED_NO_EXTRA, BILLED, RECONCILIATION_REQUIRED, LOWER_METER). CHECKs keep the close record all-or-none and late values only on closed rows. Partial indexes `idx_charging_sessions_stuck_scan` (open sessions by `last_hal_fact_at`) and `idx_charging_sessions_closed_unconfirmed`. `settings.stuck_session_timeout_minutes integer NOT NULL DEFAULT 30` with `chk_settings_stuck_session_timeout` (10 to 240). DOWN refuses once any session was closed by CMS (ADR 0018 rules 21 and 22).

@@ -394,7 +394,23 @@ type ChargingSession struct {
 	// SettledAt is set only by the authoritative transaction that first makes
 	// the commercial session final. It is intentionally distinct from end_time
 	// and updated_at so downstream rollout policy never guesses finality.
-	SettledAt          *time.Time          `gorm:"type:timestamptz" json:"settled_at,omitempty"`
+	SettledAt *time.Time `gorm:"type:timestamptz" json:"settled_at,omitempty"`
+	// LastHALFactAt is when CMS last accepted a charger fact (start, meter or
+	// SoC) for the session, on the CMS clock. Stuck-session silence is
+	// measured from it (ADR 0018 rule 21).
+	LastHALFactAt *time.Time `gorm:"column:last_hal_fact_at;type:timestamptz" json:"last_hal_fact_at,omitempty"`
+	// ClosedBy is set only when CMS ended the session before the charger
+	// confirmed it: AUTO_STUCK, CUSTOMER or CPO_STAFF.
+	ClosedBy            *string    `gorm:"type:varchar(16)" json:"closed_by,omitempty"`
+	ClosedAt            *time.Time `gorm:"type:timestamptz" json:"closed_at,omitempty"`
+	CloseReason         *string    `gorm:"type:varchar(200)" json:"close_reason,omitempty"`
+	ClosedByActorID     *uuid.UUID `gorm:"type:uuid" json:"closed_by_actor_id,omitempty"`
+	CloseTimeoutMinutes *int       `gorm:"type:integer" json:"close_timeout_minutes,omitempty"`
+	// Late* record what the charger reported after a CMS close (rule 22).
+	LateMeterStopWh    *int64              `gorm:"type:bigint" json:"late_meter_stop_wh,omitempty"`
+	LateCompletedAt    *time.Time          `gorm:"type:timestamptz" json:"late_completed_at,omitempty"`
+	LateAmount         *decimal.Decimal    `gorm:"type:numeric(14,2)" json:"late_amount,omitempty"`
+	LateStatus         *string             `gorm:"type:varchar(32)" json:"late_status,omitempty"`
 	WalletTransactions []WalletTransaction `gorm:"foreignKey:SessionID" json:"wallet_transactions,omitempty"`
 	Payment            *Payment            `gorm:"foreignKey:SessionID" json:"payment,omitempty"`
 	Ratings            []CustomerRating    `gorm:"foreignKey:SessionID" json:"ratings,omitempty"`

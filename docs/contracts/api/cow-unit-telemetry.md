@@ -1,6 +1,6 @@
 # CoW Unit position and battery (CoW slice 6)
 
-Status: CPO HTTP routes implemented in `src/cowfleet/staff_router.go` (4 operations). Migration `000089_cow_unit_telemetry`.
+Status: live. CPO HTTP routes in `src/cowfleet/staff_router.go` (4 operations). Migration `000089_cow_unit_telemetry`.
 Package: `src/cowfleet` (`telemetry.go`). No existing table or route changes.
 
 ## Rules (owner, 2026-12-02 and 2026-12-03)

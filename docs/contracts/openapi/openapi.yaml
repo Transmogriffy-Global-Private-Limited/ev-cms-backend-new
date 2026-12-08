@@ -1165,7 +1165,7 @@ paths:
       tags: [CPO Operations - CoW Fleet]
       operationId: updateCPOCowUnit
       summary: Update a CoW unit's configuration
-      description: "Requires `cow.fleet.manage`, an active CPO, and an enabled CoW module grant. Errors: 400 `invalid_request`, `invalid_expected_version`, `invalid_unit_code`, `invalid_vehicle_id`, `invalid_charger_id`, `invalid_battery_capacity`, `invalid_reason`; 404 `unit_not_found`, `vehicle_not_found`, `charger_not_found`; 409 `unit_version_conflict`, `version_exhausted`, `unit_retired`, `unit_unchanged`, `vehicle_retired`, `vehicle_in_unit`, `charger_has_hub`, `charger_decommissioned`, `charger_hub_only`, `charger_in_unit`, `unit_code_taken`."
+      description: "Requires `cow.fleet.manage`, an active CPO, and an enabled CoW module grant. Errors: 400 `invalid_request`, `invalid_expected_version`, `invalid_unit_code`, `invalid_vehicle_id`, `invalid_charger_id`, `invalid_battery_capacity`, `invalid_reason`; 404 `unit_not_found`, `vehicle_not_found`, `charger_not_found`; 409 `unit_version_conflict`, `version_exhausted`, `unit_retired`, `unit_unchanged`, `vehicle_retired`, `vehicle_in_unit`, `charger_has_hub`, `charger_decommissioned`, `charger_hub_only`, `charger_in_unit`, `unit_code_taken`, `unit_busy`. Any edit is refused while the Unit is busy, and a charger swap also while the new charger has an unfinished session. `unit_busy` means the Unit's charger has an unfinished charging session (start in progress, ACTIVE, STOP_PENDING or RECONCILIATION_REQUIRED); retry after it finishes."
       security: [{BearerAuth: [], CPOAppID: []}]
       parameters:
         - name: unit_id
@@ -1217,7 +1217,7 @@ paths:
       tags: [CPO Operations - CoW Fleet]
       operationId: setCPOCowUnitStatus
       summary: Switch a CoW unit between ACTIVE and MAINTENANCE
-      description: "Requires `cow.fleet.maintenance`, an active CPO, and an enabled CoW module grant. Errors: 400 `invalid_request`, `invalid_expected_version`, `invalid_status`, `invalid_reason`; 404 `unit_not_found`; 409 `unit_version_conflict`, `version_exhausted`, `unit_retired`, `invalid_unit_transition`."
+      description: "Requires `cow.fleet.maintenance`, an active CPO, and an enabled CoW module grant. Errors: 400 `invalid_request`, `invalid_expected_version`, `invalid_status`, `invalid_reason`; 404 `unit_not_found`; 409 `unit_version_conflict`, `version_exhausted`, `unit_retired`, `invalid_unit_transition`, `unit_busy` (only the move into MAINTENANCE; back to ACTIVE is always allowed). `unit_busy` means the Unit's charger has an unfinished charging session (start in progress, ACTIVE, STOP_PENDING or RECONCILIATION_REQUIRED); retry after it finishes."
       security: [{BearerAuth: [], CPOAppID: []}]
       parameters:
         - name: unit_id
@@ -1243,7 +1243,7 @@ paths:
       tags: [CPO Operations - CoW Fleet]
       operationId: retireCPOCowUnit
       summary: Permanently retire a CoW unit
-      description: "Requires `cow.fleet.manage`, an active CPO, and an enabled CoW module grant. Errors: 400 `invalid_request`, `invalid_expected_version`, `invalid_reason`; 404 `unit_not_found`; 409 `unit_version_conflict`, `version_exhausted`, `unit_retired`."
+      description: "Requires `cow.fleet.manage`, an active CPO, and an enabled CoW module grant. Errors: 400 `invalid_request`, `invalid_expected_version`, `invalid_reason`; 404 `unit_not_found`; 409 `unit_version_conflict`, `version_exhausted`, `unit_retired`, `unit_busy`. `unit_busy` means the Unit's charger has an unfinished charging session (start in progress, ACTIVE, STOP_PENDING or RECONCILIATION_REQUIRED); retry after it finishes."
       security: [{BearerAuth: [], CPOAppID: []}]
       parameters:
         - name: unit_id
@@ -1269,7 +1269,7 @@ paths:
       tags: [CPO Operations - CoW Fleet]
       operationId: assignCPOCowUnitZone
       summary: Assign a CoW unit to an active zone
-      description: "Requires `cow.fleet.assign`, an active CPO, and an enabled CoW module grant. Errors: 400 `invalid_request`, `invalid_expected_version`, `invalid_zone_id`, `invalid_operating_mode`, `invalid_reason`; 404 `unit_not_found`, `zone_not_found`; 409 `unit_version_conflict`, `version_exhausted`, `unit_retired`, `unit_not_active`, `zone_not_active`, `zone_mode_not_ready`, `unit_unchanged`. `zone_mode_not_ready` means the Zone has no Zone price in force for that operating_mode (ROAMING also needs a Roaming policy); see GET pricing-readiness."
+      description: "Requires `cow.fleet.assign`, an active CPO, and an enabled CoW module grant. Errors: 400 `invalid_request`, `invalid_expected_version`, `invalid_zone_id`, `invalid_operating_mode`, `invalid_reason`; 404 `unit_not_found`, `zone_not_found`; 409 `unit_version_conflict`, `version_exhausted`, `unit_retired`, `unit_not_active`, `zone_not_active`, `zone_mode_not_ready`, `unit_unchanged`, `unit_busy`. `zone_mode_not_ready` means the Zone has no Zone price in force for that operating_mode (ROAMING also needs a Roaming policy); see GET pricing-readiness. `unit_busy` means the Unit's charger has an unfinished charging session (start in progress, ACTIVE, STOP_PENDING or RECONCILIATION_REQUIRED); retry after it finishes."
       security: [{BearerAuth: [], CPOAppID: []}]
       parameters:
         - name: unit_id
@@ -1295,7 +1295,7 @@ paths:
       tags: [CPO Operations - CoW Fleet]
       operationId: unassignCPOCowUnitZone
       summary: Remove a CoW unit from its assigned zone
-      description: "Requires `cow.fleet.assign`, an active CPO, and an enabled CoW module grant. Errors: 400 `invalid_request`, `invalid_expected_version`, `invalid_reason`; 404 `unit_not_found`; 409 `unit_version_conflict`, `version_exhausted`, `unit_retired`, `unit_not_in_zone`."
+      description: "Requires `cow.fleet.assign`, an active CPO, and an enabled CoW module grant. Errors: 400 `invalid_request`, `invalid_expected_version`, `invalid_reason`; 404 `unit_not_found`; 409 `unit_version_conflict`, `version_exhausted`, `unit_retired`, `unit_not_in_zone`, `unit_busy`. `unit_busy` means the Unit's charger has an unfinished charging session (start in progress, ACTIVE, STOP_PENDING or RECONCILIATION_REQUIRED); retry after it finishes."
       security: [{BearerAuth: [], CPOAppID: []}]
       parameters:
         - name: unit_id
@@ -9138,7 +9138,7 @@ paths:
       tags: [App Charging]
       operationId: startCustomerCharging
       summary: Create a durable charging start intent
-      description: Creates the CMS tariff/tax snapshot, affordability reservation, one-use credential, and durable HAL command identity only after exact charger/connector mapping synchronization succeeds. A new start is commercially blocked with `403 cpo_subscription_expired` when the CPO subscription is explicitly expired or its current period has elapsed. A same-customer retry of an existing active intent remains readable. A new start is admitted only when the committed CMS live-operations projection reports the requested connector as `AVAILABLE` and `FRESH`; `409 connector_not_available` is expected when that projection or a competing active intent prevents admission. After the CPO minimum-balance check, tariff/GST affordability and the HAL Wh limit use `wallet balance - CPO wallet buffer`; `409 wallet_minimum_balance_not_met` means the balance is below the configured minimum, while `409 insufficient_wallet_balance` means no positive affordable session remains. `RECONCILIATION_REQUIRED` means an invoked HAL start command has an unresolved delivery outcome; an exact command lookup that returns 404 terminalizes that start, releases its held reservation, and permits a fresh retry. `202` is not proof that charging started; only a later HAL `transaction.started` fact materializes a session. The same route starts a CoW Unit's charger in FIXED mode (charger ID from the Unit's QR). Price and GST then come from the Zone FIXED sheet, the limit and wallet rules are the hub ones, and `409 cow_unit_not_available` (the message names the failing Unit rule) or `409 zone_gst_unavailable` refuse a start when the Unit is not ready or the Zone has no GST profile.
+      description: Creates the CMS tariff/tax snapshot, affordability reservation, one-use credential, and durable HAL command identity only after exact charger/connector mapping synchronization succeeds. A new start is commercially blocked with `403 cpo_subscription_expired` when the CPO subscription is explicitly expired or its current period has elapsed. A same-customer retry of an existing active intent on the same connector remains readable. One customer account may have only one open start or session at a time (open = an unmaterialized REQUESTED, ACCEPTED_FOR_DELIVERY, PROTOCOL_ACKNOWLEDGED or RECONCILIATION_REQUIRED start, or an ACTIVE, STOP_PENDING or RECONCILIATION_REQUIRED session); a start on any other connector is then refused with `409 charging_session_already_open` and creates nothing. A new start is admitted only when the committed CMS live-operations projection reports the requested connector as `AVAILABLE` and `FRESH`; `409 connector_not_available` is expected when that projection or a competing active intent prevents admission. After the CPO minimum-balance check, tariff/GST affordability and the HAL Wh limit use `wallet balance - CPO wallet buffer`; `409 wallet_minimum_balance_not_met` means the balance is below the configured minimum, while `409 insufficient_wallet_balance` means no positive affordable session remains. `RECONCILIATION_REQUIRED` means an invoked HAL start command has an unresolved delivery outcome; an exact command lookup that returns 404 terminalizes that start, releases its held reservation, and permits a fresh retry. `202` is not proof that charging started; only a later HAL `transaction.started` fact materializes a session. The same route starts a CoW Unit's charger in FIXED mode (charger ID from the Unit's QR). Price and GST then come from the Zone FIXED sheet, the limit and wallet rules are the hub ones, and `409 cow_unit_not_available` (the message names the failing Unit rule) or `409 zone_gst_unavailable` refuse a start when the Unit is not ready or the Zone has no GST profile.
       security: [{BearerAuth: []}]
       parameters: [{$ref: "#/components/parameters/CPOAppIDHeader"}]
       requestBody:
@@ -9152,7 +9152,7 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {description: "`cpo_app_id_mismatch`, wrong session plane, or `cpo_subscription_expired` for a new start.", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
         "404": {description: Customer charger or connector was not found.}
-        "409": {description: "`connector_not_available`, `wallet_minimum_balance_not_met`, or `insufficient_wallet_balance` prevents a new start; an active intent can also own the connector. CoW Unit chargers only: `cow_unit_not_available` or `zone_gst_unavailable`.", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "409": {description: "`connector_not_available`, `charging_session_already_open` (this customer already has an open start or session on another connector; one open session per account), `wallet_minimum_balance_not_met`, or `insufficient_wallet_balance` prevents a new start; an active intent can also own the connector. CoW Unit chargers only: `cow_unit_not_available` or `zone_gst_unavailable`.", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
         "503": {description: "`hal_unavailable` or `charger_mapping_unavailable`: HAL or the required exact charger mapping is temporarily unavailable; no active start intent is created for a preflight mapping failure.", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
 
   /api/v1/app/charging-start-intents/{start_intent_id}:
@@ -9260,6 +9260,27 @@ paths:
         "404": {description: Customer charging session was not found.}
         "409": {$ref: "#/components/responses/Conflict"}
         "503": {description: HAL charging service is unavailable.}
+
+  /api/v1/app/charging-sessions/{session_id}/close:
+    post:
+      tags: [App Charging]
+      operationId: closeCustomerChargingSession
+      summary: Close a charging session whose charger has gone silent
+      description: "For a session whose charger has sent nothing for it for at least 10 minutes (any charger state); before that the customer uses Stop (409 `session_not_closable`). CMS first makes sure HAL holds a stop for the transaction (an existing stop is looked up, otherwise one is sent as requester CUSTOMER, reason customer_close); without a HAL answer nothing is closed (503). The session then ends on the last accepted meter value at that reading's time and is settled at once, which frees the account for a new start. Extra energy the charger reports later is debited separately (see `close.late_status`). A session that already ended is returned unchanged. No request body."
+      security: [{BearerAuth: []}]
+      parameters:
+        - {$ref: "#/components/parameters/CPOAppIDHeader"}
+        - name: session_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "200": {description: Session closed (or already ended); the full customer projection with `close`., content: {application/json: {schema: {$ref: "#/components/schemas/ChargingSessionResponse"}}}}
+        "400": {description: "`invalid_session_id`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {description: Customer charging session was not found.}
+        "409": {description: "`session_not_closable`: the charger reported the session within the last 10 minutes, or the session is not a materialized charging session.", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "503": {description: "`hal_unavailable`: HAL did not answer; the session was not closed.", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
 
   /api/v1/app/charging-sessions/{session_id}/invoice:
     get:
@@ -11807,8 +11828,8 @@ components:
           format: uuid
         balance:
           type: string
-          pattern: "^[0-9]+\\.[0-9]{2}$"
-          description: Exact decimal rendered as a string.
+          pattern: "^-?[0-9]+\\.[0-9]{2}$"
+          description: Exact decimal rendered as a string. Negative when a charging session cost more than its wallet hold (the customer owes it; new starts are refused until a top-up clears it).
         currency:
           type: string
           pattern: "^[A-Z]{3}$"
@@ -11994,8 +12015,8 @@ components:
 
     CustomerChargeabilityReason:
       type: string
-      enum: [AVAILABLE, NO_CHARGEABLE_CONNECTOR, CPO_NOT_ACTIVE, COMMERCIAL_ADMISSION_BLOCKED, HAL_UNAVAILABLE, CHARGER_NOT_AVAILABLE, CONNECTOR_NOT_AVAILABLE, CHARGER_OFFLINE, CHARGER_STATE_UNKNOWN, CHARGER_STALE, CONNECTOR_STATE_UNKNOWN, CONNECTOR_STALE, CONNECTOR_FAULTED, START_IN_PROGRESS, CONNECTOR_OCCUPIED, MAPPING_UNAVAILABLE, NO_ELIGIBLE_TARIFF, UNSUPPORTED_TARIFF_PRICING, HUB_GST_UNAVAILABLE, WALLET_MINIMUM_BALANCE_NOT_MET, INSUFFICIENT_WALLET_BALANCE, UNIT_NOT_ACTIVE, UNIT_NOT_IN_FIXED_MODE, ZONE_NOT_ACTIVE, NO_DRIVER_ASSIGNED, DRIVER_NOT_ON_DUTY, UNIT_POSITION_MISSING, UNIT_POSITION_STALE, UNIT_OUTSIDE_ZONE, ZONE_GST_UNAVAILABLE]
-      description: Stable machine-readable explanation for the current customer chargeability decision. The UNIT_*, ZONE_*, NO_DRIVER_ASSIGNED and DRIVER_NOT_ON_DUTY values appear only for a CoW charger (GET /api/v1/app/cow/chargers/{charger_id}). It intentionally exposes no wallet amounts, tenant-private inventory, or diagnostics. CHARGER_OFFLINE is distinct from unknown or stale live evidence.
+      enum: [AVAILABLE, NO_CHARGEABLE_CONNECTOR, CPO_NOT_ACTIVE, COMMERCIAL_ADMISSION_BLOCKED, HAL_UNAVAILABLE, CHARGER_NOT_AVAILABLE, CONNECTOR_NOT_AVAILABLE, CHARGER_OFFLINE, CHARGER_STATE_UNKNOWN, CHARGER_STALE, CONNECTOR_STATE_UNKNOWN, CONNECTOR_STALE, CONNECTOR_FAULTED, START_IN_PROGRESS, CONNECTOR_OCCUPIED, MAPPING_UNAVAILABLE, NO_ELIGIBLE_TARIFF, UNSUPPORTED_TARIFF_PRICING, HUB_GST_UNAVAILABLE, WALLET_MINIMUM_BALANCE_NOT_MET, INSUFFICIENT_WALLET_BALANCE, CUSTOMER_SESSION_OPEN, UNIT_NOT_ACTIVE, UNIT_NOT_IN_FIXED_MODE, ZONE_NOT_ACTIVE, NO_DRIVER_ASSIGNED, DRIVER_NOT_ON_DUTY, UNIT_POSITION_MISSING, UNIT_POSITION_STALE, UNIT_OUTSIDE_ZONE, ZONE_GST_UNAVAILABLE]
+      description: Stable machine-readable explanation for the current customer chargeability decision. The UNIT_*, ZONE_*, NO_DRIVER_ASSIGNED and DRIVER_NOT_ON_DUTY values appear only for a CoW charger (GET /api/v1/app/cow/chargers/{charger_id}). It intentionally exposes no wallet amounts, tenant-private inventory, or diagnostics. CHARGER_OFFLINE is distinct from unknown or stale live evidence. CUSTOMER_SESSION_OPEN means this customer already has a charging start or session open on another connector (one open session per account); it is shown only where every charger, price and connector check passes, and it takes precedence over the wallet reasons.
 
     CustomerConnectorChargeability:
       type: object
@@ -12114,7 +12135,10 @@ components:
       required: [id, balance, usable_balance, minimum_recharge_amount, wallet_min_balance, wallet_buffer_min_balance, currency, updated_at]
       properties:
         id: {type: string, format: uuid}
-        balance: {type: string, pattern: "^[0-9]+(?:\\.[0-9]{1,2})?$"}
+        balance:
+          type: string
+          pattern: "^-?[0-9]+(?:\\.[0-9]{1,2})?$"
+          description: Exact decimal. Negative when a charging session cost more than its wallet hold; minimum_recharge_amount then includes the amount owed.
         usable_balance:
           type: string
           pattern: "^[0-9]+(?:\\.[0-9]{1,2})?$"
@@ -14845,6 +14869,7 @@ components:
         settlement_status: {type: string}
         stop_reason: {type: string, description: Legacy compatibility projection of the charger-reported OCPP stop reason when available.}
         stop: {$ref: "#/components/schemas/ChargingSessionStop"}
+        close: {$ref: "#/components/schemas/ChargingSessionClose"}
         charger: {$ref: "#/components/schemas/ChargingSessionCharger"}
         connector: {$ref: "#/components/schemas/ChargingSessionConnector"}
         pricing: {$ref: "#/components/schemas/ChargingSessionPricing"}
@@ -14918,6 +14943,7 @@ components:
         currency: {type: string, pattern: "^[A-Z]{3}$"}
         settlement_status: {type: string}
         stop: {$ref: "#/components/schemas/ChargingSessionStop"}
+        close: {$ref: "#/components/schemas/ChargingSessionClose"}
         initial_soc_percent: {type: string, pattern: "^[0-9]+(?:\\.[0-9]{1,3})?$", description: First actual SoC observed during the session; absent if no SoC was reported.}
         final_soc_percent: {type: string, pattern: "^[0-9]+(?:\\.[0-9]{1,3})?$", description: "Last observed SoC, not necessarily a stop-time observation."}
         soc_observed_at: {type: string, format: date-time, description: Timestamp of final_soc_percent.}
@@ -14997,6 +15023,19 @@ components:
         requested_initiator: {type: string, nullable: true, description: "Actor or automatic limit policy that requested a stop, when a stop request existed."}
         requested_reason: {type: string, nullable: true, description: "Machine-readable reason the stop was requested, when known."}
         ocpp_reason: {type: string, nullable: true, description: Charger-reported OCPP StopTransaction.reason; Remote alone does not identify the business reason.}
+
+    ChargingSessionClose:
+      type: object
+      additionalProperties: false
+      required: [closed_by, closed_at]
+      description: "Present only when CMS ended the session before its charger confirmed the end (ADR 0018 rules 21 and 22): AUTO_STUCK after the CPO's stuck-session timeout with the charger offline, CUSTOMER by the customer's close, CPO_STAFF by CPO staff. The bill is the last accepted meter value at that reading's time. The late fields appear once the charger reports its own end: BILLED means extra energy delivered after the close was debited from the wallet as its own ledger row (late_amount); CONFIRMED_NO_EXTRA and LOWER_METER debit nothing (no refund); RECONCILIATION_REQUIRED means the extra was recorded but not debited."
+      properties:
+        closed_by: {type: string, enum: [AUTO_STUCK, CUSTOMER, CPO_STAFF]}
+        closed_at: {type: string, format: date-time}
+        late_status: {type: string, enum: [CONFIRMED_NO_EXTRA, BILLED, RECONCILIATION_REQUIRED, LOWER_METER], nullable: true}
+        late_meter_stop_wh: {type: integer, format: int64, nullable: true}
+        late_completed_at: {type: string, format: date-time, nullable: true}
+        late_amount: {type: string, pattern: "^[0-9]+\\.[0-9]{2}$", nullable: true, description: Extra amount after the close; debited only when late_status is BILLED.}
 
     ChargingSessionCharger:
       type: object
@@ -16772,7 +16811,7 @@ components:
     CPOCowUnitView:
       type: object
       additionalProperties: false
-      required: [id, code, status, status_reason, battery_capacity_kwh, vehicle, charger, zone, operating_mode, zone_assigned_at, zone_assigned_by_user_id, version, allowed_actions, created_by_user_id, updated_by_user_id, created_at, updated_at, retired_at]
+      required: [id, code, status, status_reason, battery_capacity_kwh, vehicle, charger, zone, operating_mode, zone_assigned_at, zone_assigned_by_user_id, version, busy, allowed_actions, created_by_user_id, updated_by_user_id, created_at, updated_at, retired_at]
       properties:
         id: {type: string, format: uuid}
         code: {type: string}
@@ -16789,8 +16828,12 @@ components:
         zone_assigned_at: {type: string, format: date-time, nullable: true}
         zone_assigned_by_user_id: {type: string, format: uuid, nullable: true}
         version: {type: integer, format: int64}
+        busy:
+          type: boolean
+          description: "True while the Unit's charger has an unfinished charging session (ADR 0018 rule 2); never true for a RETIRED Unit. A snapshot: writes can still answer 409 unit_busy."
         allowed_actions:
           type: array
+          description: "Actions the Unit's state allows, without looking at the caller's permissions. While busy only SET_ACTIVE (on a MAINTENANCE Unit) stays."
           items: {type: string, enum: [UPDATE, SET_ACTIVE, SET_MAINTENANCE, RETIRE, ASSIGN_ZONE, UNASSIGN_ZONE]}
         created_by_user_id: {type: string, format: uuid}
         updated_by_user_id: {type: string, format: uuid}

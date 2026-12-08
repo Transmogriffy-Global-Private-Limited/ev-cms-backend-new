@@ -1,0 +1,8 @@
+# WI-20261207 One open charging session per customer account
+
+- Status: Done in code on `anubhab-claude` (owner merges to `main` and deploys to VPS2). Archived 2026-12-07.
+- ADR 0018 rule 24 (owner decision 2026-12-07, built before the overshoot slice).
+- Outcome: `POST /api/v1/app/charging/start` refuses a start on any connector with `409 charging_session_already_open` while the customer owns an open start intent (unmaterialized REQUESTED, ACCEPTED_FOR_DELIVERY, PROTOCOL_ACKNOWLEDGED, RECONCILIATION_REQUIRED) or an occupying session (ACTIVE, STOP_PENDING, RECONCILIATION_REQUIRED). The check runs inside the start transaction after the same-connector replay and connector-occupancy checks and before the wallet checks; the CPO and wallet row locks serialize a customer's starts. Customer chargeability reports `CUSTOMER_SESSION_OPEN` on connectors that pass every charger, pricing and connector check, ahead of the wallet reasons; the charger-level reason is `CUSTOMER_SESSION_OPEN` when that is why no connector can charge.
+- Owner decisions: applies to every CPO and charger (Hub and CoW), no setting; stuck RECONCILIATION_REQUIRED rows also block (cleared later by stuck-session close); chargeability gets the new reason.
+- Claimed surfaces: `src/customerauth/charging.go` (`customerHasOpenCharging`, start guard), `src/customerauth/chargeability.go`, test `src/customerauth/charging_one_open_session_integration_test.go`; docs: OpenAPI start 409 text and `CustomerChargeabilityReason` enum (no new operations), `frontend-integration.md`, `cpo-hal-operational-capability-manual.md`, ADR 0018 rule 24, `DEVELOPMENT_PLAN.md`.
+- Non-goals: no migration, no HAL change, no error-envelope change (the 409 carries no session id; the app uses its live-session list).

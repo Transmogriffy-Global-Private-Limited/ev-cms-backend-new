@@ -443,6 +443,7 @@ func materializedChargingSession(intent models.ChargingStartIntent, ocppID int64
 		TariffSnapshot:   intent.TariffSnapshot,
 		TaxSnapshot:      intent.TaxSnapshot,
 		Status:           constants.SessionStatusActive,
+		LastHALFactAt:    &now,
 		CreatedAt:        now,
 		UpdatedAt:        now,
 	}
@@ -474,7 +475,8 @@ func (service *Service) applyMeterFact(tx *gorm.DB, p models.JSONB) error {
 	if meter < session.MeterStartWh || sequence <= session.MeterSequence {
 		return nil
 	}
-	return tx.Model(&session).Updates(map[string]any{"latest_meter_wh": meter, "meter_observed_at": observed, "meter_sequence": sequence, "updated_at": service.now()}).Error
+	now := service.now()
+	return tx.Model(&session).Updates(map[string]any{"latest_meter_wh": meter, "meter_observed_at": observed, "meter_sequence": sequence, "last_hal_fact_at": now, "updated_at": now}).Error
 }
 
 // applySoCFact deliberately has no energy requirements. The new immutable
@@ -508,7 +510,13 @@ func (service *Service) applySoCFact(tx *gorm.DB, p models.JSONB) error {
 	if sequence <= session.SoCSequence || (session.SoCObservedAt != nil && !observed.After(*session.SoCObservedAt)) {
 		return nil
 	}
-	updates := map[string]any{"latest_soc_percent": soc, "soc_observed_at": observed, "soc_sequence": sequence, "updated_at": service.now()}
+	now := service.now()
+	updates := map[string]any{"latest_soc_percent": soc, "soc_observed_at": observed, "soc_sequence": sequence, "updated_at": now}
+	// A SoC delivered after the session ended is history, not word from a
+	// live charger, so it never restarts the stuck-session clock.
+	if session.EndTime == nil {
+		updates["last_hal_fact_at"] = now
+	}
 	if session.InitialSoCPercent == nil {
 		updates["initial_soc_percent"] = soc
 	}
@@ -662,6 +670,11 @@ func optionalStopMetadataString(value string) *string {
 // finalizeAuthoritativeCompletion is the sole CMS completion/settlement path
 // for both immutable HAL facts and exact HAL recovery reads.
 func (service *Service) finalizeAuthoritativeCompletion(tx *gorm.DB, session *models.ChargingSession, ocppTransactionID, meterStop int64, stopped time.Time, stop completionStopMetadata) error {
+	// A session CMS already closed is never re-settled here: the charger's
+	// late completion bills only extra energy (ADR 0018 rule 22).
+	if session.ClosedBy != nil {
+		return service.applyLateCompletion(tx, session, ocppTransactionID, meterStop, stopped, stop)
+	}
 	if session.Status == constants.SessionStatusCompleted {
 		metadataUpdates, err := mergeCompletedSessionStopMetadata(session, stop)
 		if err != nil {
@@ -792,8 +805,20 @@ func (service *Service) settleCompletedSession(tx *gorm.DB, session *models.Char
 	if !errors.Is(err, gorm.ErrRecordNotFound) {
 		return err
 	}
+	// ADR 0018 rule 19: an amount above the hold (a stop that landed late) is
+	// debited in full and the wallet may go negative. Only a meter reading the
+	// charger could not physically have delivered still waits for
+	// reconciliation instead of being charged.
+	overshoot := decimal.Zero
 	if session.TotalAmount.GreaterThan(hold.Amount) {
-		return markReconciliation()
+		plausible, err := overshootEnergyPlausible(tx, session)
+		if err != nil {
+			return err
+		}
+		if !plausible {
+			return markReconciliation()
+		}
+		overshoot = session.TotalAmount.Sub(hold.Amount)
 	}
 	if session.TotalAmount.IsZero() {
 		if err := tx.Model(&hold).Updates(map[string]any{"status": constants.WalletHoldStatusCaptured, "captured_at": now, "updated_at": now}).Error; err != nil {
@@ -810,9 +835,6 @@ func (service *Service) settleCompletedSession(tx *gorm.DB, session *models.Char
 	var wallet models.Wallet
 	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&wallet, "id = ?", hold.WalletID).Error; err != nil {
 		return err
-	}
-	if wallet.Balance.LessThan(session.TotalAmount) {
-		return markReconciliation()
 	}
 	ledger := models.WalletTransaction{ID: uuid.New(), CPOID: session.CPOID, WalletID: wallet.ID, SessionID: &session.ID, Amount: session.TotalAmount, TransactionType: constants.WalletTransactionTypeDebit, Description: "Charging session settlement", IdempotencyKey: chargingStringPtr("charging-settlement-" + session.ID.String()), Status: constants.FinancialStatusCompleted, CreatedAt: now, UpdatedAt: now}
 	if err := tx.Create(&ledger).Error; err != nil {
@@ -832,8 +854,35 @@ func (service *Service) settleCompletedSession(tx *gorm.DB, session *models.Char
 	}
 	if session.TraceID != nil {
 		_ = service.recordChargingTraceWithRoot(tx, *session.TraceID, session.CPOID, chargingTraceRoot{StartIntentID: session.StartIntentID, SessionID: &session.ID}, "CMS", "CMS", "COMMERCIAL", "POSTGRES", "POST_STOP", "Wallet debit and settlement completed", "", models.JSONB{"amount": session.TotalAmount.String(), "currency": session.Currency, "status": string(constants.SessionStatusCompleted), "settlement_status": "SETTLED", "wallet_hold_id": hold.ID.String(), "wallet_transaction_id": ledger.ID.String()})
+		if overshoot.IsPositive() {
+			_ = service.recordChargingTraceWithRoot(tx, *session.TraceID, session.CPOID, chargingTraceRoot{StartIntentID: session.StartIntentID, SessionID: &session.ID}, "CMS", "CMS", "COMMERCIAL", "POSTGRES", "POST_STOP", "Charge exceeded the wallet hold and was debited in full", "", models.JSONB{"amount": session.TotalAmount.String(), "hold_amount": hold.Amount.String(), "overshoot_amount": overshoot.String(), "currency": session.Currency, "wallet_hold_id": hold.ID.String(), "wallet_transaction_id": ledger.ID.String()})
+		}
 	}
 	return nil
+}
+
+// overshootEnergyPlausibilityMargin allows 10% above the charger's rated
+// power for meter and clock tolerance before a reading is treated as bogus.
+var overshootEnergyPlausibilityMargin = decimal.RequireFromString("1.10")
+
+// overshootEnergyPlausible reports whether the session's metered energy could
+// have come from its charger: at most max_power_kw x session hours x 1.10. A
+// charger with no rated power (0) is not checked.
+func overshootEnergyPlausible(tx *gorm.DB, session *models.ChargingSession) (bool, error) {
+	var charger models.Charger
+	if err := tx.Select("id", "max_power_kw").First(&charger, "id = ? AND cpo_id = ?", session.ChargerID, session.CPOID).Error; err != nil {
+		return false, err
+	}
+	if charger.MaxPowerKW <= 0 {
+		return true, nil
+	}
+	consumedWh := decimal.NewFromInt(*session.MeterStopWh - session.MeterStartWh)
+	seconds := decimal.NewFromFloat(session.EndTime.Sub(session.StartTime).Seconds())
+	if seconds.IsNegative() {
+		return false, nil
+	}
+	maximumWh := decimal.NewFromFloat(charger.MaxPowerKW).Mul(seconds).Div(decimal.NewFromInt(3600)).Mul(decimal.NewFromInt(1000)).Mul(overshootEnergyPlausibilityMargin)
+	return consumedWh.LessThanOrEqual(maximumWh), nil
 }
 
 // ReconcileCompletedSettlements makes durable completion evidence recoverable

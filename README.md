@@ -4,14 +4,15 @@ Multi-tenant Go CMS for CPO organizations. It manages the commercial and
 administrative side of an EV charging network. The separate Go HAL remains
 responsible for OCPP protocol behavior.
 
-The current implementation includes the tenancy/schema foundation and the
-administrative authentication and credential boundary. See
+It covers platform administration, CPO administration and network setup,
+customer apps (accounts, wallet, charging, invoices, ratings, support), charging
+through the HAL, and the optional Charging on Wheels (CoW) module.
+`docs/DEVELOPMENT_PLAN.md` lists what exists today and what comes next. See
 `docs/AUTHENTICATION.md` for the API and configuration contract,
 `docs/CPO_ADMINISTRATION.md` for platform CPO provisioning and app identity,
-`docs/SUPERADMIN_FRONTEND_HANDOFF.md` for the complete SuperAdmin frontend
-integration handoff,
-`docs/PROJECT_STATE.md` for implemented behavior, and
-`docs/DEVELOPMENT_PLAN.md` for approved sequencing.
+`docs/guides/workflows/frontend-integration.md` for client integration rules,
+`docs/guides/concepts/backend-engineering-rules.md` for backend engineering rules, and
+`docs/DEVELOPMENT_PLAN.md` for current state and sequencing.
 
 CPO access is granted or removed manually by platform superadmins through
 activation and suspension. Platform superadmins also manually manage
@@ -24,7 +25,8 @@ records a reason and actor but has no structured payment-proof fields.
 An automatic subscription **lifecycle worker** does run: it queues expiry
 warnings and marks elapsed periods EXPIRED. It does not collect payments,
 automatically renew a plan, or activate/suspend the CPO.
-CoW separately provides default-off per-CPO module grants and signed-in CPO discovery, plus customer-owned saved service addresses. These are not platform-subscription entitlements. See `docs/contracts/api/cow-module-entitlement.md` and `docs/contracts/api/cow-customer-service-addresses.md`; source commit `77d2d85885d2fa4db8559ccbeb7c8049a0d9f974` does not establish VPS2 deployment. The Superadmin CPO surface also provides collection search/filter/cursors,
+CoW is a default-off per-CPO module grant, not a platform-subscription
+entitlement (see the CoW section below). The Superadmin CPO surface also provides collection search/filter/cursors,
 business-profile maintenance, lifecycle decision evidence, primary-admin
 recovery/onboarding status, and scoped CPO administrative-session revocation.
 
@@ -108,8 +110,8 @@ same content and secret exclusions remain mandatory.
 
 The complete human endpoint handoff is
 `docs/contracts/api/administrative-http-api.md`.
-The focused no-chat-history SuperAdmin frontend handoff is
-`docs/SUPERADMIN_FRONTEND_HANDOFF.md`.
+Client integration rules for every frontend are in
+`docs/guides/workflows/frontend-integration.md`.
 
 ## Migrations
 
@@ -144,38 +146,37 @@ $env:TEST_DATABASE_URL = 'postgres://postgres@127.0.0.1:5432/ev_cms_test?sslmode
 go test ./src/auth ./src/cpo ./src/mail ./src/integrations -count=1
 ```
 
-## CoW commercial C1 source candidate (2026-12-01)
+`scripts/test-local-postgres.ps1` creates throwaway PostgreSQL 19 and 17
+clusters and runs the checks against both (`-Packages` narrows the run). CI
+(`.github/workflows/ci.yml`) runs build, vet, docs, migration and PG19/PG17
+tests on every push to `main`, `anubhab-work` and the CPO API branch.
 
-A non-authorizing CoW commercial child add-on foundation is present in the source candidate. See `docs/contracts/api/cow-commercial-addon-foundation.md`. Its plan offerings and per-period subscription proposals do **not** enable CoW, attest payment or change CMS/CoW access. This paragraph documents source content, not a VPS deployment.
+## CoW (Charging on Wheels)
 
-## CoW Driver login plane source candidate (2026-12-02)
+A CPO that has the CoW grant runs mobile charging Units (a van, a mobile charger
+and a battery) driven by its own Drivers. Everything below is on `main` and live
+on VPS2; `docs/README.md` maps each surface to its contract.
 
-CPO-scoped CoW Driver accounts and sessions under `/api/v1/driver` (signup, login with email OTP, refresh, sessions, logout, password recovery), gated on an ACTIVE CPO with the CoW grant enabled. See `docs/contracts/api/cow-driver-authentication.md`. It grants no duty, dispatch or charging authority. This paragraph documents source content, not a VPS deployment.
+- **Drivers** have their own CPO-scoped login under `/api/v1/driver`, apply with
+  documents (DL plus EPIC or Aadhaar; PAN optional; stored encrypted with
+  `DRIVER_DOCUMENT_*` settings; Platform SuperAdmin never sees them), are
+  approved onto the roster, and go on duty. Shifts end automatically at the
+  CPO's max continuous duty (default 8 hours) through the required
+  `cow-duty-limit` worker.
+- **Fleet:** circle Zones with their own GST profile, vans and Units. A charger
+  put in a Unit becomes `MOBILE` and hubless. Chargers carry a usage scope
+  (`ANY`, `HUB_ONLY`, `COW_ONLY`).
+- **Position and battery** readings come from CPO staff (`MANUAL_OPERATOR`) or
+  the assigned Driver on duty (`DRIVER_APP`), with 30-minute staleness and 20%
+  low-battery flags.
+- **Pricing:** each Zone is priced per mode (FIXED, ROAMING) with versioned
+  sheets, group overrides and, for ROAMING, visit fees and distance slabs plus
+  a Roaming policy. A mode is enabled in a Zone only with a price in force.
+- **Charging:** customers check `GET /api/v1/app/cow/availability`; FIXED-mode
+  charging uses the normal start route and needs an ACTIVE Driver on duty and a
+  fresh Unit position inside its Zone. ROAMING bookings are not built yet.
+- **Commercial add-on records** (Platform-only) do not enable CoW, attest
+  payment or change access.
 
-## CoW Driver applications source candidate (2026-12-02)
-
-Driver application lifecycle: the Driver's own application under `/api/v1/driver/application` (fill in, submit, withdraw, history) and CPO staff review machinery in `src/driverapplication` (list, detail, start review, request changes, approve, reject; `cow.drivers.read/review`). CPO staff HTTP routes are owned by the CPO API team. See `docs/contracts/api/cow-driver-applications.md`. This paragraph documents source content, not a VPS deployment.
-
-## CoW Driver documents source candidate (2026-12-02)
-
-Driver application documents (DL plus EPIC or Aadhaar, PAN optional) under `/api/v1/driver/application/documents`, stored AES-256-GCM encrypted on local disk (`DRIVER_DOCUMENT_*` settings), with CPO staff list, download, verify and reject machinery in `src/driverapplication`. Aadhaar keeps only the last four digits. See `docs/contracts/api/cow-driver-applications.md`. This paragraph documents source content, not a VPS deployment.
-
-## CoW Driver duty source candidate (2026-12-02)
-
-Approving a Driver application now makes the Driver ACTIVE on the CPO's roster. Drivers start and end duty under `/api/v1/driver/work` and `/api/v1/driver/duty`; shifts end by themselves at the CPO's max continuous duty (default 8 hours) through the new required `cow-duty-limit` worker. CPO staff roster, suspend, reinstate, end-duty and duty policy machinery live in `src/driverduty`. See `docs/contracts/api/cow-driver-duty.md`. This paragraph documents source content, not a VPS deployment.
-
-## CoW fleet and Zones source candidate (2026-12-03)
-
-CoW Zones (center + radius circles with their own GST profile, versioned), service vehicles (vans) and Units (one van + one mobile charger + battery capacity, assignable to a Zone in FIXED or ROAMING mode) as CPO staff machinery in `src/cowfleet`. A charger put in a Unit becomes MOBILE and can no longer get a hub or be customer-visible. No new HTTP routes in this slice; the CPO API team adds them. See `docs/contracts/api/cow-fleet-zones.md`. This paragraph documents source content, not a VPS deployment.
-
-## CoW Unit position and battery source candidate (2026-12-03)
-
-CPO staff can type in each CoW Unit's position and battery level (source `MANUAL_OPERATOR`; the Driver app stream comes later and uses the same table). Every reading is kept; the CMS shows the latest position and battery per Unit with staleness (30 minutes), low battery (below 20%) and whether the Unit is inside its assigned Zone, plus a fleet board. CPO staff machinery in `src/cowfleet`; the CPO API team adds the 4 routes. See `docs/contracts/api/cow-unit-telemetry.md`. This paragraph documents source content, not a VPS deployment.
-
-## CoW Driver-to-Unit assignment source candidate (2026-12-03)
-
-CPO staff assign one Driver to one CoW Unit (one at a time on each side, history kept; retiring the Unit or suspending the Driver ends it). The Driver app shows the Driver's assigned Unit (`GET /api/v1/driver/unit`) and sends that Unit's position and battery while on duty (`POST /api/v1/driver/unit/telemetry`, source `DRIVER_APP`). Migration `000090`, 335 operations. CPO staff machinery in `src/cowfleet/assignments.go`; the CPO staff routes are written by the CPO API team from `docs/contracts/api/cow-unit-driver-assignment.md`.
-
-## CoW Zone pricing and Roaming policy source candidate (2026-12-04)
-
-CPO staff price each Zone per mode (FIXED and ROAMING) with versioned, schedulable price sheets: per-unit price (ROAMING per kWh only), customer-group overrides, and for ROAMING the visit fees and straight-line distance slabs. A CPO-wide Roaming policy (no-show wait, arrival geofence, safety buffer, visit-fee switches) with per-Zone overrides. A mode is enabled in a Zone only when it has a price in force (and, for ROAMING, a policy). Migration `000091`, OpenAPI unchanged (335). Machinery in `src/cowpricing`; the CPO staff routes are written by the CPO API team from `docs/contracts/api/cow-zone-pricing.md`.
+CPO staff routes are written by the CPO API developer from each slice's
+contract; Driver and customer routes are built in the main line.

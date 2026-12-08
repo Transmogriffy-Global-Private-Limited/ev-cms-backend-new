@@ -1,0 +1,257 @@
+# Frontend Integration Rules
+
+How any client of this backend must behave: the SuperAdmin portal, the CPO
+portal, the customer User App and the CoW Driver app. This guide holds the
+rules that are not visible from a schema. Exact routes, fields and status codes
+are in `docs/contracts/openapi/openapi.yaml` (served at `/openapi.yaml`, with
+Swagger at `/docs/` when `API_DOCS_ENABLED=true`) and
+`docs/contracts/api/administrative-http-api.md`. Build client types from
+OpenAPI; do not maintain a separate frontend schema.
+
+## 1. Base URL and environment
+
+- Configure one API origin per environment (scheme, host, optional port, no
+  trailing slash, no path). The shared API base is `<origin>/api/v1`, appended
+  exactly once; each surface adds its group: `/platform`, `/cpo`, `/app`,
+  `/driver`, `/auth`.
+- Shared development: `https://dev-evcmsnew.transev.site`. Local backend:
+  `http://127.0.0.1:8080` (the server's `0.0.0.0` listen address is not a
+  browser URL). No production hostname is defined in this repository; it comes
+  from deployment configuration and must never be guessed.
+- Require HTTPS outside loopback. Never accept an API origin from a query
+  parameter.
+
+## 2. Sessions, planes and headers
+
+| Client | Login scope | Headers on protected calls | Must never |
+| --- | --- | --- | --- |
+| SuperAdmin | `PLATFORM` | `Authorization: Bearer` | send `X-CPO-App-ID`, call `/cpo/*` or `/app/*` |
+| CPO portal | `CPO` | `Authorization: Bearer` + `X-CPO-App-ID` | send a CPO UUID, call `/platform/*` |
+| User App | customer | `Authorization: Bearer` + `X-CPO-App-ID` (on every `/app` call, including signup, login, refresh and recovery) | send a CPO or customer ID to select ownership, call HAL |
+| Driver app | Driver | `Authorization: Bearer` + `X-CPO-App-ID` | act for a Unit it is not assigned to |
+
+- SuperAdmin login body: `{"email","password","scope":"PLATFORM"}`.
+  Send `scope: "PLATFORM"`; omit `cpo_id`. PLATFORM login rejects any
+  `X-CPO-App-ID` header, even an empty one. After login, `/auth/me` must report
+  `scope === "PLATFORM"`; otherwise clear the session.
+- CPO login body: `{"email","password","scope":"CPO"}` with
+  `X-CPO-App-ID: <cpo-app-id>`. The app ID selects the CPO; the user's active
+  membership there grants authority. Unknown app ID, inactive CPO or
+  membership, non-member and bad password all return `invalid_credentials`;
+  do not distinguish them in copy. OTP verify/resend and refresh cannot switch
+  the CPO. Bootstrap with `/auth/me` (`scope: "CPO"`, active CPO and
+  membership, current `cpo_app_id`) and gate navigation on
+  `GET /api/v1/cpo/access/me` `effective_permissions`, never on the role name.
+  Explicit `DENY` wins; an `ALLOW` can grant a capability to a lower role.
+- `X-CPO-App-ID` is public routing metadata, not a secret or a grant. A CPO can
+  have its dummy app ID replaced by its live one; treat it as deploy-time
+  configuration. The SuperAdmin can view and rotate it but never sends it.
+- A User App account is one CPO-local `customers` row; the same email under two
+  CPO apps is two separate accounts with separate wallets and sessions.
+- **A SuperAdmin is not a CPO ADMIN** and cannot impersonate one. A platform CPO
+  detail link is not an "open tenant dashboard" link. API clients, token state,
+  route guards, navigation and caches stay separate per plane even if UI
+  components are shared.
+
+## 3. Login, OTP, refresh and recovery
+
+- Login returns `202` with a challenge ID and timestamps. That proves the
+  challenge and its encrypted mail job committed, not that email was delivered.
+  `invalid_credentials` and `invalid_challenge` are deliberately generic.
+- OTP codes are six ASCII digits. A resend returns a new challenge ID that
+  invalidates the old one: replace the whole challenge state and drive resend
+  timers from the returned `resend_available_at`.
+- Refresh tokens rotate and are one-time; reuse revokes the session. Run one
+  refresh at a time (shared promise), replace access and refresh tokens in one
+  atomic update, retry a request rejected with `401` at most once after
+  refresh, and clear everything on `invalid_refresh_token`. Coordinate tabs
+  that share a refresh token. Refresh proactively before expiry and also on
+  focus.
+- `must_change_password` (temporary password) allows only account password and
+  session operations until changed.
+- `logout` revokes the current session; `logout-all` and password
+  change/reset revoke every session of that identity, across PLATFORM and CPO
+  scopes. Return to login afterwards.
+- Password recovery: `forgot` always returns the same generic acknowledgement.
+  The reset email carries a recovery ID and code; the reset screen must
+  collect the recovery ID, code, and new password and send them to `reset`.
+  Malformed, expired, consumed and wrong-code inputs are all
+  `invalid_challenge`.
+- Signup, login OTP and password recovery are separate state machines in the
+  User App even though their payloads look alike.
+- Storage: keep access tokens in memory where possible; prefer OS-protected
+  storage for refresh tokens on mobile. Never put tokens, OTPs, recovery IDs or
+  app IDs in URLs, logs, analytics, crash reports or query caches.
+
+## 4. Requests, responses and errors
+
+- Bodies are exactly one JSON object with `Content-Type: application/json`,
+  at most 32 KiB; unknown fields and trailing JSON values are rejected. Send
+  `Accept: application/json` (except SSE) and `credentials: "omit"`: the API
+  uses bearer headers, not cookies.
+- UUIDs are strings, times are UTC RFC3339 (format them in the user's locale),
+  money and decimals are exact strings (keep them as strings until a decimal
+  library), optional fields are omitted rather than `null`, empty collections
+  are `[]`, and `204` has no body.
+- Every failure is `{"error":{"code","message"}}`. Branch on `code`; the
+  message is safe to show but is not a parsing contract. Keep the response's
+  `X-Request-ID` as a copyable support reference, without the request body.
+- Typical handling: `400 invalid_*` maps to the field and is never resent
+  unchanged; `401` gets one coordinated refresh; `403` (including
+  `password_change_required` and app-ID mismatch) stops the action and
+  re-bootstraps `/auth/me` and `/cpo/access/me`; a tenant-owned `404` shows one
+  neutral "unavailable" state that does not reveal whether the ID exists in
+  another tenant; `409` keeps the form and explains the specific conflict;
+  `429`/`503` stop automatic retries (no `Retry-After` is sent); `500` or a
+  network loss leaves the outcome unknown.
+- Lists use keyset cursors. Keep each cursor paired with its filters and sort,
+  send paired cursor fields together, and reset the cursor whenever a filter
+  changes.
+
+## 5. Mutations, idempotency and caching
+
+- GET is always safe to retry. Do not let a query library retry POST, PUT,
+  PATCH or DELETE automatically.
+- After a timeout or lost response, read the authoritative resource (or replay,
+  or audit) before deciding to submit again.
+- Routes that take an idempotency key: customer wallet recharge orders
+  (`Idempotency-Key`), CPO charger operations (`Idempotency-Key`, at most 128
+  characters) and manual subscription commands (`idempotency_key`). Reuse the
+  same key only for the same payload; a different payload returns
+  `409 idempotency_conflict`. Do not mint a new key until a GET proves the first
+  command did not commit (exception: a recharge order that failed with
+  `502 payment_provider_unavailable` needs a new key).
+- Use a mutation's returned resource as the new view state; realtime events
+  only invalidate caches.
+- Disable a submit button while its command is in flight. Ask for a reason and
+  confirm the target before destructive or recovery actions (CPO lifecycle,
+  admin replacement, onboarding resend, session revocation).
+
+## 6. Realtime (SSE)
+
+All streams are authenticated SSE over one ordinary GET. Native `EventSource`
+cannot send the bearer and app-ID headers, so
+**use `fetch()` streaming, not native `EventSource`**,
+and never put a token in the stream URL. DevTools shows a healthy stream as
+pending. Heartbeats revalidate the session; the
+stream closes on logout, revocation, expiry, scope or app-ID mismatch, or
+shutdown. A closed stream is not proof that a command failed. Reconnect with
+bounded exponential backoff plus jitter, and abort and reconnect after a token
+refresh. Share one connection per stream type across the app.
+
+**Invalidation streams** (platform events, CPO operational events, customer
+operational events): REST and PostgreSQL are authoritative.
+
+1. Load REST state and the last processed event ID for this origin and user.
+2. Replay `GET .../events?after_id=<cursor>` until `has_more=false`.
+3. Open the stream with that cursor (`after_id` query wins; otherwise
+   `Last-Event-ID`).
+4. Delivery is at least once: skip IDs already handled, refetch the REST
+   resource named by `resource_type`/`resource_id`, and persist the cursor
+   only after the refetch succeeds. Never merge event `data` into a resource,
+   increment meters or compute bills from it.
+5. On `409 realtime_cursor_expired`, drop the cursor, reload every visible
+   REST snapshot, then reconnect without it.
+
+**Full-snapshot streams** (CPO and customer live-session tables, customer
+charger chargeability and selected-charger availability): each `snapshot` or
+later frame is the complete current projection. Replace the state with the
+frame; do not merge or refetch per row. A reconnect starts with a fresh
+snapshot, so no cursor is stored. Live `projected_amount` is computed by the
+CMS at the frame's `as_of` and is not the final bill.
+
+**CPO charging trace stream:** the SSE `id` is the CMS ingestion sequence used
+only for resume (`after` or `Last-Event-ID`); deduplicate by event `id` and
+display ordered by `(occurred_at, id)`. Draw only the declared
+`source -> target` arrows across fixed `APP | CMS | HAL | CHARGER` lanes; never
+infer arrows from timing or correlation IDs. `404 charging_trace_not_found`
+means no diagnostic evidence is retained, not a session error.
+
+## 7. Charging, live state and money
+
+- The browser is never authoritative for charging. Render the server's
+  `can_charge` and `chargeability_reason` exactly; do not rebuild them from
+  availability, wallet or status. `can_charge=true` is not a reservation: the
+  start route rechecks every gate under locks.
+- Keep distinct reasons distinct: `CHARGER_OFFLINE` differs from
+  `CHARGER_STATE_UNKNOWN`, `CHARGER_STALE`, `CONNECTOR_STATE_UNKNOWN` and
+  `CONNECTOR_STALE`. `STALE` means the CMS has not heard from the HAL recently,
+  not that the charger is offline. Energy, meter and SoC freshness are
+  independent; never show stale data as current.
+- Customer prices and taxes come from the server. Tariff precedence is
+  UserGroup, then Charger, then Hub, chosen by the server at `effective_at`.
+  Display energy as per kWh, time as per minute and sessions as per session.
+  There is no idle-fee billing; do not offer idle-fee controls or bill from
+  session duration.
+- CPO wallet admission: a start is refused below `wallet_min_balance`
+  (`409 wallet_minimum_balance_not_met`); affordability then uses
+  `wallet_balance - wallet_buffer_min_balance`
+  (`409 insufficient_wallet_balance` when nothing usable remains).
+- Wallet balance can be negative (`"-80.00"`): a session that cost more than
+  its hold is debited in full. Show it as money owed; `minimum_recharge_amount`
+  already includes it, and starts answer `409 wallet_minimum_balance_not_met`
+  (chargeability `WALLET_MINIMUM_BALANCE_NOT_MET`) until a recharge clears it.
+  Parse `balance` as a signed decimal.
+- One open charging session per customer account (Hub and CoW). While the
+  account has a start or session open, other connectors show
+  `can_charge: false` with `CUSTOMER_SESSION_OPEN`, and a start there answers
+  `409 charging_session_already_open`. Send the customer to their live session
+  instead. A retry on the same connector still returns the existing start.
+- Stuck sessions: a session whose charger is offline and silent for the CPO's
+  timeout (default 30 minutes) is closed by the server and settled on its last
+  meter reading. The app may offer "Close session"
+  (`POST /api/v1/app/charging-sessions/{id}/close`) for an open session; the
+  server allows it only after 10 minutes with nothing from the charger.
+  `409 session_not_closable` means the charger is still reporting, so use
+  Stop; `503 hal_unavailable` means nothing was closed, try again later. A session with a `close` object ended before the charger
+  confirmed; when `close.late_status` is `BILLED`, show `close.late_amount` as
+  a separate charge for energy delivered after the close. Do not change the
+  invoice view for it.
+- Charger operations (reset, unlock, availability, clear cache, trigger
+  message, configuration) are typed CPO commands with an idempotency key.
+  Store the returned operation ID and poll its detail; `PERSISTED`,
+  `DISPATCH_CLAIMED`, `DELIVERY_ATTEMPTED`, `HAL_ACCEPTED` and
+  `RECONCILIATION_REQUIRED` are not success, and `OCPP_CONFIRMED` is not proof
+  of a physical effect.
+- CoW: hide the app's CoW section unless `GET /api/v1/app/cow/availability`
+  says `available: true`. When a scanned charger answers `404` on
+  `/api/v1/app/chargers/{id}`, try `/api/v1/app/cow/chargers/{id}` (CoW Fixed
+  charging); see `docs/contracts/api/cow-fixed-charging.md`.
+- CoW (CPO portal): Unit edit, Zone/mode assign, Zone unassign, MAINTENANCE
+  and retire answer `409 unit_busy` while the Unit's charger has an unfinished
+  session. The Unit view says so: `busy: true`, and `allowed_actions` keeps
+  only SET_ACTIVE (MAINTENANCE Units). Show a "charging in progress" state and
+  hide the other actions. It is a snapshot, so still handle `409 unit_busy`:
+  show the message, keep the form, and let the user retry once the session has
+  finished.
+
+## 8. SuperAdmin specifics
+
+- CPO slug preflight is advisory: `available=true` does not reserve it, so the
+  final create must still handle `409 cpo_slug_conflict`.
+- CPO create and profile forms send a complete snapshot; GSTIN and every
+  address field are required (see ADR 0015 for GSTIN rules). Reasons are
+  trimmed, 3–500 characters.
+- Creating a CPO with a new admin email puts the temporary password only in the
+  encrypted welcome job; the welcome job is rejected before the CPO transaction
+  commits if that credential is absent. `201` proves the mail job committed,
+  not that it was delivered: show the primary-admin mail status
+  (`PENDING`/`PROCESSING`/`FAILED`/`SENT`). `503 mail_unavailable` means nothing
+  was created.
+- Suspension revokes CPO staff sessions; app-ID rotation affects CPO clients
+  immediately; CPO session revocation does not touch customer or platform
+  sessions. Say so in confirmations.
+- Subscription status never grants or removes CPO access. There is no platform
+  billing, checkout, invoice or webhook UI. Workers are observable only.
+- Treat audit `action`/`entity` strings and event `data`/`details` as untrusted
+  JSON: render as text, keep a fallback label for unknown values, and keep
+  audit records out of third-party analytics.
+
+## 9. Security checklist
+
+Render server strings as text, never HTML. Redact `Authorization` in error
+reporting and network tooling. Avoid third-party analytics on login, OTP,
+password, admin and audit screens. Never request or show provider secrets,
+OTPs, temporary passwords, refresh tokens or mail bodies. Clear tokens,
+challenge state, streams and cached private data on logout or scope mismatch.
+Never call the HAL from a browser or app.

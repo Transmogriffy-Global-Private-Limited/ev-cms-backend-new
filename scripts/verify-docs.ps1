@@ -8,12 +8,10 @@ $repositoryRoot = Split-Path -Parent $PSScriptRoot
 $requiredFiles = @(
     'docs/README.md',
     'docs/DEVELOPMENT_PLAN.md',
-    'docs/PROJECT_STATE.md',
-    'docs/AI_CHANGELOG.md',
     'docs/AUTHENTICATION.md',
     'docs/CPO_ADMINISTRATION.md',
-    'docs/SUPERADMIN_FRONTEND_HANDOFF.md',
-    'docs/CPO_BACKEND_AGENT_HANDOFF.md',
+    'docs/guides/workflows/frontend-integration.md',
+    'docs/guides/concepts/backend-engineering-rules.md',
     'docs/guides/concepts/identity-tenancy-and-application-identity.md',
     'docs/guides/concepts/superadmin-control-plane.md',
     'docs/guides/workflows/cpo-onboarding.md',
@@ -42,16 +40,11 @@ $requiredFiles = @(
     'docs/decisions/0010-required-cpo-registration-identity.md',
     'docs/decisions/0011-safe-http-request-observability.md',
     'docs/decisions/0012-manual-platform-subscriptions-without-provider.md',
-    'docs/plans/api-documentation-and-openapi.md',
-    'docs/plans/customer-signup.md',
-    'docs/plans/customer-authentication.md',
     'docs/plans/superadmin-control-plane.md',
-    'docs/plans/cpo-admin-network-configuration.md',
-    'docs/plans/manual-platform-subscriptions.md',
     'docs/contracts/api/manual-subscriptions.md',
     'docs/contracts/api/cow-driver-authentication.md',
     'docs/contracts/api/cow-driver-applications.md',
-    'docs/work/active/WI-20261202-cow-driver-documents-run3a-slice3.md'
+    'docs/work/archive/WI-20261202-cow-driver-documents-run3a-slice3.md'
 )
 
 $missing = @(
@@ -65,44 +58,38 @@ if ($missing.Count -gt 0) {
     throw "Required documentation is missing: $($missing -join ', ')"
 }
 
-$cpoAgentHandoff = Get-Content -Raw -LiteralPath (
-    Join-Path $repositoryRoot 'docs/CPO_BACKEND_AGENT_HANDOFF.md'
+$backendRules = Get-Content -Raw -LiteralPath (
+    Join-Path $repositoryRoot 'docs/guides/concepts/backend-engineering-rules.md'
 )
-$requiredCPOAgentRules = @(
+$requiredBackendRules = @(
     'CPO endpoint authority is the documented capability, evaluated against the',
     'The presence of a table or Go model does not mean its workflow exists.',
-    '`src/cpo/repository.go` is currently an empty package file.',
-    'Twenty-seven migrations are already deployment history.',
-    'do not embed or copy the HAL into this process',
-    'Treat `main` and `anubhab-work` as the authoritative lines'
+    'Applied migrations are immutable',
+    'do not embed or copy the HAL into this process'
 )
-foreach ($rule in $requiredCPOAgentRules) {
-    if (-not $cpoAgentHandoff.Contains($rule)) {
-        throw "CPO backend agent handoff is missing required rule: $rule"
+foreach ($rule in $requiredBackendRules) {
+    if (-not $backendRules.Contains($rule)) {
+        throw "Backend engineering rules guide is missing required rule: $rule"
     }
 }
 
-$superadminFEHandoff = Get-Content -Raw -LiteralPath (
-    Join-Path $repositoryRoot 'docs/SUPERADMIN_FRONTEND_HANDOFF.md'
+$frontendGuide = Get-Content -Raw -LiteralPath (
+    Join-Path $repositoryRoot 'docs/guides/workflows/frontend-integration.md'
 )
-$requiredSuperadminFERules = @(
+$requiredFrontendRules = @(
     'Send `scope: "PLATFORM"`; omit `cpo_id`',
-    'Use `fetch()` streaming, not native `EventSource`',
+    'use `fetch()` streaming, not native `EventSource`',
     'collect the recovery ID, code, and new password',
-    'welcome job is rejected before the CPO transaction commits',
-    '`platform.cpo.primary_admin_changed`',
-    'Manual subscriptions',
-    'Platform-admin governance',
-    'Generic mail operations',
-    'Notifications/announcements',
-    'Platform overview aggregates',
-    'SuperAdmin is not a CPO ADMIN',
+    'welcome job is rejected before the CPO transaction',
+    'A SuperAdmin is not a CPO ADMIN',
     '`available=true` does not reserve it',
-    'GSTIN and every address field are required'
+    'GSTIN and every',
+    'realtime_cursor_expired',
+    '`X-CPO-App-ID` is public routing metadata'
 )
-foreach ($rule in $requiredSuperadminFERules) {
-    if (-not $superadminFEHandoff.Contains($rule)) {
-        throw "SuperAdmin frontend handoff is missing required rule: $rule"
+foreach ($rule in $requiredFrontendRules) {
+    if (-not $frontendGuide.Contains($rule)) {
+        throw "Frontend integration guide is missing required rule: $rule"
     }
 }
 
@@ -276,19 +263,9 @@ foreach ($group in @('SuperAdmin', 'CPO', 'Customers', 'Drivers', 'System')) {
     }
 }
 $operationCount = ([regex]::Matches($openAPI, '(?m)^\s{6}operationId:\s+')).Count
-if ($operationCount -ne 368) {
-	throw "OpenAPI contains $operationCount operations; expected 368."
+if ($operationCount -ne 369) {
+	throw "OpenAPI contains $operationCount operations; expected 369."
 }
-# The SuperAdmin handoff must not silently retain an outdated operation count.
-$feOperationMatch = [regex]::Match($superadminFEHandoff,
-    '(?m)^- Current source-tree backend contract: (\d+) HTTP operations')
-if (-not $feOperationMatch.Success) {
-    throw 'SuperAdmin frontend handoff is missing its source operation count.'
-}
-if ([int]$feOperationMatch.Groups[1].Value -ne $operationCount) {
-    throw "SuperAdmin frontend handoff operation count differs from OpenAPI: $($feOperationMatch.Groups[1].Value) vs $operationCount."
-}
-
 
 if ($openAPI.Contains('/api/v1/cpo/profile')) {
     throw 'Tenant-side CPO organization profile route remains in OpenAPI.'

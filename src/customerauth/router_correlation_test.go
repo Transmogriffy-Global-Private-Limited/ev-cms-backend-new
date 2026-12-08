@@ -28,6 +28,10 @@ func (controller *capturedChargingController) StopCharging(_ context.Context, _ 
 	return nil
 }
 
+func (controller *capturedChargingController) CloseChargingSession(context.Context, Principal, uuid.UUID) (ChargingSessionView, error) {
+	return ChargingSessionView{}, nil
+}
+
 func TestChargingHandlersUseCanonicalMiddlewareRequestID(t *testing.T) {
 	for _, test := range []struct {
 		name            string
