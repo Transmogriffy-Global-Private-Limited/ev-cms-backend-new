@@ -767,6 +767,9 @@ func (service *Service) ListPairedChargers(ctx context.Context, principal auth.P
 // ListPairableChargersWithFilter pages the CPO's hubless, non-DECOMMISSIONED,
 // non-HUB_ONLY chargers (cow.fleet.read). By default it excludes chargers in a
 // live Unit; set IncludePaired to include them with their paired Unit/vehicle.
+// When onlyPaired is true (used by ListPairedChargers), it ignores the pairable
+// rules (hub_id IS NULL, status <> DECOMMISSIONED, usage_scope <> HUB_ONLY) and
+// returns every charger currently in a live Unit.
 func (service *Service) ListPairableChargersWithFilter(ctx context.Context, principal auth.Principal, filter PairableChargerFilter) (PairableChargerPage, error) {
 	ctx = requireContext(ctx)
 	cpoID, err := service.authorize(ctx, principal, cpopermissions.CowFleetRead)
@@ -786,13 +789,17 @@ func (service *Service) ListPairableChargersWithFilter(ctx context.Context, prin
 		return PairableChargerPage{}, err
 	}
 	database := service.database.WithContext(ctx)
-	sql := `SELECT ` + chargerColumns + ` FROM chargers c WHERE c.cpo_id = ? AND c.hub_id IS NULL AND c.status <> ? AND c.usage_scope <> 'HUB_ONLY'`
+	sql := `SELECT ` + chargerColumns + ` FROM chargers c WHERE c.cpo_id = ?`
+	args := []any{cpoID}
 	if filter.onlyPaired {
 		sql += ` AND EXISTS (SELECT 1 FROM cow_units u WHERE u.cpo_id = c.cpo_id AND u.charger_id = c.id AND u.status <> 'RETIRED')`
-	} else if !filter.IncludePaired {
-		sql += ` AND NOT EXISTS (SELECT 1 FROM cow_units u WHERE u.cpo_id = c.cpo_id AND u.charger_id = c.id AND u.status <> 'RETIRED')`
+	} else {
+		sql += ` AND c.hub_id IS NULL AND c.status <> ? AND c.usage_scope <> 'HUB_ONLY'`
+		args = append(args, string(constants.ChargerStatusDecommissioned))
+		if !filter.IncludePaired {
+			sql += ` AND NOT EXISTS (SELECT 1 FROM cow_units u WHERE u.cpo_id = c.cpo_id AND u.charger_id = c.id AND u.status <> 'RETIRED')`
+		}
 	}
-	args := []any{cpoID, string(constants.ChargerStatusDecommissioned)}
 	if search != "" {
 		pattern := likePattern(search)
 		sql += ` AND (lower(c.charger_id) LIKE ? OR lower(c.ocpp_identity) LIKE ? OR lower(c.charger_name) LIKE ?)`

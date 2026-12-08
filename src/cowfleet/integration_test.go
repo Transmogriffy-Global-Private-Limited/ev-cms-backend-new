@@ -457,6 +457,16 @@ func TestUnitsPairingAndZonesPostgres(t *testing.T) {
 		onlyPaired.Items[0].Unit == nil || onlyPaired.Items[0].Unit.ID != unit.ID || onlyPaired.Items[0].Unit.Vehicle.ID != vehicle.ID {
 		t.Fatalf("ListPairedChargers = %+v", onlyPaired)
 	}
+	f.database.Exec(`UPDATE chargers SET status = 'DECOMMISSIONED' WHERE id = ?`, charger)
+	stillPaired := must(f.service.ListPairedChargers(ctx, tn.owner, "", 0, ""))(t)
+	if len(stillPaired.Items) != 1 || stillPaired.Items[0].ID != charger || !stillPaired.Items[0].InUnit ||
+		stillPaired.Items[0].Unit == nil || stillPaired.Items[0].Unit.ID != unit.ID {
+		t.Fatalf("ListPairedChargers with DECOMMISSIONED charger = %+v", stillPaired)
+	}
+	if pairableDecomm := must(f.service.ListPairableChargersWithFilter(ctx, tn.owner, PairableChargerFilter{IncludePaired: true}))(t); len(pairableDecomm.Items) != 0 {
+		t.Fatalf("ListPairableChargers(include_paired=true) with DECOMMISSIONED charger = %+v, want 0 items", pairableDecomm)
+	}
+	f.database.Exec(`UPDATE chargers SET status = 'ACTIVE' WHERE id = ?`, charger)
 
 	// Same van, same charger, same code are each refused for a second Unit.
 	vehicle2 := f.vehicle(tn, "WB01CW0002")
