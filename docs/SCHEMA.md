@@ -579,3 +579,7 @@ Additive `cow_zone_price_sheets` (one per Zone + channel FIXED/ROAMING + optiona
 ## Negative wallet balance (migration 000094)
 
 Drops `chk_wallets_balance` (`balance >= 0`) so a charging session that cost more than its wallet hold is debited in full and the wallet may go negative (ADR 0018 rule 19). Only charging settlement debits a wallet; Razorpay recharge only credits it. A negative balance refuses new starts through the existing CPO minimum-balance check. DOWN refuses while any wallet balance is negative.
+
+## Stuck-session close (migration 000095)
+
+`charging_sessions` gains `last_hal_fact_at` (CMS clock of the last accepted start, meter or SoC fact; open rows backfilled from the newest of start, meter and SoC times), the close record `closed_by` (AUTO_STUCK, CUSTOMER, CPO_STAFF), `closed_at`, `close_reason`, `closed_by_actor_id`, `close_timeout_minutes`, and what the charger reported after a CMS close: `late_meter_stop_wh`, `late_completed_at`, `late_amount`, `late_status` (CONFIRMED_NO_EXTRA, BILLED, RECONCILIATION_REQUIRED, LOWER_METER). CHECKs keep the close record all-or-none and late values only on closed rows. Partial indexes `idx_charging_sessions_stuck_scan` (open sessions by `last_hal_fact_at`) and `idx_charging_sessions_closed_unconfirmed`. `settings.stuck_session_timeout_minutes integer NOT NULL DEFAULT 30` with `chk_settings_stuck_session_timeout` (10 to 240). DOWN refuses once any session was closed by CMS (ADR 0018 rules 21 and 22).

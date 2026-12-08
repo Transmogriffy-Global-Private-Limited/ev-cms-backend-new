@@ -443,6 +443,7 @@ func materializedChargingSession(intent models.ChargingStartIntent, ocppID int64
 		TariffSnapshot:   intent.TariffSnapshot,
 		TaxSnapshot:      intent.TaxSnapshot,
 		Status:           constants.SessionStatusActive,
+		LastHALFactAt:    &now,
 		CreatedAt:        now,
 		UpdatedAt:        now,
 	}
@@ -474,7 +475,8 @@ func (service *Service) applyMeterFact(tx *gorm.DB, p models.JSONB) error {
 	if meter < session.MeterStartWh || sequence <= session.MeterSequence {
 		return nil
 	}
-	return tx.Model(&session).Updates(map[string]any{"latest_meter_wh": meter, "meter_observed_at": observed, "meter_sequence": sequence, "updated_at": service.now()}).Error
+	now := service.now()
+	return tx.Model(&session).Updates(map[string]any{"latest_meter_wh": meter, "meter_observed_at": observed, "meter_sequence": sequence, "last_hal_fact_at": now, "updated_at": now}).Error
 }
 
 // applySoCFact deliberately has no energy requirements. The new immutable
@@ -508,7 +510,13 @@ func (service *Service) applySoCFact(tx *gorm.DB, p models.JSONB) error {
 	if sequence <= session.SoCSequence || (session.SoCObservedAt != nil && !observed.After(*session.SoCObservedAt)) {
 		return nil
 	}
-	updates := map[string]any{"latest_soc_percent": soc, "soc_observed_at": observed, "soc_sequence": sequence, "updated_at": service.now()}
+	now := service.now()
+	updates := map[string]any{"latest_soc_percent": soc, "soc_observed_at": observed, "soc_sequence": sequence, "updated_at": now}
+	// A SoC delivered after the session ended is history, not word from a
+	// live charger, so it never restarts the stuck-session clock.
+	if session.EndTime == nil {
+		updates["last_hal_fact_at"] = now
+	}
 	if session.InitialSoCPercent == nil {
 		updates["initial_soc_percent"] = soc
 	}
