@@ -34,6 +34,8 @@ var (
 type DriverUnitView struct {
 	Assignment *DriverAssignment  `json:"assignment"`
 	Unit       *UnitTelemetryView `json:"unit"`
+	// FixedSpot is the Unit's current FIXED spot (slice 11b), null when none.
+	FixedSpot *FixedSpot `json:"fixed_spot"`
 }
 
 // DriverAssignment is the Driver's own view of an assignment.
@@ -80,10 +82,18 @@ func (service *Service) GetDriverUnit(ctx context.Context, principal driverauth.
 	if err != nil {
 		return DriverUnitView{}, err
 	}
-	return DriverUnitView{
+	view := DriverUnitView{
 		Assignment: &DriverAssignment{ID: rows[0].ID, AssignedAt: rows[0].AssignedAt, Note: rows[0].Note},
 		Unit:       &views[0],
-	}, nil
+	}
+	spots, err := CurrentFixedSpots(database, principal.CPOID, []uuid.UUID{units[0].ID}, service.now())
+	if err != nil {
+		return DriverUnitView{}, err
+	}
+	if spot, ok := spots[units[0].ID]; ok {
+		view.FixedSpot = &spot
+	}
+	return view, nil
 }
 
 // RecordDriverUnitTelemetry stores one position and/or battery reading for
@@ -174,7 +184,8 @@ func lockDriverOnDuty(tx *gorm.DB, cpoID, driverID uuid.UUID, now time.Time) err
 	return nil
 }
 
-// RegisterDriverRoutes mounts GET /unit and POST /unit/telemetry on the
+// RegisterDriverRoutes mounts GET /unit, POST /unit/telemetry and PUT and
+// DELETE /unit/fixed-spot on the
 // Driver group (normally /api/v1/driver). They need a strict Driver session
 // and the matching X-CPO-App-ID header, like every Driver route.
 func RegisterDriverRoutes(group *gin.RouterGroup, authService *driverauth.Service, service *Service) {
@@ -211,6 +222,35 @@ func RegisterDriverRoutes(group *gin.RouterGroup, authService *driverauth.Servic
 			return
 		}
 		ctx.JSON(http.StatusCreated, view)
+	})
+	unit.PUT("/fixed-spot", func(ctx *gin.Context) {
+		principal, ok := driverauth.CurrentPrincipal(ctx)
+		if !ok {
+			WriteError(ctx, errDriverTelemetryUnavailable)
+			return
+		}
+		var request FixedSpotRequest
+		if !DecodeJSON(ctx, &request) {
+			return
+		}
+		spot, err := service.SetDriverFixedSpot(ctx.Request.Context(), principal, request)
+		if err != nil {
+			WriteError(ctx, err)
+			return
+		}
+		ctx.JSON(http.StatusOK, gin.H{"fixed_spot": spot})
+	})
+	unit.DELETE("/fixed-spot", func(ctx *gin.Context) {
+		principal, ok := driverauth.CurrentPrincipal(ctx)
+		if !ok {
+			WriteError(ctx, errDriverTelemetryUnavailable)
+			return
+		}
+		if _, err := service.ClearDriverFixedSpot(ctx.Request.Context(), principal); err != nil {
+			WriteError(ctx, err)
+			return
+		}
+		ctx.Status(http.StatusNoContent)
 	})
 }
 

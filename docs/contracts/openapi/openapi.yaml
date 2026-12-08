@@ -10421,8 +10421,10 @@ paths:
       operationId: getDriverUnit
       summary: The Driver's assigned Unit
       description: |
-        The Driver's live Driver-to-Unit assignment and that Unit's latest position and battery (same shape as the CPO
-        Unit telemetry view). `assignment` and `unit` are both null when no Unit is assigned. No duty shift needed.
+        The Driver's live Driver-to-Unit assignment, that Unit's latest position and battery (same shape as the CPO
+        Unit telemetry view) and its current FIXED spot. `assignment`, `unit` and `fixed_spot` are null when no Unit is
+        assigned; `fixed_spot` is also null when the Unit has no current spot (see `setDriverFixedSpot`). No duty
+        shift needed.
       security:
         - BearerAuth: []
       parameters:
@@ -10467,6 +10469,77 @@ paths:
           content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
         "409":
           description: "`duty_not_active` (not on duty, or not ACTIVE on the roster), `no_unit_assigned`, `unit_retired` or `observed_before_unit`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+  /api/v1/driver/unit/fixed-spot:
+    put:
+      tags: [CoW Driver Units]
+      operationId: setDriverFixedSpot
+      summary: Set the FIXED spot of the assigned Unit
+      description: |
+        The Driver marks where the assigned FIXED van stands: a point and a label of 3 to 80 characters, shown to
+        customers and the office. Display only: whether the van can sell is still decided by its latest GPS reading
+        (fresh, inside the Zone). The Driver must be on an open duty shift; the Unit must be ACTIVE, in FIXED mode in an
+        ACTIVE Zone, and the point inside that Zone's circle. Refused while the Unit's charger has an unfinished
+        session (`unit_busy`) and when the office set the current spot (`spot_set_by_office`). The same call stores a
+        DRIVER_APP GPS reading at the point, so the Unit's position is fresh. Each call writes a new spot.
+        A spot ends by itself when the duty shift ends, the Driver is unassigned, the Unit leaves its Zone or FIXED
+        mode, goes to MAINTENANCE or is retired, or a Zone edit leaves the point outside the circle.
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CPOAppIDHeader"
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: "#/components/schemas/CoWFixedSpotRequest"}}}
+      responses:
+        "200":
+          description: The current spot.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [fixed_spot]
+                properties:
+                  fixed_spot: {$ref: "#/components/schemas/CoWFixedSpot"}
+        "400":
+          description: "`invalid_request`, `invalid_position`, `invalid_accuracy`, `invalid_label` or `invalid_reason` (reason is for CPO staff only)."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403":
+          description: "`cow_driver_unavailable` — CoW disabled, CPO no longer ACTIVE or Driver account not ACTIVE; or `cpo_app_id_mismatch`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "404":
+          description: "`no_unit_assigned`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "409":
+          description: "`duty_not_active`, `unit_retired`, `unit_not_active`, `unit_not_fixed`, `zone_not_active`, `spot_outside_zone`, `spot_set_by_office` or `unit_busy`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+    delete:
+      tags: [CoW Driver Units]
+      operationId: clearDriverFixedSpot
+      summary: Clear the FIXED spot the Driver set
+      description: |
+        Clears the current spot of the assigned Unit. Allowed while the Unit is busy. Answers 204 also when there is
+        no current spot (nothing is written). A spot set by the office cannot be cleared from the Driver app.
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CPOAppIDHeader"
+      responses:
+        "204":
+          description: No current spot any more.
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403":
+          description: "`cow_driver_unavailable` — CoW disabled, CPO no longer ACTIVE or Driver account not ACTIVE; or `cpo_app_id_mismatch`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "404":
+          description: "`no_unit_assigned`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "409":
+          description: "`duty_not_active` or `spot_set_by_office`."
           content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
         "500": {$ref: "#/components/responses/InternalError"}
 
@@ -16419,11 +16492,40 @@ components:
         started_at: {type: string, format: date-time}
         auto_end_at: {type: string, format: date-time}
         minutes_on_duty: {type: integer, minimum: 0}
+    CoWFixedSpotRequest:
+      type: object
+      additionalProperties: false
+      required: [latitude, longitude, label]
+      properties:
+        latitude: {type: number, minimum: -90, maximum: 90}
+        longitude: {type: number, minimum: -180, maximum: 180}
+        accuracy_meters: {type: number, exclusiveMinimum: true, minimum: 0, maximum: 100000}
+        label: {type: string, minLength: 3, maxLength: 80, description: "Trimmed; 3 to 80 characters."}
+        reason: {type: string, description: "CPO staff only (3 to 1000 bytes, required there). Refused from the Driver app."}
+    CoWFixedSpot:
+      type: object
+      additionalProperties: false
+      description: |
+        A FIXED van's current spot. `set_by` is DRIVER or OFFICE (an office spot can only be changed or cleared by
+        the office). `away` is true when the Unit's latest GPS reading is under 30 minutes old and more than 150 m
+        from the spot.
+      required: [latitude, longitude, accuracy_meters, label, set_by, set_at, away]
+      properties:
+        latitude: {type: number}
+        longitude: {type: number}
+        accuracy_meters: {type: number, nullable: true}
+        label: {type: string}
+        set_by: {type: string, enum: [DRIVER, OFFICE]}
+        set_at: {type: string, format: date-time}
+        away: {type: boolean}
     CoWDriverUnit:
       type: object
       additionalProperties: false
-      required: [assignment, unit]
+      required: [assignment, unit, fixed_spot]
       properties:
+        fixed_spot:
+          allOf: [{$ref: "#/components/schemas/CoWFixedSpot"}]
+          nullable: true
         assignment:
           type: object
           nullable: true
