@@ -198,6 +198,7 @@ type PairableChargerFilter struct {
 	IncludePaired bool
 	Limit         int
 	Cursor        string
+	onlyPaired    bool
 }
 
 // PairableCharger is a charger that can go into a Unit: no hub, not
@@ -751,6 +752,18 @@ func (service *Service) ListPairableChargers(ctx context.Context, principal auth
 	})
 }
 
+// ListPairedChargers pages only the CPO's chargers currently paired in a live
+// CoW Unit, with their Unit and vehicle details (cow.fleet.read).
+func (service *Service) ListPairedChargers(ctx context.Context, principal auth.Principal, query string, limit int, cursor string) (PairableChargerPage, error) {
+	return service.ListPairableChargersWithFilter(ctx, principal, PairableChargerFilter{
+		Query:         query,
+		IncludePaired: true,
+		Limit:         limit,
+		Cursor:        cursor,
+		onlyPaired:    true,
+	})
+}
+
 // ListPairableChargersWithFilter pages the CPO's hubless, non-DECOMMISSIONED,
 // non-HUB_ONLY chargers (cow.fleet.read). By default it excludes chargers in a
 // live Unit; set IncludePaired to include them with their paired Unit/vehicle.
@@ -774,7 +787,9 @@ func (service *Service) ListPairableChargersWithFilter(ctx context.Context, prin
 	}
 	database := service.database.WithContext(ctx)
 	sql := `SELECT ` + chargerColumns + ` FROM chargers c WHERE c.cpo_id = ? AND c.hub_id IS NULL AND c.status <> ? AND c.usage_scope <> 'HUB_ONLY'`
-	if !filter.IncludePaired {
+	if filter.onlyPaired {
+		sql += ` AND EXISTS (SELECT 1 FROM cow_units u WHERE u.cpo_id = c.cpo_id AND u.charger_id = c.id AND u.status <> 'RETIRED')`
+	} else if !filter.IncludePaired {
 		sql += ` AND NOT EXISTS (SELECT 1 FROM cow_units u WHERE u.cpo_id = c.cpo_id AND u.charger_id = c.id AND u.status <> 'RETIRED')`
 	}
 	args := []any{cpoID, string(constants.ChargerStatusDecommissioned)}
@@ -807,7 +822,7 @@ func (service *Service) ListPairableChargersWithFilter(ctx context.Context, prin
 		return PairableChargerPage{}, err
 	}
 	pairedUnits := map[uuid.UUID]PairableChargerUnit{}
-	if filter.IncludePaired && len(ids) > 0 {
+	if (filter.IncludePaired || filter.onlyPaired) && len(ids) > 0 {
 		var unitRows []unitRow
 		if err := database.Where("cpo_id = ? AND charger_id IN ? AND status <> ?", cpoID, ids, StatusRetired).
 			Find(&unitRows).Error; err != nil {

@@ -433,6 +433,9 @@ func TestUnitsPairingAndZonesPostgres(t *testing.T) {
 		pairable.Items[0].InUnit || pairable.Items[0].Unit != nil {
 		t.Fatalf("pairable = %+v", pairable)
 	}
+	if onlyPaired := must(f.service.ListPairedChargers(ctx, tn.owner, "", 0, ""))(t); len(onlyPaired.Items) != 0 {
+		t.Fatalf("paired before CreateUnit = %+v, want 0 items", onlyPaired)
+	}
 
 	unit := must(f.service.CreateUnit(ctx, tn.owner, UnitRequest{Code: " cow-01 ", VehicleID: &vehicle.ID, ChargerID: &charger, BatteryCapacityKWH: ptr(60.0)}))(t)
 	if unit.Code != "COW-01" || unit.Status != StatusActive || unit.Charger.DeploymentMode != DeploymentMobile || unit.Vehicle.ID != vehicle.ID ||
@@ -448,6 +451,11 @@ func TestUnitsPairingAndZonesPostgres(t *testing.T) {
 	paired := must(f.service.ListPairableChargersWithFilter(ctx, tn.owner, PairableChargerFilter{IncludePaired: true}))(t)
 	if len(paired.Items) != 1 || paired.Items[0].ID != charger || !paired.Items[0].InUnit || paired.Items[0].Unit == nil || paired.Items[0].Unit.ID != unit.ID {
 		t.Fatalf("paired include_paired=true = %+v", paired)
+	}
+	onlyPaired := must(f.service.ListPairedChargers(ctx, tn.owner, "", 0, ""))(t)
+	if len(onlyPaired.Items) != 1 || onlyPaired.Items[0].ID != charger || !onlyPaired.Items[0].InUnit ||
+		onlyPaired.Items[0].Unit == nil || onlyPaired.Items[0].Unit.ID != unit.ID || onlyPaired.Items[0].Unit.Vehicle.ID != vehicle.ID {
+		t.Fatalf("ListPairedChargers = %+v", onlyPaired)
 	}
 
 	// Same van, same charger, same code are each refused for a second Unit.

@@ -283,6 +283,20 @@ func RegisterCPORoutes(group *gin.RouterGroup, authService *auth.Service, servic
 		respondStatus(ctx, http.StatusOK, page, err)
 	})
 
+	pairableRead.GET("/paired-chargers", func(ctx *gin.Context) {
+		principal, ok := auth.CurrentPrincipal(ctx)
+		if !ok {
+			WriteError(ctx, errForbidden)
+			return
+		}
+		limit, ok := ParseLimit(ctx)
+		if !ok {
+			return
+		}
+		page, err := service.ListPairedChargers(ctx.Request.Context(), principal, ctx.Query("q"), limit, ctx.Query("cursor"))
+		respondStatus(ctx, http.StatusOK, page, err)
+	})
+
 	// Units (9)
 	unitsRead.GET("", func(ctx *gin.Context) {
 		principal, ok := auth.CurrentPrincipal(ctx)

@@ -94,6 +94,7 @@ func TestCredentialRoutesAreRegisteredAndProtected(t *testing.T) {
 		{http.MethodGet, "/api/v1/platform/status"},
 		{http.MethodGet, "/api/v1/cpo/notifications"},
 		{http.MethodPost, "/api/v1/cpo/charging-sessions/00000000-0000-0000-0000-000000000001/close"},
+		{http.MethodGet, "/api/v1/cpo/cow/paired-chargers"},
 		{http.MethodPost, "/api/v1/cpo/notifications/00000000-0000-0000-0000-000000000001/read"},
 		{http.MethodGet, "/api/v1/platform/plans"},
 		{http.MethodPost, "/api/v1/platform/plans"},
