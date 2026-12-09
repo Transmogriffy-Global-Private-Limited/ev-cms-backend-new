@@ -122,11 +122,13 @@ GPS at least every 30 minutes on duty. See `contracts/api/cow-fixed-charging.md`
 
 14. The hold, placed when the customer taps a van, is F + GST + the
     customer's per-kWh price times the smaller of the van's Spare and the
-    car's battery capacity, capped by the wallet balance. If the balance is
-    below F + M + GST for that van, the van cannot be picked ("Top up to book
-    this van"). Each start is capped at what the hold covers (never above the
-    van's Spare) minus the Wh already delivered in the booking, through the
-    normal HAL start (`energy_limit_wh`, no HAL contract change).
+    car's battery capacity, plus B, capped by the wallet balance. If the
+    balance is below F + M + GST for that van, the van cannot be picked ("Top
+    up to book this van"). B covers a small overshoot before the stop lands;
+    a CPO may set it to 0 (rule 19 still applies past the hold). Each start is
+    capped at the energy the hold covers without B (never above the van's
+    Spare) minus the Wh already delivered in the booking, through the normal
+    HAL start (`energy_limit_wh`, no HAL contract change).
 15. A faulted session may restart under the same booking: no second F or M,
     and no new OTP. Edge rules:
     - a restart is refused while a previous session is open or stuck;
