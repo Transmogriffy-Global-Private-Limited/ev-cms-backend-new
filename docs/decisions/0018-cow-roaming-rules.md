@@ -1,15 +1,21 @@
 # ADR 0018: CoW ROAMING Booking, Dispatch, Charging and Settlement Rules
 
-Status: Accepted by the owner on 2026-12-07. Not built yet: ROAMING code
-starts after CoW slice 11b. Values marked "CPO setting" are typed in by the
-CPO. Never invent slab, fee or tax values.
+Status: Accepted by the owner on 2026-12-07. Booking, matching and quote
+rules revised by the owner on 2026-12-09 (rules 3, 5 to 11, 13, 14, 17 and
+25 to 31). Not built yet: ROAMING code starts after the Driver mode-toggle
+slice. Values marked "CPO setting" are typed in by the CPO. Never invent slab,
+fee or tax values.
 
 ## Terms
 
 - **F**: the Zone's ROAMING transport fee plus visit fee.
-- **M**: the minimum charge from the Zone's distance slab for the straight-line
-  km from the Unit to the service address. The customer pays at least M once
-  charging happens.
+- **M**: the minimum charge from the Zone's distance slab for the shortest
+  ROAD route km (from the maps provider) from the Unit to the service address.
+  Each van has its own M. The customer pays at least M once charging happens.
+- **Spare**: the van battery kWh a customer's car can actually receive: the
+  Unit's latest battery reading times (1 minus the loss factor). The loss
+  factor is a CPO setting, default 10%, range 0 to 30%. It is the only loss
+  applied (no separate idle or driving loss).
 - **B**: the safety buffer from the Roaming policy.
 - **Booking**: one customer request, paid once when it resolves, that may span
   several charging sessions.
@@ -18,7 +24,10 @@ CPO. Never invent slab, fee or tax values.
 
 - One debit per booking: the wallet is held at booking and debited once when
   the booking resolves. GST comes from the Zone, never the customer address.
-  Distances are straight lines, with no map routing.
+  Booking distances (M, en-route cancel) are road routes from a maps
+  provider (revised 2026-12-09). The Zone circle, the FIXED nearby list and
+  the arrival geofence stay straight-line. F stays flat: road km only picks
+  the M slab.
 - A customer no-show after the driver reached forfeits M. If the customer
   cancels while the driver is en route, they pay the slab minimum for the
   distance travelled. A driver cancel carries no penalty for the driver.
@@ -35,9 +44,10 @@ CPO. Never invent slab, fee or tax values.
    not block. Built in the service layer (`src/cowfleet/unit_busy.go`); the
    open-booking part joins it with ROAMING bookings.
 3. A Driver may switch their own assigned Unit's mode (never its Zone) only
-   when CPO staff turned on a per-Driver toggle. The toggle is off by default.
-   The rule 2 check and the Zone-ready check apply. This is its own slice after
-   11b, and it needs a driver actor in `cow_unit_history`.
+   while on duty and only when the per-Driver toggle set by CPO staff is on.
+   The toggle is ON by default (owner, 2026-12-08). The rule 2 check and the
+   Zone-ready check apply. This is its own slice after 11b, and it needs a
+   driver actor in `cow_unit_history`.
 4. Mode minutes are the on-duty minutes while the Unit is in that mode, taken
    from duty shifts plus `cow_unit_history`. They are advisory only.
 
@@ -50,51 +60,73 @@ GPS at least every 30 minutes on duty. See `contracts/api/cow-fixed-charging.md`
 
 ## Quote, booking and dispatch
 
-5. The ₹ limit is all-in: F + charging + GST. A booking is refused if
-   ₹ < F + M + GST. ROAMING offers no TIME limit, so every ROAMING cap is a
-   Wh cap.
-6. Dispatch is automatic and Uber-like. Once the customer books, the system
-   offers the job to every eligible Unit in the booking's Zone, and the first
-   Driver to accept gets it. A Unit is eligible when:
-   - it is in ROAMING mode,
-   - its Driver is on duty,
-   - its GPS is fresh,
-   - its connector matches the customer's declared vehicle,
-   - it has no other job, and
-   - its battery is at least the larger of the CPO minimum kWh (if set) and
-     the kWh to deliver M plus a margin. With no CPO minimum, only M's kWh plus
-     the margin applies.
-7. If no Unit is eligible at quote time, the quote says "no van available" and
-   no booking is made.
-8. If nobody accepts within the offer time (CPO setting), the booking is
-   cancelled free and the hold released.
-9. CPO staff keep a manual assign and reassign override. A Driver who declines
-   or ignores an offer gets no penalty. A Driver cancel re-broadcasts the job
-   automatically.
+5. Bookings are for now only (no scheduling). The customer types no ₹ limit,
+   no wanted % and no battery-now %. The customer picks a car (a saved car,
+   or one added at booking; battery capacity and connector are required for
+   ROAMING) and an address (a saved one, or one added at booking, by pin or
+   typed text). "Save to my cars" and "save to my addresses" are ticked by
+   default; unticked, the car or address is kept on that booking only. If the
+   maps provider is down or finds no route, no van list and no quote are
+   shown; a distance is never guessed. ROAMING offers no TIME limit, so every
+   ROAMING cap is a Wh cap.
+6. Matching: the customer picks one van from a list (owner, 2026-12-09; this
+   replaces the automatic broadcast). The list shows every eligible Unit in
+   the booking's Zone. A Unit is eligible when:
+   - it is in ROAMING mode and its Driver is on duty,
+   - its GPS is fresh (rule 29),
+   - its connector matches the customer's car,
+   - it is not in a charging session, not in a booking and not holding an
+     offer,
+   - its Spare is at least the G1 floor (CPO setting, default 10 kWh), and
+   - MC1 (CPO toggle, default ON): its Spare is at least the kWh that its own
+     M buys at the customer's price, plus a CPO margin (default 0%).
+   A van whose road km is past the Zone's last slab is hidden (it has no
+   price). Below G1 the Driver and the office get a low-battery alert.
+7. If no Unit is eligible, the customer sees "no van available now" and no
+   booking is made.
+8. Tapping a van locks it (it vanishes for other customers; a second tap
+   shows "just taken"), places the wallet hold (rule 14) and sends that Driver
+   an offer for 2 minutes (CPO setting). A decline or timeout releases the
+   hold, returns the customer to the list with their filters kept, and hides
+   that van for this booking. The customer may pick again any number of
+   times, free.
+9. CPO staff keep a manual assign and reassign override as an office
+   fallback. A Driver who declines or ignores an offer gets no penalty. A
+   Driver cancel before confirming returns the customer to the list, free.
+   Nearest-first is deliberate (van fuel economics): there is no fairness
+   rule, and offers are logged per Driver.
 
 ## Arrival, cancel and no-show
 
 10. A customer cancel before a Driver accepted or set off is free, and the
     whole hold is released.
-11. En-route cancel: the distance is straight-line from the Unit's position
+11. En-route cancel: the distance is the road route from the Unit's position
     frozen at dispatch to the Driver's last reading since dispatch, however
-    old. The customer pays that distance's slab minimum (plus F if the Zone
-    flag says so), capped at the booked M. With no reading since dispatch the
-    proven distance is 0 km, which bills the first slab.
+    old, capped at the booked km. The customer pays that distance's slab
+    minimum (plus F if the Zone flag says so), capped at the booked M. With no
+    reading since dispatch the proven distance is 0 km, which bills the first
+    slab. The booked distance is frozen at booking; if the chosen maps
+    provider's terms forbid storing km, the booked slab and ₹ are frozen
+    instead (decided with the provider pick).
 12. "Driver reached": the Driver taps Arrived, and it counts only if a GPS
     reading at most 2 minutes old is inside the arrival geofence. After the
     no-show wait, a no-show also needs a fresh reading still inside the
     geofence.
-13. No-show, and cannot charge for a customer-side reason (wrong vehicle or
+13. No-show, a customer cancel after the van arrived but before charging,
+    and cannot charge for a customer-side reason (wrong vehicle or
     connector declared, car already full on arrival): the customer pays M,
     plus F if the Zone's no-show flag is on. Cannot charge for a CPO-side
     reason (charger fault, incompatible Unit sent): ₹0.
 
 ## Charging and restart
 
-14. Each start is capped at the booking budget minus the Wh already delivered
-    in the booking, through the normal HAL start (`energy_limit_wh`, no HAL
-    contract change).
+14. The hold, placed when the customer taps a van, is F + GST + the
+    customer's per-kWh price times the smaller of the van's Spare and the
+    car's battery capacity, capped by the wallet balance. If the balance is
+    below F + M + GST for that van, the van cannot be picked ("Top up to book
+    this van"). Each start is capped at what the hold covers (never above the
+    van's Spare) minus the Wh already delivered in the booking, through the
+    normal HAL start (`energy_limit_wh`, no HAL contract change).
 15. A faulted session may restart under the same booking: no second F or M,
     and no new OTP. Edge rules:
     - a restart is refused while a previous session is open or stuck;
@@ -118,7 +150,9 @@ GPS at least every 30 minutes on duty. See `contracts/api/cow-fixed-charging.md`
 ## Money
 
 17. A normal close bills F + the larger of M and the metered energy, plus GST,
-    debited once. Holds are released the moment a booking resolves.
+    debited once. Holds are released the moment a booking resolves. A booking
+    issues one invoice (F, energy or M, GST); sessions owned by a booking issue
+    none of their own.
 18. Session settlement in CMS (`settleCompletedSession`) skips its own
     per-session debit for sessions owned by a booking (`charging_owner` =
     ROAMING_BOOKING), and the booking debits once. This is CMS billing code;
@@ -176,9 +210,53 @@ GPS at least every 30 minutes on duty. See `contracts/api/cow-fixed-charging.md`
     `CUSTOMER_SESSION_OPEN`). A same-connector retry still returns the
     existing start. Stuck rows are cleared by rule 21.
 
+## ROAMING van list, card and operations (owner, 2026-12-09)
+
+25. The van list is paginated, 10 per page, from a 60-second snapshot per
+    search. The default sort is nearest road km. Other sorts: soonest arrival,
+    most charge, fastest charger.
+26. Filters, list-only (not stored, no effect on the quote), each a free-typed
+    range where an empty side is open-ended ("min 30, max empty" is 30 and
+    up): road km (with slab chips as a shortcut), minimum total ₹ (F + M + GST
+    of that van), Spare kWh, "charge for my car %" (Spare divided by the saved
+    car's capacity; "can fill" at 100% or more), and charger power (the paired
+    charger's rated `max_power_kw`). No other filters.
+27. Each van card shows: van code, road km, minutes away, Spare kWh, "up to X
+    kW", the slab label ("Slab N, min ₹X") and the quote (F + M + GST +
+    per-kWh) at the customer's resolved price, tagged when a customer-group
+    override applies. It also warns: "Minimum charge buys about N kWh (about P%
+    of your battery). If your car takes less, you still pay it." After the
+    Driver accepts, the customer sees the Driver's name and a call button
+    with the real number (for now), hidden once the booking ends.
+28. Maps economy: a straight-line prefilter (road km is never shorter), then
+    one matrix call for the rest (ETA from the same call, not traffic-aware in
+    v1); a per-van result is reused for 5 minutes unless the van moved more
+    than 200 m or the pin moved; a refresh reuses the cache; a tap re-checks
+    with one fresh lookup. Caps (CPO settings): reuse a same van and pin result
+    under 60 seconds; at most 10 fresh lookups per customer per 10 minutes; an
+    ops alert at 80% of the monthly free quota, quoting continues.
+29. The Driver app posts GPS every 60 seconds while on duty in ROAMING (Android
+    foreground service, iOS background location); after 5 minutes without a
+    reading the van is hidden from the list and the Driver gets a "location
+    off" warning. Onboarding asks the Driver to turn off battery optimisation.
+    Both numbers are CPO settings.
+30. Van recharging has no system rule in v1. The Driver app shows an advisory
+    "start your shift above X%" (CPO setting, default 80%); G1 is the only
+    enforced floor. No separate van reserve is kept.
+31. Driver offers need push notifications (FCM/APNs) and an SSE stream while
+    the Driver app is open. The backend has neither today; this is a ROAMING
+    prerequisite, planned with the wider CoW notification work. The customer
+    gets the offer result over the existing customer SSE.
+
 ## Not decided / outside code
 
 - Real Aadhaar, PAN and DL uploads are a human policy (dummy files only until
   legal, consent and retention sign-off). No code gate.
 - Stuck close needs its own slice plan (prerequisites, touchpoints,
   regressions) before code.
+- Maps provider: picked by the seniors (Google is the tentative pick). Its
+  storage terms decide how rule 11 freezes the booked distance.
+- The privacy policy must say that the customer's pin and van locations are
+  sent to the maps provider (owner writes it before ROAMING goes live).
+- HAL follow-up 1.3b (stop never re-sent after `OCPP_REJECTED`) is planned
+  before the ROAMING build.

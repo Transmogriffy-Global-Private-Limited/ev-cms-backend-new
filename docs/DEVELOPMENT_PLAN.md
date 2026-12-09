@@ -89,11 +89,13 @@ the smallest change that keeps existing behaviour working.
    FIXED spot, customers see nearby FIXED Units, and the CPO gets a "Units on
    FIXED duty" view.
 2. **Driver mode switch:** per-Driver staff toggle (ADR 0018 rule 3).
-3. **CoW ROAMING** per ADR 0018: quote engine and customer quote; booking with
-   unified wallet holds; automatic dispatch (first eligible Driver to accept);
-   Roaming charging, restarts and single-debit settlement. An open booking
-   must also make its Unit busy (`requireUnitIdle` in
-   `src/cowfleet/unit_busy.go`, ADR 0018 rule 2).
+3. **CoW ROAMING** per ADR 0018 (revised 2026-12-09): road-km van list and
+   quote; the customer picks a van, which gets a 2-minute offer (rules 5 to 9,
+   25 to 30); wallet hold per picked van; Roaming charging, restarts and
+   single-debit settlement. An open booking must also make its Unit busy
+   (`requireUnitIdle` in `src/cowfleet/unit_busy.go`, ADR 0018 rule 2).
+   Prerequisites: maps provider pick, Driver push notifications (rule 31),
+   HAL follow-up 1.3b.
 4. **CoW outputs:** CPO fleet and live Driver boards, bookings and
    reconciliation, Driver job view, schedules, mode policy, reports,
    notifications, incidents, Driver compensation reporting.
