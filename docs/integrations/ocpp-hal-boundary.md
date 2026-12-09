@@ -297,7 +297,15 @@ stop re-arm (ADR 0018 rule 23), a STOP command may move `AMBIGUOUS` ->
 `PERSISTED` -> `OCPP_ACCEPTED` through ordinary `command.updated` facts after
 the charger reconnects; CMS keeps the session `STOP_PENDING` and settles once
 on `transaction.completed` (pinned by
-`TestStopRearmedByHALKeepsSessionStopPendingWithPostgreSQL`). `COMPLETED`
+`TestStopRearmedByHALKeepsSessionStopPendingWithPostgreSQL`). When the charger
+rejects a stop (follow-up 1.3b), the `command.updated` `OCPP_REJECTED` fact for
+the session's latest STOP command returns a `STOP_PENDING` session to `ACTIVE`;
+a fact for an older STOP command changes nothing. The next stop tap, or a stop
+tap on a session still `STOP_PENDING` whose stop HAL reports rejected, sends a
+new STOP command, and a CMS close whose existing stop HAL reports rejected
+sends a new one before closing. HAL re-arms its stop workflow for that new
+command and sends the same OCPP transaction ID again; the rejected command
+keeps `OCPP_REJECTED` (pinned by `TestRejectedStopWithPostgreSQL`). `COMPLETED`
 without a timestamp, any unknown state without a timestamp, or a timestamp
 paired with a non-`COMPLETED` state is malformed terminal evidence. A completed
 snapshot also requires final meter evidence at or above the start meter and a

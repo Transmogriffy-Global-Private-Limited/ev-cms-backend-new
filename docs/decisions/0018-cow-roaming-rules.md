@@ -204,8 +204,11 @@ GPS at least every 30 minutes on duty. See `contracts/api/cow-fixed-charging.md`
     A re-armed stop is `PERSISTED`, so the Wh cap stop works again. CMS needs
     no code change and keeps the session `STOP_PENDING` until
     `transaction.completed`; the interim "CMS must not stop while offline"
-    rule was never built and is dropped. Known gap (follow-up 1.3b): after
-    `OCPP_REJECTED`, a later CMS stop is still never sent.
+    rule was never built and is dropped. After a charger rejects a stop
+    (follow-up 1.3b, owner 2026-12-09, all chargers), HAL re-arms it for a
+    new stop reason: a CMS stop at once, a Wh cap or duration deadline after
+    60 s and under 5 attempts. CMS returns the session to `ACTIVE` on the
+    rejection, and a stop tap or close after a rejection sends a new stop.
 24. **One open session per customer account (owner, 2026-12-07), all
     chargers:** a customer with an open start or session (including one
     awaiting reconciliation) cannot start another on any connector
@@ -261,5 +264,3 @@ GPS at least every 30 minutes on duty. See `contracts/api/cow-fixed-charging.md`
   storage terms decide how rule 11 freezes the booked distance.
 - The privacy policy must say that the customer's pin and van locations are
   sent to the maps provider (owner writes it before ROAMING goes live).
-- HAL follow-up 1.3b (stop never re-sent after `OCPP_REJECTED`) is planned
-  before the ROAMING build.

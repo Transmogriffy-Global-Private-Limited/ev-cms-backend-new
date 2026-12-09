@@ -1,0 +1,9 @@
+# WI-20261209 Stop re-send after a charger rejection (follow-up 1.3b)
+
+- Status: In progress. Built on `anubhab-claude` (`631f0d7` code); awaiting owner merge to `main`, CI, and VPS2 deploy after the HAL change (`ocpp-hal-go-new` `63088f0`) is live.
+- ADR 0018 rule 23, all chargers (Hub, CoW FIXED; ROAMING reuses it).
+- Goal: after a charger answers RemoteStop with Rejected, the stop can reach the charger again. CMS: a `command.updated` `OCPP_REJECTED` fact for the session's latest STOP returns a `STOP_PENDING` session to `ACTIVE`; a stop tap on a `STOP_PENDING` session whose stop HAL reports rejected sends a new stop in the same tap; a close whose existing stop HAL reports rejected sends a new stop before closing. HAL re-arms its workflow for that new stop (a CMS stop at once; a Wh cap or deadline after 60 s and under 5 attempts).
+- Owner decisions (2026-12-09): option A (second HAL change approved) and all plan defaults Q1 to Q8 (older rejected commands keep their state; the attempt cap does not block a CMS stop; `OCPP_ACCEPTED` without a charger stop is a separate gap; `AMBIGUOUS` on the current connection keeps the 1.3 rule; HAL deploys first).
+- Claimed surfaces: `src/customerauth/charging.go` (`StopCharging`, `reconcileExistingStopCommand`), `src/customerauth/charging_facts.go` (`applyCommandFact`), `src/customerauth/charging_stuck_close.go` (`ensureCloseStopAnswered`), `src/customerauth/charging_stop_rejected_integration_test.go`, ADR 0018, `DEVELOPMENT_PLAN.md`, `docs/integrations/ocpp-hal-boundary.md`, `docs/integrations/cpo-hal-operational-capability-manual.md`.
+- Non-goals: no migration, no route, OpenAPI or contract field change; no app change required (the session status values are unchanged).
+- Verification: `TestRejectedStopWithPostgreSQL` (4 cases); full suite green on a fresh PG19 database; 4 of 4 mutations caught; cloud end-to-end of the HAL side with `cpconsole`. Real-charger checks L1 to L4 pending.

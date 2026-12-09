@@ -22,8 +22,9 @@ accessing another CPO's data.
   command delivery and protocol recovery.
 - The services integrate through authenticated, idempotent APIs
   (`src/halclient` outbound, `POST /v1/hal-facts` inbound). They never share a
-  database. CoW is built inside the CMS; its one HAL change is the approved
-  re-arm of an `AMBIGUOUS` stop on charger reconnect (ADR 0018 rule 23).
+  database. CoW is built inside the CMS; its two approved HAL changes, both
+  under ADR 0018 rule 23, are the re-arm of an `AMBIGUOUS` stop on charger
+  reconnect and the re-send of a stop the charger rejected (follow-up 1.3b).
 
 ## Architectural Direction
 
@@ -95,7 +96,8 @@ the smallest change that keeps existing behaviour working.
    single-debit settlement. An open booking must also make its Unit busy
    (`requireUnitIdle` in `src/cowfleet/unit_busy.go`, ADR 0018 rule 2).
    Prerequisites: maps provider pick, Driver push notifications (rule 31),
-   HAL follow-up 1.3b.
+   HAL follow-up 1.3b (re-send a rejected stop, ADR 0018 rule 23) deployed
+   to VPS2.
 4. **CoW outputs:** CPO fleet and live Driver boards, bookings and
    reconciliation, Driver job view, schedules, mode policy, reports,
    notifications, incidents, Driver compensation reporting.
@@ -110,9 +112,6 @@ payment and waiver evidence, trials, grace, proration and legacy customers).
 
 ## Open Gaps
 
-- Stop after `OCPP_REJECTED` (follow-up 1.3b, all chargers): a later CMS stop
-  links to the same HAL stop workflow and is never sent (ADR 0018 rule 23).
-  Needs its own plan before it is scheduled.
 - Physical charger acceptance with the paired HAL is still outstanding for the
   charging lifecycle, HAL operational capabilities, typed charger operations
   and charging-trace HAL reconciliation. CMS-side behaviour is shipped and

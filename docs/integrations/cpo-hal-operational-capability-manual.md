@@ -901,7 +901,8 @@ CMS -> HAL GET ?cms_command_id=SAME-ID -> known command or explicit missing evid
 ```
 
 For STOP, a confirmed-absent command returns an incomplete session to `ACTIVE`;
-an OCPP rejection also permits a new stop. Persisted, attempted, accepted, or
+an OCPP rejection does too (on the rejection fact or the next lookup), and the
+next stop or close sends a new stop that HAL delivers again. Persisted, attempted, accepted, or
 ambiguous provider evidence remains `STOP_PENDING`. A completed transaction
 always wins. A materialized `ACTUALLY_STARTED` intent is historical evidence,
 not connector occupancy: one unmaterialized open intent reserves first, then
