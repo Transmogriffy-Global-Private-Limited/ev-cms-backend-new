@@ -263,8 +263,9 @@ func closedSessionMeterAndEnd(session models.ChargingSession, now time.Time) (in
 // ensureCloseStopAnswered makes sure HAL holds a stop for the session's
 // transaction before CMS closes it, so the charger is stopped when it comes
 // back (HAL re-arms an AMBIGUOUS stop on reconnect, rule 23). An existing stop
-// is looked up; otherwise a new one is sent. Any HAL answer counts, including
-// AMBIGUOUS for an offline charger. No answer leaves the session open.
+// is looked up; otherwise, or when the charger rejected it, a new one is sent.
+// Any HAL answer counts, including AMBIGUOUS for an offline charger. No answer
+// leaves the session open.
 func (service *Service) ensureCloseStopAnswered(ctx context.Context, session models.ChargingSession, request sessionCloseRequest) error {
 	var existing models.HALCommandRecord
 	err := service.database.WithContext(ctx).Where("charging_session_id = ? AND kind = ?", session.ID, "STOP").Order("created_at DESC").First(&existing).Error
@@ -275,7 +276,11 @@ func (service *Service) ensureCloseStopAnswered(ctx context.Context, session mod
 			if err := service.ReconcileStopCommand(ctx, existing.CMSCommandID, result); err != nil {
 				return err
 			}
-			return nil
+			if result.State != "OCPP_REJECTED" {
+				return nil
+			}
+			// The charger rejected that stop: HAL holds nothing it will send,
+			// so send a new one, which HAL re-arms (follow-up 1.3b).
 		case errors.Is(lookupErr, halops.ErrCommandNotFound):
 			// HAL never stored that stop: record it and send a new one.
 			if err := service.ReconcileConfirmedAbsentStopCommand(ctx, existing.CMSCommandID); err != nil {

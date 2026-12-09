@@ -1060,7 +1060,19 @@ func (service *Service) StopCharging(ctx context.Context, principal Principal, s
 		return nil
 	}
 	if session.Status == constants.SessionStatusStopPending || session.Status == constants.SessionStatusReconciliationRequired {
-		return service.reconcileExistingStopCommand(ctx, sessionID)
+		rejected, err := service.reconcileExistingStopCommand(ctx, sessionID)
+		if err != nil || !rejected {
+			return err
+		}
+		// HAL reports that the charger rejected the last stop, so the session
+		// is ACTIVE again and this same tap sends a new stop, which HAL
+		// re-arms and delivers (follow-up 1.3b, ADR 0018 rule 23).
+		if err := service.database.WithContext(ctx).First(&session, "id = ?", sessionID).Error; err != nil {
+			return err
+		}
+		if session.EndTime != nil || session.Status != constants.SessionStatusActive {
+			return nil
+		}
 	}
 	if session.HALTransactionID == nil || session.Status != constants.SessionStatusActive {
 		return &APIError{http.StatusConflict, "session_not_stoppable", "The charging session is not active."}
@@ -1117,19 +1129,25 @@ func (service *Service) StopCharging(ctx context.Context, principal Principal, s
 	return service.ReconcileStopCommand(ctx, commandID, command)
 }
 
-func (service *Service) reconcileExistingStopCommand(ctx context.Context, sessionID uuid.UUID) error {
+// reconcileExistingStopCommand looks up the session's latest stop in HAL and
+// applies the answer. rejected reports that HAL holds that stop as
+// OCPP_REJECTED (the charger refused it).
+func (service *Service) reconcileExistingStopCommand(ctx context.Context, sessionID uuid.UUID) (rejected bool, err error) {
 	var command models.HALCommandRecord
 	if err := service.database.WithContext(ctx).Where("charging_session_id = ? AND kind = ?", sessionID, "STOP").Order("created_at DESC").First(&command).Error; err != nil {
-		return err
+		return false, err
 	}
 	result, err := service.hal.ReconcileCommand(ctx, command.CMSCommandID)
 	if errors.Is(err, halops.ErrCommandNotFound) {
-		return service.ReconcileConfirmedAbsentStopCommand(ctx, command.CMSCommandID)
+		return false, service.ReconcileConfirmedAbsentStopCommand(ctx, command.CMSCommandID)
 	}
 	if err != nil {
-		return service.markHALStopCommandFailure(ctx, command.CMSCommandID, err)
+		return false, service.markHALStopCommandFailure(ctx, command.CMSCommandID, err)
 	}
-	return service.ReconcileStopCommand(ctx, command.CMSCommandID, result)
+	if err := service.ReconcileStopCommand(ctx, command.CMSCommandID, result); err != nil {
+		return false, err
+	}
+	return result.State == "OCPP_REJECTED", nil
 }
 
 func (service *Service) GetChargingStartIntent(ctx context.Context, principal Principal, intentID uuid.UUID) (ChargingStartResponse, error) {

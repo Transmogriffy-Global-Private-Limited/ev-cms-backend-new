@@ -272,7 +272,39 @@ func (service *Service) applyCommandFact(tx *gorm.DB, p models.JSONB) error {
 	if command.State == "MATERIALIZED" && state != "MATERIALIZED" {
 		return nil
 	}
-	return tx.Model(&command).Updates(map[string]any{"state": state, "updated_at": service.now()}).Error
+	if err := tx.Model(&command).Updates(map[string]any{"state": state, "updated_at": service.now()}).Error; err != nil {
+		return err
+	}
+	if command.Kind == "STOP" && state == "OCPP_REJECTED" && command.ChargingSessionID != nil {
+		return service.reopenSessionAfterRejectedStop(tx, command)
+	}
+	return nil
+}
+
+// reopenSessionAfterRejectedStop returns a STOP_PENDING session to ACTIVE when
+// the charger rejected its latest stop, so the customer sees it still
+// charging and the next stop tap sends a new stop (follow-up 1.3b). A fact
+// for an older stop command, or for an ended session, changes nothing.
+func (service *Service) reopenSessionAfterRejectedStop(tx *gorm.DB, command models.HALCommandRecord) error {
+	var latest models.HALCommandRecord
+	if err := tx.Select("cms_command_id").Where("charging_session_id = ? AND kind = ?", *command.ChargingSessionID, "STOP").Order("created_at DESC").First(&latest).Error; err != nil {
+		return err
+	}
+	if latest.CMSCommandID != command.CMSCommandID {
+		return nil
+	}
+	var session models.ChargingSession
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&session, "id = ?", *command.ChargingSessionID).Error; err != nil {
+		return err
+	}
+	if session.EndTime != nil || session.Status != constants.SessionStatusStopPending {
+		return nil
+	}
+	if err := tx.Model(&session).Updates(map[string]any{"status": constants.SessionStatusActive, "updated_at": service.now()}).Error; err != nil {
+		return err
+	}
+	session.Status = constants.SessionStatusActive
+	return service.emitChargingSessionChanged(tx, session)
 }
 func (service *Service) applyStartedFact(tx *gorm.DB, p models.JSONB) (bool, error) {
 	evidence, err := startEvidenceFromFact(p)
