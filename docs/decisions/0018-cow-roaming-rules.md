@@ -120,9 +120,10 @@ GPS at least every 30 minutes on duty. See `contracts/api/cow-fixed-charging.md`
 
 ## Charging and restart
 
-14. The hold, placed when the customer taps a van, is F + GST + the
-    customer's per-kWh price times the smaller of the van's Spare and the
-    car's battery capacity, plus B, capped by the wallet balance. If the
+14. The hold, placed when the customer taps a van, is F + the larger of M
+    and (the customer's per-kWh price times the smaller of the van's Spare
+    and the car's battery capacity), plus GST, plus B, capped by the wallet
+    balance. This mirrors the rule 17 bill, so M is always covered. If the
     balance is below F + M + GST for that van, the van cannot be picked ("Top
     up to book this van"). B covers a small overshoot before the stop lands;
     a CPO may set it to 0 (rule 19 still applies past the hold). Each start is
