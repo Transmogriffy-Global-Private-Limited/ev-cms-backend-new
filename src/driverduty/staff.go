@@ -41,6 +41,9 @@ type rosterJoin struct {
 	SuspendedAt         *time.Time `gorm:"column:suspended_at"`
 	SuspendedByUserID   *uuid.UUID `gorm:"column:suspended_by_user_id"`
 	SuspensionReason    *string    `gorm:"column:suspension_reason"`
+	ModeSwitchAllowed   bool       `gorm:"column:mode_switch_allowed"`
+	ModeSwitchChangedAt *time.Time `gorm:"column:mode_switch_changed_at"`
+	ModeSwitchChangedBy *uuid.UUID `gorm:"column:mode_switch_changed_by_user_id"`
 	UpdatedAt           time.Time  `gorm:"column:updated_at"`
 	DriverEmail         string     `gorm:"column:driver_email"`
 	DriverFullName      string     `gorm:"column:driver_full_name"`
@@ -52,7 +55,8 @@ func (rosterJoin) TableName() string { return "cow_driver_workforce" }
 func rosterQuery(database *gorm.DB, cpoID uuid.UUID) *gorm.DB {
 	return database.Table("cow_driver_workforce w").
 		Select(`w.cpo_id, w.driver_id, w.application_id, w.status, w.version, w.activated_at, w.activated_by_user_id,
-            w.suspended_at, w.suspended_by_user_id, w.suspension_reason, w.updated_at, a.email AS driver_email, a.full_name AS driver_full_name, a.status AS driver_account_status`).
+            w.suspended_at, w.suspended_by_user_id, w.suspension_reason, w.mode_switch_allowed, w.mode_switch_changed_at,
+            w.mode_switch_changed_by_user_id, w.updated_at, a.email AS driver_email, a.full_name AS driver_full_name, a.status AS driver_account_status`).
 		Joins("JOIN cow_driver_accounts a ON a.cpo_id = w.cpo_id AND a.id = w.driver_id").
 		Where("w.cpo_id = ?", cpoID)
 }
@@ -152,7 +156,7 @@ func (service *Service) ListRoster(ctx context.Context, principal auth.Principal
 	for _, row := range rows {
 		item := RosterSummary{
 			Driver: driverSummary(row), Status: row.Status, Version: row.Version,
-			ActivatedAt: row.ActivatedAt, SuspendedAt: row.SuspendedAt, UpdatedAt: row.UpdatedAt,
+			ActivatedAt: row.ActivatedAt, SuspendedAt: row.SuspendedAt, ModeSwitchAllowed: row.ModeSwitchAllowed, UpdatedAt: row.UpdatedAt,
 		}
 		if session, ok := open[row.DriverID]; ok {
 			item.OnDuty, item.DutyStartedAt, item.DutyAutoEndAt = true, ptr(session.StartedAt), ptr(session.MaxEndAt)
@@ -183,6 +187,7 @@ func (service *Service) detail(database *gorm.DB, cpoID, driverID uuid.UUID, now
 		Driver: driverSummary(row), ApplicationID: row.ApplicationID, Status: row.Status, Version: row.Version,
 		ActivatedAt: row.ActivatedAt, ActivatedByUserID: row.ActivatedByUserID,
 		SuspendedAt: row.SuspendedAt, SuspendedByUserID: row.SuspendedByUserID, SuspensionReason: row.SuspensionReason,
+		ModeSwitchAllowed: row.ModeSwitchAllowed, ModeSwitchChangedAt: row.ModeSwitchChangedAt, ModeSwitchChangedByUserID: row.ModeSwitchChangedBy,
 		UpdatedAt: row.UpdatedAt, RecentDuty: make([]StaffSessionView, 0, len(recent)), MaxContinuousDuty: minutes,
 	}
 	for _, session := range recent {
@@ -366,6 +371,35 @@ func (service *Service) ReinstateDriver(ctx context.Context, principal auth.Prin
 				return err
 			}
 			return writeAudit(tx, *roster, "COW_DRIVER_REINSTATED", &actor, details, now)
+		})
+}
+
+// SetDriverModeSwitch turns a Driver's mode-switch toggle on or off
+// (cow.drivers.manage; ADR 0018 rule 3). allowed is required; reason is
+// required both ways (3 to 1000 bytes) and goes to the audit row. Turning it
+// off blocks only the Driver's future switches: the Unit keeps its mode. The
+// value belongs to the Driver and survives unassign, suspend and reinstate.
+// Asking for the value already set answers 409 mode_switch_unchanged.
+// The roster version moves on, like every staff action.
+func (service *Service) SetDriverModeSwitch(ctx context.Context, principal auth.Principal, driverID uuid.UUID, request ModeSwitchRequest) (StaffDriverDetail, error) {
+	return service.staffAction(ctx, principal, cpopermissions.CowDriversManage, driverID,
+		StaffActionRequest{ExpectedVersion: request.ExpectedVersion, Reason: request.Reason}, true,
+		func(tx *gorm.DB, roster *rosterRow, reason *string, now time.Time) error {
+			if request.Allowed == nil {
+				return apiError(http.StatusBadRequest, "invalid_allowed", "allowed (true or false) is required.")
+			}
+			allowed := *request.Allowed
+			if roster.ModeSwitchAllowed == allowed {
+				return errModeSwitchUnchanged
+			}
+			actor := principal.UserID
+			roster.ModeSwitchAllowed, roster.ModeSwitchChangedAt, roster.ModeSwitchChangedByUserID = allowed, &now, &actor
+			if err := bumpRoster(tx, roster, now); err != nil {
+				return err
+			}
+			return writeAudit(tx, *roster, "COW_DRIVER_MODE_SWITCH_CHANGED", &actor, models.JSONB{
+				"mode_switch_allowed": allowed, "previous_mode_switch_allowed": !allowed, "reason": *reason, "actor": "CPO_STAFF",
+			}, now)
 		})
 }
 

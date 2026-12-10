@@ -75,19 +75,20 @@ func apiError(status int, code, message string) *auth.APIError {
 }
 
 var (
-	errForbidden       = apiError(http.StatusForbidden, "forbidden", "You do not have access to this operation.")
-	errDriverUnavail   = apiError(http.StatusForbidden, "cow_driver_unavailable", "CoW driver access is not available.")
-	errInternal        = apiError(http.StatusInternalServerError, "internal_error", "The request could not be completed.")
-	errDriverNotFound  = apiError(http.StatusNotFound, "driver_not_found", "The driver is not on this CPO's roster.")
-	errNotApproved     = apiError(http.StatusConflict, "driver_not_approved", "Duty can start only after the driver application is approved.")
-	errSuspended       = apiError(http.StatusConflict, "driver_suspended", "The driver is suspended and cannot start duty.")
-	errDutyActive      = apiError(http.StatusConflict, "duty_already_active", "The driver is already on duty.")
-	errDutyNotActive   = apiError(http.StatusConflict, "duty_not_active", "The driver is not on duty.")
-	errVersionConflict = apiError(http.StatusConflict, "driver_version_conflict", "The driver changed; read it again before retrying.")
-	errPolicyConflict  = apiError(http.StatusConflict, "duty_policy_version_conflict", "The duty policy changed; read it again before retrying.")
-	errMissingVersion  = apiError(http.StatusBadRequest, "invalid_expected_version", "A nonnegative expected_version is required.")
-	errCursor          = apiError(http.StatusBadRequest, "invalid_cursor", "The cursor is invalid.")
-	errLimit           = apiError(http.StatusBadRequest, "invalid_limit", "limit must be between 1 and 100.")
+	errForbidden           = apiError(http.StatusForbidden, "forbidden", "You do not have access to this operation.")
+	errDriverUnavail       = apiError(http.StatusForbidden, "cow_driver_unavailable", "CoW driver access is not available.")
+	errInternal            = apiError(http.StatusInternalServerError, "internal_error", "The request could not be completed.")
+	errDriverNotFound      = apiError(http.StatusNotFound, "driver_not_found", "The driver is not on this CPO's roster.")
+	errNotApproved         = apiError(http.StatusConflict, "driver_not_approved", "Duty can start only after the driver application is approved.")
+	errSuspended           = apiError(http.StatusConflict, "driver_suspended", "The driver is suspended and cannot start duty.")
+	errDutyActive          = apiError(http.StatusConflict, "duty_already_active", "The driver is already on duty.")
+	errDutyNotActive       = apiError(http.StatusConflict, "duty_not_active", "The driver is not on duty.")
+	errVersionConflict     = apiError(http.StatusConflict, "driver_version_conflict", "The driver changed; read it again before retrying.")
+	errModeSwitchUnchanged = apiError(http.StatusConflict, "mode_switch_unchanged", "The driver's mode switch is already set to this value.")
+	errPolicyConflict      = apiError(http.StatusConflict, "duty_policy_version_conflict", "The duty policy changed; read it again before retrying.")
+	errMissingVersion      = apiError(http.StatusBadRequest, "invalid_expected_version", "A nonnegative expected_version is required.")
+	errCursor              = apiError(http.StatusBadRequest, "invalid_cursor", "The cursor is invalid.")
+	errLimit               = apiError(http.StatusBadRequest, "invalid_limit", "limit must be between 1 and 100.")
 )
 
 type Service struct {
@@ -110,8 +111,13 @@ type rosterRow struct {
 	SuspendedAt       *time.Time `gorm:"column:suspended_at"`
 	SuspendedByUserID *uuid.UUID `gorm:"column:suspended_by_user_id;type:uuid"`
 	SuspensionReason  *string    `gorm:"column:suspension_reason"`
-	CreatedAt         time.Time  `gorm:"column:created_at"`
-	UpdatedAt         time.Time  `gorm:"column:updated_at"`
+	// ModeSwitchAllowed is the per-Driver toggle (ADR 0018 rule 3), ON by
+	// default; the changed-at/by pair is null until staff first change it.
+	ModeSwitchAllowed         bool       `gorm:"column:mode_switch_allowed"`
+	ModeSwitchChangedAt       *time.Time `gorm:"column:mode_switch_changed_at"`
+	ModeSwitchChangedByUserID *uuid.UUID `gorm:"column:mode_switch_changed_by_user_id;type:uuid"`
+	CreatedAt                 time.Time  `gorm:"column:created_at"`
+	UpdatedAt                 time.Time  `gorm:"column:updated_at"`
 }
 
 func (rosterRow) TableName() string { return "cow_driver_workforce" }
@@ -231,7 +237,8 @@ func bumpRoster(tx *gorm.DB, roster *rosterRow, now time.Time) error {
 	}
 	roster.Version, roster.UpdatedAt = previous+1, now
 	result := tx.Model(&rosterRow{}).Where("cpo_id = ? AND driver_id = ? AND version = ?", roster.CPOID, roster.DriverID, previous).
-		Select("status", "version", "suspended_at", "suspended_by_user_id", "suspension_reason", "updated_at").Updates(roster)
+		Select("status", "version", "suspended_at", "suspended_by_user_id", "suspension_reason",
+			"mode_switch_allowed", "mode_switch_changed_at", "mode_switch_changed_by_user_id", "updated_at").Updates(roster)
 	if result.Error != nil {
 		return fmt.Errorf("update driver roster: %w", result.Error)
 	}
