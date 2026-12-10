@@ -94,7 +94,9 @@ the smallest change that keeps existing behaviour working.
    25 to 30); wallet hold per picked van; Roaming charging, restarts and
    single-debit settlement. An open booking must also make its Unit busy
    (`requireUnitIdle` in `src/cowfleet/unit_busy.go`, ADR 0018 rule 2).
-   Prerequisites: maps provider pick, Driver push notifications (rule 31).
+   Prerequisites: maps provider pick, Driver push notifications (rule 31;
+   `plans/cow-notifications.md` slices F1 and N1 to N4, N4 after the Firebase
+   decision).
 3. **CoW outputs:** CPO fleet and live Driver boards, bookings and
    reconciliation, Driver job view, schedules, mode policy, reports,
    notifications, incidents, Driver compensation reporting.

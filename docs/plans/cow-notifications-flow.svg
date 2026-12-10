@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 760" font-family="Arial, Helvetica, sans-serif" font-size="13" role="img" aria-label="One publish call feeds open apps by SSE and closed apps by push">
+<rect width="760" height="760" fill="#ffffff"/>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#8a8f98"/></marker></defs>
+<text x="24" y="32" font-size="15" font-weight="600" fill="#1f2328">One publish call feeds open apps by SSE and closed apps by push</text>
+<g fill="none" stroke="#8a8f98" stroke-width="1.25">
+<path d="M380 112V144" marker-end="url(#a)"/>
+<path d="M380 200V220H200V240" marker-end="url(#a)"/>
+<path d="M380 220H560V240" marker-end="url(#a)"/>
+<path d="M200 312V352" marker-end="url(#a)"/>
+<path d="M560 312V352" marker-end="url(#a)"/>
+<path d="M560 424V464" marker-end="url(#a)"/>
+<path d="M560 536V576" marker-end="url(#a)"/>
+<path d="M200 424V688" marker-end="url(#a)"/>
+<path d="M560 648V688" marker-end="url(#a)"/>
+</g>
+<text x="290" y="212" text-anchor="middle" font-size="11.5" fill="#57606a">open apps</text><text x="470" y="212" text-anchor="middle" font-size="11.5" fill="#57606a">closed apps</text>
+<rect x="160" y="56" width="440" height="56" rx="8" fill="none" stroke="#8a8f98" stroke-width="1.25"/>
+<text x="176" y="80" font-weight="600" fill="#1f2328">A CoW change commits</text>
+<text x="176" y="96" font-size="11.5" fill="#57606a">Duty ended, Unit assigned, offer sent: one DB transaction</text>
+<rect x="230" y="144" width="300" height="56" rx="8" fill="#e6effa" stroke="#2f6fd0" stroke-width="2"/>
+<text x="246" y="168" font-weight="600" fill="#1f2328">notify.Publish(tx, notice)</text>
+<text x="246" y="184" font-size="11.5" fill="#57606a">Inserts rows only, no network call</text>
+<rect x="40" y="240" width="320" height="72" rx="8" fill="none" stroke="#8a8f98" stroke-width="1.25"/>
+<text x="56" y="264" font-weight="600" fill="#1f2328">operational_events</text>
+<text x="56" y="280" font-size="11.5" fill="#57606a">New scope: Driver id, staff-only flag</text>
+<text x="56" y="296" font-size="11.5" fill="#57606a">Customer feed excludes both (N1)</text>
+<rect x="400" y="240" width="320" height="72" rx="8" fill="none" stroke="#8a8f98" stroke-width="1.25"/>
+<text x="416" y="264" font-weight="600" fill="#1f2328">notification_outbox</text>
+<text x="416" y="280" font-size="11.5" fill="#57606a">One row per recipient</text>
+<text x="416" y="296" font-size="11.5" fill="#57606a">Expiry and collapse key for offers</text>
+<rect x="40" y="352" width="320" height="72" rx="8" fill="none" stroke="#8a8f98" stroke-width="1.25"/>
+<text x="56" y="376" font-weight="600" fill="#1f2328">SSE streams, app open</text>
+<text x="56" y="392" font-size="11.5" fill="#57606a">Driver stream: new (N3)</text>
+<text x="56" y="408" font-size="11.5" fill="#57606a">Customer and CPO staff: existing</text>
+<rect x="400" y="352" width="320" height="72" rx="8" fill="none" stroke="#8a8f98" stroke-width="1.25"/>
+<text x="416" y="376" font-weight="600" fill="#1f2328">Outbox worker</text>
+<text x="416" y="392" font-size="11.5" fill="#57606a">Claims, retries, drops expired</text>
+<text x="416" y="408" font-size="11.5" fill="#57606a">Deletes dead tokens</text>
+<rect x="400" y="464" width="320" height="72" rx="8" fill="#e6effa" stroke="#2f6fd0" stroke-width="2"/>
+<text x="416" y="488" font-weight="600" fill="#1f2328">PushSender interface</text>
+<text x="416" y="504" font-size="11.5" fill="#57606a">LogSender now (N2)</text>
+<text x="416" y="520" font-size="11.5" fill="#57606a">FCMSender after Firebase (N4)</text>
+<rect x="400" y="576" width="320" height="72" rx="8" fill="none" stroke="#8a8f98" stroke-width="1.25"/>
+<text x="416" y="600" font-weight="600" fill="#1f2328">Firebase Cloud Messaging</text>
+<text x="416" y="616" font-size="11.5" fill="#57606a">Android phones directly</text>
+<text x="416" y="632" font-size="11.5" fill="#57606a">iPhones via APNs (Apple account)</text>
+<rect x="24" y="688" width="712" height="48" rx="8" fill="none" stroke="#8a8f98" stroke-width="1.25"/><text x="380" y="716" text-anchor="middle" font-weight="600" fill="#1f2328">The app reloads the real state over REST</text></svg>

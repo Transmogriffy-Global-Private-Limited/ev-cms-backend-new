@@ -77,6 +77,8 @@ routes since 2026-12-09). See `contracts/api/cow-fixed-charging.md`.
    the booking's Zone. A Unit is eligible when:
    - it is in ROAMING mode and its Driver is on duty,
    - its GPS is fresh (rule 29),
+   - its battery reading is at most 30 minutes old (owner, 2026-12-10; the
+     Driver is warned at 25 minutes, `plans/cow-notifications.md`),
    - its connector matches the customer's car,
    - it is not in a charging session, not in a booking and not holding an
      offer,
@@ -255,8 +257,8 @@ routes since 2026-12-09). See `contracts/api/cow-fixed-charging.md`.
     enforced floor. No separate van reserve is kept.
 31. Driver offers need push notifications (FCM/APNs) and an SSE stream while
     the Driver app is open. The backend has neither today; this is a ROAMING
-    prerequisite, planned with the wider CoW notification work. The customer
-    gets the offer result over the existing customer SSE.
+    prerequisite, planned in `plans/cow-notifications.md` (owner, 2026-12-10).
+    The customer gets the offer result over the existing customer SSE.
 
 ## Not decided / outside code
 

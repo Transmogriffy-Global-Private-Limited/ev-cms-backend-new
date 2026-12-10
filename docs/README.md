@@ -28,6 +28,7 @@ This directory is the durable project memory for the EV CMS backend.
 | Safe HTTP request observability decision | `decisions/0011-safe-http-request-observability.md` |
 | CPO organization read, admin profile, and network configuration | `guides/workflows/cpo-admin-network-configuration.md` |
 | Approved customer-app experience sequence | `plans/customer-app-experience.md` |
+| CoW notifications plan (Driver, customer, office; push behind one interface) | `plans/cow-notifications.md` |
 | CPO-scoped customer-account decision | `decisions/0013-cpo-scoped-customer-accounts.md` |
 | Subscription expiry customer-command admission | `decisions/0014-subscription-expiry-customer-command-admission.md` |
 | CPO GSTIN, registration-state, and PIN validation | `decisions/0015-cpo-legal-identity-validation.md` |
