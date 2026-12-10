@@ -46,8 +46,10 @@ fee or tax values.
 3. A Driver may switch their own assigned Unit's mode (never its Zone) only
    while on duty and only when the per-Driver toggle set by CPO staff is on.
    The toggle is ON by default (owner, 2026-12-08). The rule 2 check and the
-   Zone-ready check apply. This is the next slice, and it needs a driver
-   actor in `cow_unit_history`.
+   Zone-ready check apply. Turning the toggle off blocks only future switches.
+   The Unit and its history name the Driver as the actor (`updated_by_driver_id`,
+   `changed_by_driver_id`, change `MODE_CHANGED`). See
+   `contracts/api/cow-unit-driver-assignment.md`.
 4. Mode minutes are the on-duty minutes while the Unit is in that mode, taken
    from duty shifts plus `cow_unit_history`. They are advisory only.
 

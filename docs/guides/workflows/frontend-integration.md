@@ -230,6 +230,21 @@ means no diagnostic evidence is retained, not a session error.
   is refused while charging (`409 unit_busy`). When `fixed_spot.set_by` is
   OFFICE, show "set by office" and hide edit and clear
   (`409 spot_set_by_office`).
+- CoW Driver app mode switch: show a FIXED/ROAMING switch from
+  `GET /api/v1/driver/unit` `mode_switch`. Hide it when `allowed_by_office`
+  is false ("the office manages your mode"); disable it with the
+  `blocked_reason` text when `can_switch_now` is false (off duty, van not
+  active or not in a Zone, charging in progress). Switch with
+  `PUT /api/v1/driver/unit/operating-mode` `{"operating_mode": "ROAMING"}`;
+  it answers the same body as `GET /driver/unit`, and resending the current
+  mode is harmless. Still handle every `409` (`zone_mode_not_ready`: the Zone
+  cannot sell that mode yet). Leaving FIXED ends the FIXED spot.
+- CoW (CPO portal) actors: on a Unit, `updated_by_user_id` is null when the
+  Driver changed the mode (`updated_by_driver_id` is set instead); on Unit
+  history, `changed_by_user_id` is null on `MODE_CHANGED` rows
+  (`changed_by_driver_id` is set). Show the Driver's name there, never look up
+  a null user id. The Driver roster and Driver detail carry
+  `mode_switch_allowed` (the per-Driver toggle, default true).
 - CoW (CPO portal): Unit edit, Zone/mode assign, Zone unassign, MAINTENANCE
   and retire answer `409 unit_busy` while the Unit's charger has an unfinished
   session. The Unit view says so: `busy: true`, and `allowed_actions` keeps

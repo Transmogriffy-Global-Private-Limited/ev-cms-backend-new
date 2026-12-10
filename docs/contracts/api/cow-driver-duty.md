@@ -12,10 +12,11 @@ Package: `src/driverduty`.
 - The worker also ends an open shift as ACCOUNT_INACTIVE when the Driver account is no longer ACTIVE, and COW_UNAVAILABLE when the CPO is no longer ACTIVE or CoW is switched off.
 - CPO staff can end a shift (STAFF), suspend a Driver (ends the open shift as SUSPENDED) and reinstate. A suspended Driver can still sign in and sees `suspension_reason`.
 - Platform SuperAdmin has no route in this slice.
+- **Mode-switch toggle** (ADR 0018 rule 3, migration `000097`): each Driver's roster row has `mode_switch_allowed`, ON by default for every existing and new Driver. While on, the Driver on duty may switch the assigned Unit between FIXED and ROAMING (`cow-unit-driver-assignment.md`). Staff turn it off or on with a reason; turning it off blocks only future switches (the Unit keeps its mode). The value survives unassign, suspend and reinstate.
 
 ## Tables
 
-- `cow_driver_workforce`: one row per (cpo_id, driver_id), FK to the account and to the approving application. `status` ACTIVE or SUSPENDED, `version` (expected_version fence), activation and suspension actors, suspension reason (CHECK: present exactly when SUSPENDED).
+- `cow_driver_workforce`: one row per (cpo_id, driver_id), FK to the account and to the approving application. `status` ACTIVE or SUSPENDED, `version` (expected_version fence), activation and suspension actors, suspension reason (CHECK: present exactly when SUSPENDED). Since `000097`: `mode_switch_allowed` (default true), `mode_switch_changed_at` and `mode_switch_changed_by_user_id` (both null until staff first change it).
 - `cow_driver_duty_sessions`: one row per shift. `started_at`, `max_end_at` (at most 24 h after start), `ended_at`, `end_reason` (DRIVER, STAFF, MAX_DURATION, SUSPENDED, ACCOUNT_INACTIVE, COW_UNAVAILABLE), `ended_by_user_id` (STAFF and SUSPENDED only), `end_note`. At most one open shift per Driver (partial unique index).
 - `cow_duty_policies`: one row per CPO once saved; `max_continuous_duty_minutes` 60 to 1440 and `version`.
 
@@ -44,6 +45,7 @@ All methods take an `auth.Principal`, recheck the CoW grant and the permission, 
 | `EndDriverDuty(ctx, principal, driverID, StaffActionRequest)` | `cow.drivers.manage` | `reason` required (3 to 1000 bytes), shown to the Driver as `end_note`; 409 `duty_not_active` |
 | `SuspendDriver(...)` | `cow.drivers.suspend` | `reason` required; ends the open shift; 409 `invalid_driver_transition` if already suspended |
 | `ReinstateDriver(...)` | `cow.drivers.suspend` | `reason` optional; 409 `invalid_driver_transition` if not suspended |
+| `SetDriverModeSwitch(ctx, principal, driverID, ModeSwitchRequest)` | `cow.drivers.manage` | body `{expected_version, allowed, reason}`; `allowed` required (400 `invalid_allowed`), `reason` required (400 `invalid_reason`); 409 `mode_switch_unchanged` when already that value; answers `StaffDriverDetail` |
 | `GetDutyPolicy(ctx, principal)` | `cow.system.settings.read` | `is_default` true and `version` 0 until saved |
 | `UpdateDutyPolicy(ctx, principal, PolicyRequest)` | `cow.system.settings.manage` | `expected_version` 0 to create; 400 `invalid_duty_policy`; 409 `duty_policy_version_conflict` |
 
@@ -64,6 +66,8 @@ Mounted via `driverduty.RegisterCPORoutes` in `src/driverduty/staff_router.go`:
 | `GET /api/v1/cpo/cow/duty-policy` | `cow.system.settings.read` | `GetDutyPolicy` | - | 200 `PolicyView` |
 | `PUT /api/v1/cpo/cow/duty-policy` | `cow.system.settings.manage` | `UpdateDutyPolicy` | `{expected_version, max_continuous_duty_minutes}` | 200 `PolicyView` |
 
+Not routed yet (CPO API team): `POST /api/v1/cpo/cow/drivers/{driver_id}/mode-switch` over `SetDriverModeSwitch`. `RosterSummary` carries `mode_switch_allowed`; `StaffDriverDetail` also `mode_switch_changed_at` and `mode_switch_changed_by_user_id`.
+
 ## Audit actions
 
-`COW_DRIVER_ACTIVATED`, `COW_DRIVER_DUTY_STARTED`, `COW_DRIVER_DUTY_ENDED` (details carry `actor` DRIVER, CPO_STAFF or SYSTEM), `COW_DRIVER_SUSPENDED`, `COW_DRIVER_REINSTATED` on entity `cow_driver_workforce`; `COW_DUTY_POLICY_UPDATED` on `cow_duty_policy`.
+`COW_DRIVER_ACTIVATED`, `COW_DRIVER_DUTY_STARTED`, `COW_DRIVER_DUTY_ENDED` (details carry `actor` DRIVER, CPO_STAFF or SYSTEM), `COW_DRIVER_SUSPENDED`, `COW_DRIVER_REINSTATED`, `COW_DRIVER_MODE_SWITCH_CHANGED` (details `mode_switch_allowed`, `previous_mode_switch_allowed`, `reason`) on entity `cow_driver_workforce`; `COW_DUTY_POLICY_UPDATED` on `cow_duty_policy`.

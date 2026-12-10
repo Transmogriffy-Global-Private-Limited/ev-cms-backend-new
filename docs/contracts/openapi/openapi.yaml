@@ -10525,9 +10525,9 @@ paths:
       summary: The Driver's assigned Unit
       description: |
         The Driver's live Driver-to-Unit assignment, that Unit's latest position and battery (same shape as the CPO
-        Unit telemetry view) and its current FIXED spot. `assignment`, `unit` and `fixed_spot` are null when no Unit is
-        assigned; `fixed_spot` is also null when the Unit has no current spot (see `setDriverFixedSpot`). No duty
-        shift needed.
+        Unit telemetry view), its current FIXED spot and whether the Driver can switch its mode now (`mode_switch`, see
+        `setDriverUnitMode`). `assignment`, `unit`, `fixed_spot` and `mode_switch` are null when no Unit is assigned;
+        `fixed_spot` is also null when the Unit has no current spot (see `setDriverFixedSpot`). No duty shift needed.
       security:
         - BearerAuth: []
       parameters:
@@ -10572,6 +10572,52 @@ paths:
           content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
         "409":
           description: "`duty_not_active` (not on duty, or not ACTIVE on the roster), `no_unit_assigned`, `unit_retired` or `observed_before_unit`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+  /api/v1/driver/unit/operating-mode:
+    put:
+      tags: [CoW Driver Units]
+      operationId: setDriverUnitMode
+      summary: Switch the assigned Unit between FIXED and ROAMING
+      description: |
+        The Driver switches the mode of their assigned Unit (never its Zone; ADR 0018 rule 3). Checks, in order: the
+        Driver is ACTIVE on the roster on an open duty shift; CPO staff have not turned the Driver's mode switch off
+        (ON by default); a Unit is assigned; the Unit is ACTIVE, in a Zone, and the Zone is ACTIVE; asking for the mode
+        the Unit already has answers 200 with no write (safe to retry); the Unit's charger has no unfinished session
+        (`unit_busy`); the Zone can sell the new mode (`zone_mode_not_ready`: a Zone price in force and, for ROAMING, a
+        Roaming policy). The Unit's new version and its history row (change `MODE_CHANGED`) name the Driver in
+        `updated_by_driver_id` / `changed_by_driver_id`. A switch away from FIXED ends the Unit's FIXED spot, even one
+        the office set. No reason is sent. Answers the `getDriverUnit` body.
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CPOAppIDHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [operating_mode]
+              properties:
+                operating_mode: {type: string, enum: [FIXED, ROAMING]}
+      responses:
+        "200":
+          description: The assigned Unit after the switch (or unchanged when it already had that mode).
+          content: {application/json: {schema: {$ref: "#/components/schemas/CoWDriverUnit"}}}
+        "400":
+          description: "`invalid_request` or `invalid_operating_mode`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403":
+          description: "`cow_driver_unavailable` — CoW disabled, CPO no longer ACTIVE or Driver account not ACTIVE; or `cpo_app_id_mismatch`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "404":
+          description: "`no_unit_assigned` (or `unit_not_found`)."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "409":
+          description: "`duty_not_active`, `mode_switch_off`, `unit_not_active`, `unit_not_in_zone`, `zone_not_active`, `unit_busy`, `zone_mode_not_ready` or `version_exhausted`."
           content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
         "500": {$ref: "#/components/responses/InternalError"}
   /api/v1/driver/unit/fixed-spot:
@@ -16693,11 +16739,27 @@ components:
     CoWDriverUnit:
       type: object
       additionalProperties: false
-      required: [assignment, unit, fixed_spot]
+      required: [assignment, unit, fixed_spot, mode_switch]
       properties:
         fixed_spot:
           allOf: [{$ref: "#/components/schemas/CoWFixedSpot"}]
           nullable: true
+        mode_switch:
+          type: object
+          nullable: true
+          additionalProperties: false
+          description: |
+            Whether the Driver can switch the Unit's mode now (`setDriverUnitMode`). `allowed_by_office` is the toggle
+            CPO staff set (ON by default). When `can_switch_now` is false, `blocked_reason` is the error code the switch
+            would answer now. Zone readiness is checked only by the switch itself. A snapshot.
+          required: [allowed_by_office, can_switch_now, blocked_reason]
+          properties:
+            allowed_by_office: {type: boolean}
+            can_switch_now: {type: boolean}
+            blocked_reason:
+              type: string
+              nullable: true
+              enum: [duty_not_active, mode_switch_off, unit_not_active, unit_not_in_zone, zone_not_active, unit_busy]
         assignment:
           type: object
           nullable: true
@@ -16871,7 +16933,7 @@ components:
     CPOCowRosterItem:
       type: object
       additionalProperties: false
-      required: [driver, status, version, activated_at, suspended_at, on_duty, duty_started_at, duty_auto_end_at, updated_at]
+      required: [driver, status, version, activated_at, suspended_at, on_duty, mode_switch_allowed, duty_started_at, duty_auto_end_at, updated_at]
       properties:
         driver: {$ref: "#/components/schemas/CPOCowDriverSummary"}
         status: {type: string, enum: [ACTIVE, SUSPENDED]}
@@ -16879,6 +16941,7 @@ components:
         activated_at: {type: string, format: date-time}
         suspended_at: {type: string, format: date-time, nullable: true}
         on_duty: {type: boolean}
+        mode_switch_allowed: {type: boolean, description: "The Driver's mode-switch toggle (ADR 0018 rule 3); true by default."}
         duty_started_at: {type: string, format: date-time, nullable: true}
         duty_auto_end_at: {type: string, format: date-time, nullable: true}
         updated_at: {type: string, format: date-time}
@@ -16920,6 +16983,9 @@ components:
         - suspended_at
         - suspended_by_user_id
         - suspension_reason
+        - mode_switch_allowed
+        - mode_switch_changed_at
+        - mode_switch_changed_by_user_id
         - updated_at
         - duty
         - recent_duty
@@ -16935,6 +17001,9 @@ components:
         suspended_at: {type: string, format: date-time, nullable: true}
         suspended_by_user_id: {type: string, format: uuid, nullable: true}
         suspension_reason: {type: string, nullable: true}
+        mode_switch_allowed: {type: boolean, description: "The Driver's mode-switch toggle (ADR 0018 rule 3); true by default."}
+        mode_switch_changed_at: {type: string, format: date-time, nullable: true, description: "Null until CPO staff first change the toggle."}
+        mode_switch_changed_by_user_id: {type: string, format: uuid, nullable: true}
         updated_at: {type: string, format: date-time}
         duty:
           nullable: true
@@ -17227,7 +17296,7 @@ components:
     CPOCowUnitView:
       type: object
       additionalProperties: false
-      required: [id, code, status, status_reason, battery_capacity_kwh, vehicle, charger, zone, operating_mode, zone_assigned_at, zone_assigned_by_user_id, version, busy, allowed_actions, created_by_user_id, updated_by_user_id, created_at, updated_at, retired_at]
+      required: [id, code, status, status_reason, battery_capacity_kwh, vehicle, charger, zone, operating_mode, zone_assigned_at, zone_assigned_by_user_id, version, busy, allowed_actions, created_by_user_id, updated_by_user_id, updated_by_driver_id, created_at, updated_at, retired_at]
       properties:
         id: {type: string, format: uuid}
         code: {type: string}
@@ -17252,7 +17321,12 @@ components:
           description: "Actions the Unit's state allows, without looking at the caller's permissions. While busy only SET_ACTIVE (on a MAINTENANCE Unit) stays."
           items: {type: string, enum: [UPDATE, SET_ACTIVE, SET_MAINTENANCE, RETIRE, ASSIGN_ZONE, UNASSIGN_ZONE]}
         created_by_user_id: {type: string, format: uuid}
-        updated_by_user_id: {type: string, format: uuid}
+        updated_by_user_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: "The staff user of the last change; null when a Driver made it (Driver mode switch). Exactly one of updated_by_user_id and updated_by_driver_id is set."
+        updated_by_driver_id: {type: string, format: uuid, nullable: true, description: "The Driver who made the last change (Driver mode switch), else null."}
         created_at: {type: string, format: date-time}
         updated_at: {type: string, format: date-time}
         retired_at: {type: string, format: date-time, nullable: true}
@@ -17268,10 +17342,10 @@ components:
     CPOCowUnitHistoryView:
       type: object
       additionalProperties: false
-      required: [version, change, code, vehicle_id, charger_id, battery_capacity_kwh, status, zone_id, operating_mode, reason, changed_by_user_id, changed_at]
+      required: [version, change, code, vehicle_id, charger_id, battery_capacity_kwh, status, zone_id, operating_mode, reason, changed_by_user_id, changed_by_driver_id, changed_at]
       properties:
         version: {type: integer, format: int64}
-        change: {type: string, enum: [CREATED, UPDATED, STATUS_CHANGED, ZONE_ASSIGNED, ZONE_UNASSIGNED, RETIRED]}
+        change: {type: string, enum: [CREATED, UPDATED, STATUS_CHANGED, ZONE_ASSIGNED, ZONE_UNASSIGNED, RETIRED, MODE_CHANGED], description: "MODE_CHANGED is a Driver mode switch (changed_by_driver_id set); a staff Zone or mode change is ZONE_ASSIGNED."}
         code: {type: string}
         vehicle_id: {type: string, format: uuid}
         charger_id: {type: string, format: uuid}
@@ -17280,7 +17354,8 @@ components:
         zone_id: {type: string, format: uuid, nullable: true}
         operating_mode: {type: string, nullable: true, enum: [FIXED, ROAMING]}
         reason: {type: string, nullable: true}
-        changed_by_user_id: {type: string, format: uuid}
+        changed_by_user_id: {type: string, format: uuid, nullable: true, description: "Null on a Driver row (MODE_CHANGED)."}
+        changed_by_driver_id: {type: string, format: uuid, nullable: true, description: "The Driver of a MODE_CHANGED row, else null."}
         changed_at: {type: string, format: date-time}
     CPOCowUnitHistoryPage:
       type: object
