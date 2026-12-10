@@ -138,10 +138,13 @@ type UnitView struct {
 	Busy                 bool        `json:"busy"`
 	AllowedActions       []string    `json:"allowed_actions"`
 	CreatedByUserID      uuid.UUID   `json:"created_by_user_id"`
-	UpdatedByUserID      uuid.UUID   `json:"updated_by_user_id"`
-	CreatedAt            time.Time   `json:"created_at"`
-	UpdatedAt            time.Time   `json:"updated_at"`
-	RetiredAt            *time.Time  `json:"retired_at"`
+	// UpdatedByUserID is null when a Driver made the last change (Driver
+	// mode switch); UpdatedByDriverID names that Driver. Exactly one is set.
+	UpdatedByUserID   *uuid.UUID `json:"updated_by_user_id"`
+	UpdatedByDriverID *uuid.UUID `json:"updated_by_driver_id"`
+	CreatedAt         time.Time  `json:"created_at"`
+	UpdatedAt         time.Time  `json:"updated_at"`
+	RetiredAt         *time.Time `json:"retired_at"`
 }
 
 type UnitPage struct {
@@ -173,8 +176,11 @@ type UnitHistoryView struct {
 	ZoneID             *uuid.UUID `json:"zone_id"`
 	OperatingMode      *string    `json:"operating_mode"`
 	Reason             *string    `json:"reason"`
-	ChangedByUserID    uuid.UUID  `json:"changed_by_user_id"`
-	ChangedAt          time.Time  `json:"changed_at"`
+	// ChangedByUserID is null on a Driver row (change MODE_CHANGED);
+	// ChangedByDriverID names that Driver. Exactly one is set.
+	ChangedByUserID   *uuid.UUID `json:"changed_by_user_id"`
+	ChangedByDriverID *uuid.UUID `json:"changed_by_driver_id"`
+	ChangedAt         time.Time  `json:"changed_at"`
 }
 
 type UnitHistoryPage struct {
@@ -230,7 +236,8 @@ type unitRow struct {
 	ZoneAssignedByUserID *uuid.UUID `gorm:"column:zone_assigned_by_user_id;type:uuid"`
 	Version              int64      `gorm:"column:version"`
 	CreatedByUserID      uuid.UUID  `gorm:"column:created_by_user_id;type:uuid"`
-	UpdatedByUserID      uuid.UUID  `gorm:"column:updated_by_user_id;type:uuid"`
+	UpdatedByUserID      *uuid.UUID `gorm:"column:updated_by_user_id;type:uuid"`
+	UpdatedByDriverID    *uuid.UUID `gorm:"column:updated_by_driver_id;type:uuid"`
 	CreatedAt            time.Time  `gorm:"column:created_at"`
 	UpdatedAt            time.Time  `gorm:"column:updated_at"`
 	RetiredAt            *time.Time `gorm:"column:retired_at"`
@@ -251,7 +258,8 @@ type unitHistoryRow struct {
 	ZoneID             *uuid.UUID `gorm:"column:zone_id;type:uuid"`
 	OperatingMode      *string    `gorm:"column:operating_mode"`
 	Reason             *string    `gorm:"column:reason"`
-	ChangedByUserID    uuid.UUID  `gorm:"column:changed_by_user_id;type:uuid"`
+	ChangedByUserID    *uuid.UUID `gorm:"column:changed_by_user_id;type:uuid"`
+	ChangedByDriverID  *uuid.UUID `gorm:"column:changed_by_driver_id;type:uuid"`
 	ChangedAt          time.Time  `gorm:"column:changed_at"`
 }
 
@@ -278,6 +286,13 @@ type unitInput struct {
 	vehicleID uuid.UUID
 	chargerID uuid.UUID
 	battery   float64
+}
+
+// staffActor is the user id a staff write records as the Unit's actor; the
+// Driver id is cleared at the same time (one actor per version).
+func staffActor(principal auth.Principal) *uuid.UUID {
+	actor := principal.UserID
+	return &actor
 }
 
 // NormalizeUnitCode uppercases and trims: " cow-01 " becomes "COW-01".
@@ -438,7 +453,7 @@ func saveUnit(tx *gorm.DB, row unitRow, previous int64, change string, reason *s
 	} else {
 		result := tx.Model(&unitRow{}).Where("cpo_id = ? AND id = ? AND version = ?", row.CPOID, row.ID, previous).
 			Select("code", "vehicle_id", "charger_id", "battery_capacity_kwh", "status", "status_reason", "zone_id", "operating_mode",
-				"zone_assigned_at", "zone_assigned_by_user_id", "version", "updated_by_user_id", "updated_at", "retired_at").Updates(&row)
+				"zone_assigned_at", "zone_assigned_by_user_id", "version", "updated_by_user_id", "updated_by_driver_id", "updated_at", "retired_at").Updates(&row)
 		if result.Error != nil {
 			return mapUnitWriteError(result.Error)
 		}
@@ -449,7 +464,7 @@ func saveUnit(tx *gorm.DB, row unitRow, previous int64, change string, reason *s
 	history := unitHistoryRow{
 		UnitID: row.ID, Version: row.Version, CPOID: row.CPOID, Change: change, Code: row.Code, VehicleID: row.VehicleID,
 		ChargerID: row.ChargerID, BatteryCapacityKWH: row.BatteryCapacityKWH, Status: row.Status, ZoneID: row.ZoneID,
-		OperatingMode: row.OperatingMode, Reason: reason, ChangedByUserID: row.UpdatedByUserID, ChangedAt: row.UpdatedAt,
+		OperatingMode: row.OperatingMode, Reason: reason, ChangedByUserID: row.UpdatedByUserID, ChangedByDriverID: row.UpdatedByDriverID, ChangedAt: row.UpdatedAt,
 	}
 	if err := tx.Create(&history).Error; err != nil {
 		return fmt.Errorf("write unit history: %w", err)
@@ -590,7 +605,7 @@ func (service *Service) unitViews(database *gorm.DB, cpoID uuid.UUID, rows []uni
 			Vehicle:       unitVehicle(vehicle, now),
 			Charger:       unitCharger(chargerByID[row.ChargerID], connectors[row.ChargerID]),
 			OperatingMode: row.OperatingMode, ZoneAssignedAt: row.ZoneAssignedAt, ZoneAssignedByUserID: row.ZoneAssignedByUserID,
-			Version: row.Version, Busy: busy, AllowedActions: unitActions(row, busy), CreatedByUserID: row.CreatedByUserID, UpdatedByUserID: row.UpdatedByUserID,
+			Version: row.Version, Busy: busy, AllowedActions: unitActions(row, busy), CreatedByUserID: row.CreatedByUserID, UpdatedByUserID: row.UpdatedByUserID, UpdatedByDriverID: row.UpdatedByDriverID,
 			CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt, RetiredAt: row.RetiredAt,
 		}
 		if row.ZoneID != nil {
@@ -735,7 +750,7 @@ func (service *Service) ListUnitHistory(ctx context.Context, principal auth.Prin
 		page.Items = append(page.Items, UnitHistoryView{
 			Version: row.Version, Change: row.Change, Code: row.Code, VehicleID: row.VehicleID, ChargerID: row.ChargerID,
 			BatteryCapacityKWH: row.BatteryCapacityKWH, Status: row.Status, ZoneID: row.ZoneID, OperatingMode: row.OperatingMode,
-			Reason: row.Reason, ChangedByUserID: row.ChangedByUserID, ChangedAt: row.ChangedAt,
+			Reason: row.Reason, ChangedByUserID: row.ChangedByUserID, ChangedByDriverID: row.ChangedByDriverID, ChangedAt: row.ChangedAt,
 		})
 	}
 	return page, nil
@@ -896,7 +911,7 @@ func (service *Service) CreateUnit(ctx context.Context, principal auth.Principal
 		row := unitRow{
 			ID: unitID, CPOID: cpoID, Code: input.code, VehicleID: input.vehicleID, ChargerID: input.chargerID,
 			BatteryCapacityKWH: input.battery, Status: StatusActive, Version: 1,
-			CreatedByUserID: principal.UserID, UpdatedByUserID: principal.UserID, CreatedAt: now, UpdatedAt: now,
+			CreatedByUserID: principal.UserID, UpdatedByUserID: staffActor(principal), CreatedAt: now, UpdatedAt: now,
 		}
 		if err := saveUnit(tx, row, 0, UnitChangeCreated, reason); err != nil {
 			return err
@@ -970,7 +985,7 @@ func (service *Service) UpdateUnit(ctx context.Context, principal auth.Principal
 		if row.Version, err = nextVersion(row.Version); err != nil {
 			return err
 		}
-		row.UpdatedByUserID, row.UpdatedAt = principal.UserID, now
+		row.UpdatedByUserID, row.UpdatedByDriverID, row.UpdatedAt = staffActor(principal), nil, now
 		if err := saveUnit(tx, row, expected, UnitChangeUpdated, reason); err != nil {
 			return err
 		}
@@ -1172,7 +1187,7 @@ func (service *Service) unitChange(ctx context.Context, principal auth.Principal
 		if row.Version, err = nextVersion(row.Version); err != nil {
 			return err
 		}
-		row.UpdatedByUserID, row.UpdatedAt = principal.UserID, now
+		row.UpdatedByUserID, row.UpdatedByDriverID, row.UpdatedAt = staffActor(principal), nil, now
 		if err := saveUnit(tx, row, expected, change, reason); err != nil {
 			return err
 		}
