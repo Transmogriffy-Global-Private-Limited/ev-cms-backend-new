@@ -36,6 +36,9 @@ type DriverUnitView struct {
 	Unit       *UnitTelemetryView `json:"unit"`
 	// FixedSpot is the Unit's current FIXED spot (slice 11b), null when none.
 	FixedSpot *FixedSpot `json:"fixed_spot"`
+	// ModeSwitch says whether the Driver can switch the Unit's mode now
+	// (ADR 0018 rule 3); null when no Unit is assigned.
+	ModeSwitch *DriverModeSwitch `json:"mode_switch"`
 }
 
 // DriverAssignment is the Driver's own view of an assignment.
@@ -92,6 +95,9 @@ func (service *Service) GetDriverUnit(ctx context.Context, principal driverauth.
 	}
 	if spot, ok := spots[units[0].ID]; ok {
 		view.FixedSpot = &spot
+	}
+	if view.ModeSwitch, err = driverModeSwitch(database, principal.CPOID, principal.DriverID, units[0], service.now()); err != nil {
+		return DriverUnitView{}, err
 	}
 	return view, nil
 }
@@ -184,8 +190,8 @@ func lockDriverOnDuty(tx *gorm.DB, cpoID, driverID uuid.UUID, now time.Time) err
 	return nil
 }
 
-// RegisterDriverRoutes mounts GET /unit, POST /unit/telemetry and PUT and
-// DELETE /unit/fixed-spot on the
+// RegisterDriverRoutes mounts GET /unit, POST /unit/telemetry, PUT
+// /unit/operating-mode and PUT and DELETE /unit/fixed-spot on the
 // Driver group (normally /api/v1/driver). They need a strict Driver session
 // and the matching X-CPO-App-ID header, like every Driver route.
 func RegisterDriverRoutes(group *gin.RouterGroup, authService *driverauth.Service, service *Service) {
@@ -239,6 +245,23 @@ func RegisterDriverRoutes(group *gin.RouterGroup, authService *driverauth.Servic
 			return
 		}
 		ctx.JSON(http.StatusOK, gin.H{"fixed_spot": spot})
+	})
+	unit.PUT("/operating-mode", func(ctx *gin.Context) {
+		principal, ok := driverauth.CurrentPrincipal(ctx)
+		if !ok {
+			WriteError(ctx, errDriverTelemetryUnavailable)
+			return
+		}
+		var request DriverModeRequest
+		if !DecodeJSON(ctx, &request) {
+			return
+		}
+		view, err := service.SetDriverUnitMode(ctx.Request.Context(), principal, request)
+		if err != nil {
+			WriteError(ctx, err)
+			return
+		}
+		ctx.JSON(http.StatusOK, view)
 	})
 	unit.DELETE("/fixed-spot", func(ctx *gin.Context) {
 		principal, ok := driverauth.CurrentPrincipal(ctx)
