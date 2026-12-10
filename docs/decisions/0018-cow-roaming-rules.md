@@ -46,8 +46,8 @@ fee or tax values.
 3. A Driver may switch their own assigned Unit's mode (never its Zone) only
    while on duty and only when the per-Driver toggle set by CPO staff is on.
    The toggle is ON by default (owner, 2026-12-08). The rule 2 check and the
-   Zone-ready check apply. This is its own slice after 11b, and it needs a
-   driver actor in `cow_unit_history`.
+   Zone-ready check apply. This is the next slice, and it needs a driver
+   actor in `cow_unit_history`.
 4. Mode minutes are the on-duty minutes while the Unit is in that mode, taken
    from duty shifts plus `cow_unit_history`. They are advisory only.
 
@@ -56,7 +56,8 @@ where a FIXED Unit stands (point inside the Zone, label); CPO staff may set or
 clear it as backup and an office spot wins. It is display only and never
 changes the FIXED start gate. It ends with the duty shift, a Zone or mode
 change, Zone or Driver unassign, MAINTENANCE or retire. The Driver app posts
-GPS at least every 30 minutes on duty. See `contracts/api/cow-fixed-charging.md`.
+GPS at least every 30 minutes on duty. Built and live since 2026-12-08 (CPO
+routes since 2026-12-09). See `contracts/api/cow-fixed-charging.md`.
 
 ## Quote, booking and dispatch
 
@@ -209,6 +210,7 @@ GPS at least every 30 minutes on duty. See `contracts/api/cow-fixed-charging.md`
     new stop reason: a CMS stop at once, a Wh cap or duration deadline after
     60 s and under 5 attempts. CMS returns the session to `ACTIVE` on the
     rejection, and a stop tap or close after a rejection sends a new stop.
+    Built and live on VPS2 (HAL and CMS) since 2026-12-10.
 24. **One open session per customer account (owner, 2026-12-07), all
     chargers:** a customer with an open start or session (including one
     awaiting reconciliation) cannot start another on any connector
@@ -258,8 +260,6 @@ GPS at least every 30 minutes on duty. See `contracts/api/cow-fixed-charging.md`
 
 - Real Aadhaar, PAN and DL uploads are a human policy (dummy files only until
   legal, consent and retention sign-off). No code gate.
-- Stuck close needs its own slice plan (prerequisites, touchpoints,
-  regressions) before code.
 - Maps provider: picked by the seniors (Google is the tentative pick). Its
   storage terms decide how rule 11 freezes the booked distance.
 - The privacy policy must say that the customer's pin and van locations are

@@ -1,6 +1,6 @@
 # ADR 0017: CoW Commercial Child Add-on, C1 Non-authorizing Foundation
 
-Status: Proposed in source package, pending code/test acceptance and later commercial policy approval (2026-12-01).
+Status: Accepted for C1 (records only, `commercial_enforcement:false`); built and live since 2026-12-01. Commercial enforcement (C2) is not authorized and needs its own ADR.
 
 ## Context
 
