@@ -27,6 +27,13 @@ type chargingTraceRoot struct {
 
 var errChargingTraceRootIdentityConflict = errors.New("charging trace root identity conflict")
 
+// recordChargingTrace is an append-only diagnostic helper. Callers remain
+// responsible for their authoritative transaction/session mutation; failure is
+// deliberately not interpreted as charging, billing, or connector truth.
+func (service *Service) recordChargingTrace(tx *gorm.DB, traceID uuid.UUID, cpoID uuid.UUID, sessionID *uuid.UUID, source, target, category, protocol, phase, summary, correlation string, data models.JSONB) error {
+	return service.recordChargingTraceWithRoot(tx, traceID, cpoID, chargingTraceRoot{SessionID: sessionID}, source, target, category, protocol, phase, summary, correlation, data)
+}
+
 func (service *Service) recordChargingTraceWithRoot(tx *gorm.DB, traceID uuid.UUID, cpoID uuid.UUID, linkage chargingTraceRoot, source, target, category, protocol, phase, summary, correlation string, data models.JSONB) error {
 	data = sanitizedChargingTraceData(data)
 	// Root enrichment and event append are independent diagnostic writes. Each

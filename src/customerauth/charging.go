@@ -865,6 +865,28 @@ func chargingHoldAmount(nominal decimal.Decimal, pricing tariffPricing, settings
 	return nominal.Add(decimal.NewFromInt(int64(settings.WalletBufferMinBalance)))
 }
 
+func budgetedEnergyLimit(budget decimal.Decimal, pricing tariffPricing, gst models.GST) (int64, decimal.Decimal, error) {
+	bound, err := pricing.AffordableBound(budget, gst)
+	if err != nil {
+		return 0, decimal.Zero, err
+	}
+	if bound.Kind != tariffAffordableEnergy {
+		return 0, decimal.Zero, errChargingLimitUnsupported
+	}
+	return bound.EnergyLimitWh, bound.Amount, nil
+}
+
+func budgetedDuration(budget decimal.Decimal, pricing tariffPricing, gst models.GST) (int64, decimal.Decimal, error) {
+	bound, err := pricing.AffordableBound(budget, gst)
+	if err != nil {
+		return 0, decimal.Zero, err
+	}
+	if bound.Kind != tariffAffordableTime {
+		return 0, decimal.Zero, errChargingLimitUnsupported
+	}
+	return bound.DurationSeconds, bound.Amount, nil
+}
+
 // affordableChargingLimit remains the shared affordability helper for tests
 // and legacy callers. Production admission uses deriveChargingLimit so its
 // persisted type and optional deadline travel to HAL in the same command.

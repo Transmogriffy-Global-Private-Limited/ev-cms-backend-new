@@ -382,7 +382,7 @@ func (service *Service) UpdateVehicle(ctx context.Context, principal Principal, 
 			returnValue = customerVehicleView(vehicle)
 			return nil
 		}
-		if vehicle.Version == math.MaxInt64 {
+		if vehicle.Version >= math.MaxInt64 {
 			return &APIError{http.StatusConflict, "vehicle_version_exhausted", "Vehicle version can no longer advance."}
 		}
 		now := service.now()

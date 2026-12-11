@@ -721,6 +721,29 @@ func applyCustomerChargerRatingAggregates(views []CustomerChargerView, aggregate
 	}
 }
 
+// overlayCustomerChargerLiveStates combines an already-authorized customer
+// inventory projection with committed HAL-derived evidence. It intentionally
+// does not change the compact map response, which has no availability fields.
+func (service *Service) overlayCustomerChargerLiveStates(ctx context.Context, cpoID uuid.UUID, views []CustomerChargerView) error {
+	if service.live == nil || len(views) == 0 {
+		return nil
+	}
+	chargerIDs := make([]uuid.UUID, 0, len(views))
+	for _, view := range views {
+		chargerIDs = append(chargerIDs, view.ID)
+	}
+	details, err := service.live.GetChargerDetails(ctx, cpoID, chargerIDs)
+	if err != nil {
+		return fmt.Errorf("load customer-safe charger live state: %w", err)
+	}
+	for index := range views {
+		if detail, ok := details[views[index].ID]; ok {
+			applyCustomerChargerLiveDetail(&views[index], detail)
+		}
+	}
+	return nil
+}
+
 func applyCustomerChargerLiveDetail(view *CustomerChargerView, detail liveops.ChargerDetail) {
 	view.AvailabilityFreshness = detail.Charger.ConnectionFreshness
 	connectorByID := make(map[uuid.UUID]liveops.ConnectorState, len(detail.Connectors))
