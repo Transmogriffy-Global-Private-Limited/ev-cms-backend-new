@@ -29,6 +29,7 @@ This directory is the durable project memory for the EV CMS backend.
 | CPO organization read, admin profile, and network configuration | `guides/workflows/cpo-admin-network-configuration.md` |
 | Approved customer-app experience sequence | `plans/customer-app-experience.md` |
 | CoW notifications plan (Driver, customer, office; push behind one interface) | `plans/cow-notifications.md` |
+| CoW ROAMING scheduled slots (v2) and the seams ROAMING v1 must keep | `plans/roaming-slots.md` |
 | CPO-scoped customer-account decision | `decisions/0013-cpo-scoped-customer-accounts.md` |
 | Subscription expiry customer-command admission | `decisions/0014-subscription-expiry-customer-command-admission.md` |
 | CPO GSTIN, registration-state, and PIN validation | `decisions/0015-cpo-legal-identity-validation.md` |

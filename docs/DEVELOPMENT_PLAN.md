@@ -97,6 +97,8 @@ the smallest change that keeps existing behaviour working.
    Prerequisites: maps provider pick, Driver push notifications (rule 31;
    `plans/cow-notifications.md` slices F1 and N1 to N4, N4 after the Firebase
    decision).
+   Scheduled arrival-window slots come in ROAMING v2; v1 must keep seams S1
+   to S8 in `plans/roaming-slots.md`.
 3. **CoW outputs:** CPO fleet and live Driver boards, bookings and
    reconciliation, Driver job view, schedules, mode policy, reports,
    notifications, incidents, Driver compensation reporting.
