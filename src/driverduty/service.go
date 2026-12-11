@@ -33,6 +33,7 @@ import (
 
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/auth"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/constants"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/driverdocs"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/models"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -93,8 +94,9 @@ var (
 )
 
 type Service struct {
-	database *gorm.DB
-	now      func() time.Time
+	database  *gorm.DB
+	now       func() time.Time
+	documents *driverdocs.DocumentStore
 }
 
 func NewService(database *gorm.DB) *Service {

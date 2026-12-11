@@ -20,6 +20,7 @@ import (
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/customerauth"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/driverapplication"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/driverauth"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/driverdocs"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/driverduty"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/halops"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/integrations"
@@ -282,16 +283,17 @@ func run() error {
 		superadminService,
 	)
 	applicationService := driverapplication.NewService(gormDB)
+	dutyService := driverduty.NewService(gormDB)
 	if len(cfg.DriverDocuments.Key) > 0 {
-		documentStore, err := driverapplication.NewDocumentStore(cfg.DriverDocuments.StorageRoot, cfg.DriverDocuments.KeyID, cfg.DriverDocuments.Key)
+		documentStore, err := driverdocs.NewDocumentStore(cfg.DriverDocuments.StorageRoot, cfg.DriverDocuments.KeyID, cfg.DriverDocuments.Key)
 		if err != nil {
 			log.Fatalf("driver document store: %v", err)
 		}
 		applicationService.SetDocumentStore(documentStore)
+		dutyService.SetDocumentStore(documentStore)
 	} else {
 		log.Printf("DRIVER_DOCUMENT_ENCRYPTION_KEY_B64 is not set; CoW Driver document uploads are disabled")
 	}
-	dutyService := driverduty.NewService(gormDB)
 	go dutyService.RunDutyLimits(ctx, 30*time.Second, platformService, dutyLimitInstanceKey)
 	fleetService := cowfleet.NewService(gormDB)
 	fleetService.SetLiveStatus(liveOperations)
