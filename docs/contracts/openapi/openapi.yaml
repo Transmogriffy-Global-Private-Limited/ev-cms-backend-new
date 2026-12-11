@@ -10573,6 +10573,33 @@ paths:
       operationId: recordDriverUnitTelemetry
       summary: Send the assigned Unit's position and/or battery
       description: |
+        Stores one reading with `source` DRIVER_APP for the Driver's assigned Unit. The Driver must be ACTIVE on the
+        roster, on an open duty shift that has not passed `auto_end_at`, and assigned to a Unit by CPO staff.
+        Send a position (`latitude` + `longitude`, optional `accuracy_meters`), a battery level (`battery_percent`
+        OR `battery_kwh`), or both. `observed_at` defaults to now; it may be up to 24 hours back and 2 minutes ahead.
+        Each position is tagged with the smallest ACTIVE Zone covering it (straight-line distance).
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CPOAppIDHeader"
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: "#/components/schemas/CoWUnitTelemetryRequest"}}}
+      responses:
+        "201":
+          description: The stored reading.
+          content: {application/json: {schema: {$ref: "#/components/schemas/CoWUnitTelemetryReading"}}}
+        "400":
+          description: "`invalid_request`, `empty_reading`, `invalid_position`, `invalid_accuracy`, `invalid_battery`, `battery_above_capacity`, `invalid_observed_at` or `invalid_note`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403":
+          description: "`cow_driver_unavailable` — CoW disabled, CPO no longer ACTIVE or Driver account not ACTIVE; or `cpo_app_id_mismatch`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "409":
+          description: "`duty_not_active` (not on duty, or not ACTIVE on the roster), `no_unit_assigned`, `unit_retired` or `observed_before_unit`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "500": {$ref: "#/components/responses/InternalError"}
   /api/v1/driver/unit/operating-mode:
     put:
       tags: [CoW Driver Units]
