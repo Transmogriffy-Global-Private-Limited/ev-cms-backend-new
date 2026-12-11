@@ -27,27 +27,6 @@ type driverAccount struct {
 
 func (driverAccount) TableName() string { return "cow_driver_accounts" }
 
-type driverSignupChallenge struct {
-	ID                uuid.UUID `gorm:"type:uuid;primaryKey"`
-	CPOID             uuid.UUID `gorm:"type:uuid;not null"`
-	Email             string    `gorm:"type:varchar(320);not null"`
-	PasswordHash      string    `gorm:"type:varchar(255);not null"`
-	FullName          string    `gorm:"type:varchar(255);not null"`
-	Phone             *string   `gorm:"type:varchar(16)"`
-	CodeHash          []byte    `gorm:"type:bytea;not null"`
-	ExpiresAt         time.Time `gorm:"not null"`
-	ConsumedAt        *time.Time
-	InvalidatedAt     *time.Time
-	Attempts          int       `gorm:"not null;default:0"`
-	MaxAttempts       int       `gorm:"not null"`
-	ResendAvailableAt time.Time `gorm:"not null"`
-	RequestIP         *string   `gorm:"type:inet"`
-	UserAgent         string    `gorm:"type:varchar(512);not null;default:''"`
-	CreatedAt         time.Time `gorm:"not null"`
-}
-
-func (driverSignupChallenge) TableName() string { return "cow_driver_signup_challenges" }
-
 type driverAuthChallenge struct {
 	ID                uuid.UUID `gorm:"type:uuid;primaryKey"`
 	CPOID             uuid.UUID `gorm:"type:uuid;not null"`
@@ -98,13 +77,6 @@ func (driverRefreshToken) TableName() string { return "cow_driver_auth_refresh_t
 
 // HTTP payloads.
 
-type SignupRequest struct {
-	Email    string  `json:"email"`
-	Password string  `json:"password"`
-	FullName string  `json:"full_name"`
-	Phone    *string `json:"phone,omitempty"`
-}
-
 type LoginRequest struct {
 	Email    string `json:"email"`
 	Password string `json:"password"`
@@ -142,11 +114,6 @@ type ChallengeResponse struct {
 	ChallengeID       uuid.UUID `json:"challenge_id"`
 	ExpiresAt         time.Time `json:"expires_at"`
 	ResendAvailableAt time.Time `json:"resend_available_at"`
-}
-
-type SignupResponse struct {
-	DriverID uuid.UUID `json:"driver_id"`
-	CPOID    uuid.UUID `json:"cpo_id"`
 }
 
 type TokenResponse struct {

@@ -150,5 +150,8 @@ It expires {{.ExpiresAt}}. Do not share it.
 {{define "DRIVER_PASSWORD_RESET_OTP"}}Hi {{.RecipientName}},
 
 A CoW driver password reset was requested. Your code is: {{.Code}}
-It expires {{.ExpiresAt}}. Receiving this email has not changed your password.
-{{end}}
+Recovery ID: {{.RecoveryID}}
+Enter both in the driver app. They expire {{.ExpiresAt}}. Receiving this email has not changed your password.
+{{if .ActionURL}}
+Reset password: {{.ActionURL}}
+{{end}}{{end}}

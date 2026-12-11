@@ -1,7 +1,8 @@
 // Package driverduty is the CoW Driver roster and duty plane (Run 3A slice 4).
 //
-// Approving a Driver application puts the Driver on the CPO's roster
-// (cow_driver_workforce, ACTIVE) in the same transaction; see ActivateTx. An
+// CPO staff create a Driver together with the roster row
+// (cow_driver_workforce, ACTIVE or SUSPENDED); see CreateDriver. Drivers
+// approved through the retired application flow keep their rows. An
 // ACTIVE Driver starts and ends duty from the Driver app. Each shift is one
 // cow_driver_duty_sessions row whose latest possible end (max_end_at) is fixed
 // at start from the CPO's max continuous duty policy (default 8 hours). A
@@ -9,14 +10,15 @@
 // lazily, by every read or write that touches it, so the API never shows an
 // expired shift as open.
 //
-// Two callers, two planes, as in driverapplication:
+// Two callers, two planes:
 //   - Driver methods (*Own) take a driverauth.Principal (Driver app routes).
 //   - CPO staff methods take an auth.Principal and check cow.* permissions and
 //     the CoW grant themselves. Their HTTP routes are owned by the CPO API
 //     team; see docs/contracts/api/cow-driver-duty.md.
 //
 // Lock order in every transaction: CPO row (SHARE), Driver account (Driver
-// plane only), roster row (UPDATE), open duty session.
+// plane, and staff details updates), roster row (UPDATE), profile row, open
+// duty session.
 package driverduty
 
 import (
@@ -32,6 +34,7 @@ import (
 
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/auth"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/constants"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/driverdocs"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/models"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -79,7 +82,7 @@ var (
 	errDriverUnavail       = apiError(http.StatusForbidden, "cow_driver_unavailable", "CoW driver access is not available.")
 	errInternal            = apiError(http.StatusInternalServerError, "internal_error", "The request could not be completed.")
 	errDriverNotFound      = apiError(http.StatusNotFound, "driver_not_found", "The driver is not on this CPO's roster.")
-	errNotApproved         = apiError(http.StatusConflict, "driver_not_approved", "Duty can start only after the driver application is approved.")
+	errNotApproved         = apiError(http.StatusConflict, "driver_not_approved", "Duty can start only after the CPO adds the driver to its roster.")
 	errSuspended           = apiError(http.StatusConflict, "driver_suspended", "The driver is suspended and cannot start duty.")
 	errDutyActive          = apiError(http.StatusConflict, "duty_already_active", "The driver is already on duty.")
 	errDutyNotActive       = apiError(http.StatusConflict, "duty_not_active", "The driver is not on duty.")
@@ -92,8 +95,9 @@ var (
 )
 
 type Service struct {
-	database *gorm.DB
-	now      func() time.Time
+	database  *gorm.DB
+	now       func() time.Time
+	documents *driverdocs.DocumentStore
 }
 
 func NewService(database *gorm.DB) *Service {
@@ -103,7 +107,7 @@ func NewService(database *gorm.DB) *Service {
 type rosterRow struct {
 	CPOID             uuid.UUID  `gorm:"column:cpo_id;type:uuid;primaryKey"`
 	DriverID          uuid.UUID  `gorm:"column:driver_id;type:uuid;primaryKey"`
-	ApplicationID     uuid.UUID  `gorm:"column:application_id;type:uuid"`
+	ApplicationID     *uuid.UUID `gorm:"column:application_id;type:uuid"`
 	Status            string     `gorm:"column:status"`
 	Version           int64      `gorm:"column:version"`
 	ActivatedAt       time.Time  `gorm:"column:activated_at"`
@@ -150,7 +154,7 @@ type policyRow struct {
 func (policyRow) TableName() string { return "cow_duty_policies" }
 
 // lockCowCPO takes the CPO row SHARE lock and proves the CPO is ACTIVE with
-// the CoW grant enabled (same statement as driverapplication).
+// the CoW grant enabled.
 func lockCowCPO(tx *gorm.DB, cpoID uuid.UUID) (bool, error) {
 	var ids []uuid.UUID
 	err := tx.Raw(`SELECT c.id FROM cpos c

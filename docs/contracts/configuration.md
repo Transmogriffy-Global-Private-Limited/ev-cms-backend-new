@@ -24,6 +24,12 @@ containing only the required `{ticket_id}` placeholder. They are navigation
 links, not authorization; opening one never replaces the required bearer and
 matching CPO App ID.
 
+`DRIVER_PASSWORD_RESET_URL_TEMPLATE` is optional and empty by default. The CoW
+Driver password-reset mail always shows the six-digit code and the recovery ID
+(the reset challenge ID, which `POST /api/v1/driver/auth/password/forgot` never
+returns); when this template is set, the mail also carries a link built from it.
+A set value must be an absolute HTTP(S) URL containing only `{challenge_id}`.
+
 Safe JSON HTTP completion and panic logging is always enabled and writes to
 stdout; the process supervisor owns capture and retention. `LOG_LEVEL` defaults
 to `INFO` and accepts only `INFO` or `DEBUG`. `DEBUG` adds safe request-start

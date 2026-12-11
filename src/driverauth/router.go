@@ -22,9 +22,6 @@ func RegisterRoutes(group *gin.RouterGroup, service *Service) {
 	group.Use(noStore)
 
 	auth := group.Group("/auth")
-	auth.POST("/signup", h.signup)
-	auth.POST("/signup/verify", h.verifySignup)
-	auth.POST("/signup/resend", h.resendSignup)
 	auth.POST("/login", h.login)
 	auth.POST("/login/verify", h.verifyLogin)
 	auth.POST("/login/resend", h.resendLogin)
@@ -45,33 +42,6 @@ func RegisterRoutes(group *gin.RouterGroup, service *Service) {
 	termination.DELETE("/sessions/:session_id", h.revokeSession)
 	termination.POST("/logout", h.logout)
 	termination.POST("/logout-all", h.logoutAll)
-}
-
-func (h *handler) signup(ctx *gin.Context) {
-	var request SignupRequest
-	if !decode(ctx, &request) {
-		return
-	}
-	response, err := h.service.Signup(ctx.Request.Context(), ctx.GetHeader(CPOAppIDHeader), request, requestMetadata(ctx))
-	respond(ctx, http.StatusAccepted, response, err)
-}
-
-func (h *handler) verifySignup(ctx *gin.Context) {
-	var request ChallengeRequest
-	if !decode(ctx, &request) {
-		return
-	}
-	response, err := h.service.VerifySignup(ctx.Request.Context(), ctx.GetHeader(CPOAppIDHeader), request, requestMetadata(ctx))
-	respond(ctx, http.StatusCreated, response, err)
-}
-
-func (h *handler) resendSignup(ctx *gin.Context) {
-	var request ResendRequest
-	if !decode(ctx, &request) {
-		return
-	}
-	response, err := h.service.ResendSignup(ctx.Request.Context(), ctx.GetHeader(CPOAppIDHeader), request, requestMetadata(ctx))
-	respond(ctx, http.StatusAccepted, response, err)
 }
 
 func (h *handler) login(ctx *gin.Context) {

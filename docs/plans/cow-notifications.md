@@ -18,7 +18,7 @@ for it.
   event.
 - Customer and CPO staff SSE streams exist (database polling, heartbeat that
   re-checks the token, `Last-Event-ID` replay, REST is the truth). There is no
-  Driver stream. CoW packages (`cowfleet`, `driverduty`, `driverapplication`,
+  Driver stream. CoW packages (`cowfleet`, `driverduty`,
   `cowpricing`) emit no events.
 - `mail_outbox` (encrypted payload, `FOR UPDATE SKIP LOCKED` claim, retries,
   worker heartbeat) is the pattern for a push outbox.
@@ -125,7 +125,7 @@ They stop when the shift ends. Thresholds stay the fixed 30 minutes of
 | O7 | Booking closed as a fault after 3 failed starts | R |
 | O8 | Maps free quota at 80% | R |
 | O9 | Driver started or ended a shift, switched mode, set a FIXED spot | P |
-| O10 | Driver application submitted or resubmitted | P |
+| O10 | (Dropped: Driver applications were removed on 2026-12-11; CPO staff create Drivers.) | - |
 | O11 | 3 missed offers in a row: log only, no alert (rule 9) | R |
 | O12 | Session auto-closed as stuck | L |
 
@@ -173,7 +173,7 @@ A van with no battery reading for 30 minutes is hidden from the ROAMING list
    `LogSender`, worker), `PUT` and `DELETE /api/v1/driver/devices/push-token`,
    logout and revoke delete the device, config, `main.go` expected worker.
 4. **N3** Driver live updates: `GET /api/v1/driver/realtime/stream`; publish
-   D9 to D18, O5, O9, O10 from `driverduty`, `cowfleet`, `driverapplication`;
+   D9 to D18, O5, O9 from `driverduty` and `cowfleet`;
    stale-reading sweep in the duty-limit worker.
 5. **N4** `FCMSender` (`golang.org/x/oauth2`), VPS2 key and env, real
    Android test. After the Firebase decision.

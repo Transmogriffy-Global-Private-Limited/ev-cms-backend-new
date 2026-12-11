@@ -43,7 +43,6 @@ $requiredFiles = @(
     'docs/plans/superadmin-control-plane.md',
     'docs/contracts/api/manual-subscriptions.md',
     'docs/contracts/api/cow-driver-authentication.md',
-    'docs/contracts/api/cow-driver-applications.md',
     'docs/work/archive/WI-20261202-cow-driver-documents-run3a-slice3.md'
 )
 
@@ -208,14 +207,10 @@ $requiredCoWPaths = @(
     '/api/v1/platform/plans/{plan_id}/addons/cow:',
     '/api/v1/platform/plans/{plan_id}/draft/addons/cow:',
     '/api/v1/platform/cpos/{cpo_id}/subscription/addons/cow:',
-    '/api/v1/driver/auth/signup:',
     '/api/v1/driver/auth/login:',
     '/api/v1/driver/auth/refresh:',
     '/api/v1/driver/me:',
     '/api/v1/driver/auth/logout:',
-    '/api/v1/driver/application:',
-    '/api/v1/driver/application/submit:',
-    '/api/v1/driver/application/documents/{doc_type}:',
     '/api/v1/cpo/cow/units/{unit_id}/telemetry:',
     '/api/v1/cpo/cow/units/{unit_id}/telemetry/history:',
     '/api/v1/cpo/cow/telemetry:',
@@ -231,16 +226,7 @@ $requiredCoWPaths = @(
     '/api/v1/cpo/cow/roaming-policy:',
     '/api/v1/cpo/cow/zones/{zone_id}/roaming-policy:',
     '/api/v1/cpo/cow/zones/{zone_id}/roaming-policy/status:',
-    '/api/v1/cpo/cow/roaming-policies/{policy_id}/versions:',
-    '/api/v1/cpo/cow/driver-applications:',
-    '/api/v1/cpo/cow/driver-applications/{application_id}:',
-    '/api/v1/cpo/cow/driver-applications/{application_id}/start-review:',
-    '/api/v1/cpo/cow/driver-applications/{application_id}/request-changes:',
-    '/api/v1/cpo/cow/driver-applications/{application_id}/approve:',
-    '/api/v1/cpo/cow/driver-applications/{application_id}/reject:',
-    '/api/v1/cpo/cow/driver-applications/{application_id}/documents/{doc_type}/files/{side}:',
-    '/api/v1/cpo/cow/driver-applications/{application_id}/documents/{doc_type}/verify:',
-    '/api/v1/cpo/cow/driver-applications/{application_id}/documents/{doc_type}/reject:'
+    '/api/v1/cpo/cow/roaming-policies/{policy_id}/versions:'
 )
 foreach ($path in $requiredCoWPaths) {
     if (-not $openAPI.Contains($path)) { throw "Missing CoW OpenAPI path: $path" }
@@ -256,6 +242,13 @@ foreach ($route in $retiredRoutes) {
         throw "Retired commercial route remains in OpenAPI: $route"
     }
 }
+# CoW Driver self-signup, the Driver application and the CPO application
+# review were removed (CPO-managed Driver onboarding, 2026-12-11).
+foreach ($route in @('/api/v1/driver/auth/signup', '/api/v1/driver/application', '/api/v1/cpo/cow/driver-applications')) {
+    if ($openAPI.Contains($route)) {
+        throw "Retired CoW Driver route remains in OpenAPI: $route"
+    }
+}
 
 foreach ($group in @('SuperAdmin', 'CPO', 'Customers', 'Drivers', 'System')) {
     if (-not [regex]::IsMatch($openAPI, "(?m)^x-tagGroups:[\s\S]*^  - name: $group\r?$")) {
@@ -263,8 +256,8 @@ foreach ($group in @('SuperAdmin', 'CPO', 'Customers', 'Drivers', 'System')) {
     }
 }
 $operationCount = ([regex]::Matches($openAPI, '(?m)^\s{6}operationId:\s+')).Count
-if ($operationCount -ne 379) {
-	throw "OpenAPI contains $operationCount operations; expected 379."
+if ($operationCount -ne 364) {
+	throw "OpenAPI contains $operationCount operations; expected 364."
 }
 
 if ($openAPI.Contains('/api/v1/cpo/profile')) {

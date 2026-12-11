@@ -33,7 +33,7 @@ func staffAuthorize(ctx context.Context, database *gorm.DB, principal auth.Princ
 type rosterJoin struct {
 	CPOID               uuid.UUID  `gorm:"column:cpo_id"`
 	DriverID            uuid.UUID  `gorm:"column:driver_id"`
-	ApplicationID       uuid.UUID  `gorm:"column:application_id"`
+	ApplicationID       *uuid.UUID `gorm:"column:application_id"`
 	Status              string     `gorm:"column:status"`
 	Version             int64      `gorm:"column:version"`
 	ActivatedAt         time.Time  `gorm:"column:activated_at"`
@@ -207,6 +207,9 @@ func (service *Service) detail(database *gorm.DB, cpoID, driverID uuid.UUID, now
 		detail.RecentDuty = append(detail.RecentDuty, view)
 	}
 	detail.AllowedActions = staffActions(row.Status, detail.Duty != nil)
+	if detail.Profile, err = loadProfile(database, cpoID, driverID); err != nil {
+		return StaffDriverDetail{}, err
+	}
 	return detail, nil
 }
 

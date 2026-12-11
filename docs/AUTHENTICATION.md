@@ -471,4 +471,4 @@ OTP values are not logged. SMTP delivery errors are bounded before storage.
 
 ## CoW Driver plane
 
-A fourth principal plane: CPO-scoped Driver accounts with their own challenge, session and refresh-token tables, token scope `DRIVER` and audience `AUTH_AUDIENCE:cow-driver`. Same password policy, OTP key/expiry/cooldown, lockout and rate-limit settings as customers; no new configuration. See `contracts/api/cow-driver-authentication.md`.
+A fourth principal plane: CPO-scoped Driver accounts, created by CPO staff (there is no Driver self-signup; the Driver sets the first password through password recovery, whose mail shows the recovery ID), with their own challenge, session and refresh-token tables, token scope `DRIVER` and audience `AUTH_AUDIENCE:cow-driver`. Same password policy, OTP key/expiry/cooldown, lockout and rate-limit settings as customers; no new configuration. See `contracts/api/cow-driver-authentication.md`.

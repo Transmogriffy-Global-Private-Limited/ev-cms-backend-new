@@ -137,19 +137,50 @@ func (f *driverFixture) mail(template, email string) cmsmail.MessagePayload {
 	return payload
 }
 
-func (f *driverFixture) signup(appID, email, password string) SignupResponse {
+type provisioned struct {
+	DriverID uuid.UUID
+	CPOID    uuid.UUID
+}
+
+// provision creates the account the way CPO staff do (CreateAccountTx) and
+// sets its password the way the Driver does on first sign-in: forgot, then
+// reset with the code and recovery ID from the mail.
+func (f *driverFixture) provision(appID, email, password string) provisioned {
 	f.t.Helper()
 	ctx := context.Background()
-	challenge, err := f.service.Signup(ctx, appID, SignupRequest{Email: email, Password: password, FullName: "Test Driver"}, f.meta())
-	if err != nil {
-		f.t.Fatalf("signup: %v", err)
+	var cpo models.CPO
+	if err := f.database.Where("app_id = ?", appID).Take(&cpo).Error; err != nil {
+		f.t.Fatalf("find CPO: %v", err)
 	}
-	code := f.mail(signupMailTemplate, email).Code
-	account, err := f.service.VerifySignup(ctx, appID, ChallengeRequest{ChallengeID: challenge.ChallengeID, Code: code}, f.meta())
-	if err != nil {
-		f.t.Fatalf("verify signup: %v", err)
+	now := time.Now().UTC()
+	staff := models.User{ID: uuid.New(), Email: uuid.NewString() + "@example.com", PasswordHash: "not-used", FullName: "Provisioning Staff",
+		IsActive: true, IsVerified: true, PasswordChangedAt: now, CreatedAt: now, UpdatedAt: now}
+	if err := f.database.Create(&staff).Error; err != nil {
+		f.t.Fatal(err)
 	}
-	return account
+	input, err := NormalizeNewAccount(NewAccount{Email: email, FullName: "Test Driver"})
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	var driverID uuid.UUID
+	if err := f.database.Transaction(func(tx *gorm.DB) error {
+		driverID, err = CreateAccountTx(tx, cpo.ID, staff.ID, input, now)
+		return err
+	}); err != nil {
+		f.t.Fatalf("create account: %v", err)
+	}
+	if err := f.service.ForgotPassword(ctx, appID, ForgotPasswordRequest{Email: email}, f.meta()); err != nil {
+		f.t.Fatalf("forgot password: %v", err)
+	}
+	reset := f.mail(resetMailTemplate, input.Email)
+	challengeID, err := uuid.Parse(reset.ChallengeID)
+	if err != nil {
+		f.t.Fatalf("reset mail recovery ID: %v", err)
+	}
+	if err := f.service.ResetPassword(ctx, appID, ResetPasswordRequest{ChallengeID: challengeID, Code: reset.Code, NewPassword: password}, f.meta()); err != nil {
+		f.t.Fatalf("reset password: %v", err)
+	}
+	return provisioned{DriverID: driverID, CPOID: cpo.ID}
 }
 
 func (f *driverFixture) login(appID, email, password string) TokenResponse {
@@ -182,52 +213,19 @@ func TestDriverAuthLifecyclePostgres(t *testing.T) {
 	password := "DriverPassword!123"
 
 	// CoW gate: disabled grant and unknown app are indistinguishable.
-	_, err := f.service.Signup(ctx, noCow.AppID, SignupRequest{Email: email, Password: password, FullName: "D"}, f.meta())
+	_, err := f.service.Login(ctx, noCow.AppID, LoginRequest{Email: email, Password: password}, f.meta())
 	wantCode(t, err, "cow_driver_unavailable")
-	_, err = f.service.Signup(ctx, "cpo_dummy_unknown_"+uuid.NewString(), SignupRequest{Email: email, Password: password, FullName: "D"}, f.meta())
+	_, err = f.service.Login(ctx, "cpo_dummy_unknown_"+uuid.NewString(), LoginRequest{Email: email, Password: password}, f.meta())
 	wantCode(t, err, "cow_driver_unavailable")
-	_, err = f.service.Signup(ctx, "", SignupRequest{Email: email, Password: password, FullName: "D"}, f.meta())
+	_, err = f.service.Login(ctx, "", LoginRequest{Email: email, Password: password}, f.meta())
 	wantCode(t, err, "missing_cpo_app_id")
 
-	// Signup: wrong code, correct code, replay.
-	challenge, err := f.service.Signup(ctx, cpoA.AppID, SignupRequest{Email: strings.ToUpper(email), Password: password, FullName: " Test Driver "}, f.meta())
-	if err != nil {
-		t.Fatal(err)
-	}
-	payload := f.mail(signupMailTemplate, email)
-	if payload.ChallengeID != "" || len(payload.Code) != 6 {
-		t.Fatalf("signup mail payload = %+v", payload)
-	}
-	wrong := "000000"
-	if payload.Code == wrong {
-		wrong = "111111"
-	}
-	_, err = f.service.VerifySignup(ctx, cpoA.AppID, ChallengeRequest{ChallengeID: challenge.ChallengeID, Code: wrong}, f.meta())
-	wantCode(t, err, "invalid_challenge")
-	_, err = f.service.VerifySignup(ctx, cpoB.AppID, ChallengeRequest{ChallengeID: challenge.ChallengeID, Code: payload.Code}, f.meta())
-	wantCode(t, err, "invalid_challenge")
-	accountA, err := f.service.VerifySignup(ctx, cpoA.AppID, ChallengeRequest{ChallengeID: challenge.ChallengeID, Code: payload.Code}, f.meta())
-	if err != nil || accountA.CPOID != cpoA.ID {
-		t.Fatalf("verify signup = %+v, %v", accountA, err)
-	}
-	_, err = f.service.VerifySignup(ctx, cpoA.AppID, ChallengeRequest{ChallengeID: challenge.ChallengeID, Code: payload.Code}, f.meta())
-	wantCode(t, err, "invalid_challenge")
-	var stored driverSignupChallenge
-	if err := f.database.First(&stored, "id = ?", challenge.ChallengeID).Error; err != nil || stored.PasswordHash != "CONSUMED" {
-		t.Fatalf("consumed signup challenge kept password hash: %q %v", stored.PasswordHash, err)
-	}
-	// A second signup for the same CPO/email verifies into a conflict.
-	again, err := f.service.Signup(ctx, cpoA.AppID, SignupRequest{Email: email, Password: password, FullName: "Again"}, f.meta())
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = f.service.VerifySignup(ctx, cpoA.AppID, ChallengeRequest{ChallengeID: again.ChallengeID, Code: f.mail(signupMailTemplate, email).Code}, f.meta())
-	wantCode(t, err, "driver_already_registered")
-
-	// Same email at another CPO is an independent account.
-	accountB := f.signup(cpoB.AppID, email, password+"B")
-	if accountB.DriverID == accountA.DriverID || accountB.CPOID != cpoB.ID {
-		t.Fatalf("cross-CPO account = %+v", accountB)
+	// Accounts come from CPO staff; the same email at another CPO is an
+	// independent account.
+	accountA := f.provision(cpoA.AppID, email, password)
+	accountB := f.provision(cpoB.AppID, email, password+"B")
+	if accountB.DriverID == accountA.DriverID || accountA.CPOID != cpoA.ID || accountB.CPOID != cpoB.ID {
+		t.Fatalf("cross-CPO accounts = %+v %+v", accountA, accountB)
 	}
 
 	// Login and cross-CPO challenge isolation.
@@ -405,11 +403,11 @@ func TestDriverAuthLifecyclePostgres(t *testing.T) {
 	_, err = f.service.Login(ctx, cpoB.AppID, LoginRequest{Email: email, Password: password + "B"}, f.meta())
 	wantCode(t, err, "invalid_credentials")
 
-	// Audit carries the Driver actor and no user_id.
+	// Driver actions audit the Driver actor and no user_id.
 	var audits int64
 	if err := f.database.Model(&models.AuditLog{}).Where("cpo_id = ? AND action = ? AND user_id IS NULL AND details->>'actor_driver_id' = ?",
-		cpoA.ID, "COW_DRIVER_SIGNED_UP", accountA.DriverID.String()).Count(&audits).Error; err != nil || audits != 1 {
-		t.Fatalf("signup audit rows = %d, %v", audits, err)
+		cpoA.ID, "COW_DRIVER_PASSWORD_RESET", accountA.DriverID.String()).Count(&audits).Error; err != nil || audits < 1 {
+		t.Fatalf("password reset audit rows = %d, %v", audits, err)
 	}
 
 	// Migration DOWN refuses while Driver data exists.
@@ -431,7 +429,7 @@ func TestDriverAuthConcurrentLoginKeepsOneOpenChallengePostgres(t *testing.T) {
 	cpo := f.createCPO(true)
 	email := "driver-race-" + uuid.NewString() + "@example.com"
 	password := "DriverPassword!123"
-	account := f.signup(cpo.AppID, email, password)
+	account := f.provision(cpo.AppID, email, password)
 	start := make(chan struct{})
 	errs := make(chan error, 4)
 	var group sync.WaitGroup
@@ -477,7 +475,7 @@ func TestDriverRoutesBindAppIDAndTerminationPostgres(t *testing.T) {
 	f := newDriverFixture(t, 1000)
 	cpoA, cpoB := f.createCPO(true), f.createCPO(true)
 	email := "driver-http-" + uuid.NewString() + "@example.com"
-	f.signup(cpoA.AppID, email, "DriverPassword!123")
+	f.provision(cpoA.AppID, email, "DriverPassword!123")
 	tokens := f.login(cpoA.AppID, email, "DriverPassword!123")
 	router := gin.New()
 	RegisterRoutes(router.Group("/api/v1/driver"), f.service)

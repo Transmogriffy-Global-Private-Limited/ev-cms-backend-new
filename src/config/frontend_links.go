@@ -50,6 +50,11 @@ func (links FrontendLinks) Validate() error {
 			return fmt.Errorf("%s: %w", check.name, err)
 		}
 	}
+	if strings.TrimSpace(links.DriverPasswordResetTemplate) != "" {
+		if _, err := BuildActionURL(links.DriverPasswordResetTemplate, map[string]string{"challenge_id": "opaque-test-value"}, "challenge_id"); err != nil {
+			return fmt.Errorf("DRIVER_PASSWORD_RESET_URL_TEMPLATE: %w", err)
+		}
+	}
 	if _, err := BuildActionURL(links.CPOSubscriptionURL, nil); err != nil {
 		return fmt.Errorf("CPO_SUBSCRIPTION_URL: %w", err)
 	}

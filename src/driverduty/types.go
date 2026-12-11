@@ -97,15 +97,17 @@ type RosterFilter struct {
 // latest shifts. AllowedActions is END_DUTY, SUSPEND or REINSTATE; it does not
 // look at the caller's permissions.
 type StaffDriverDetail struct {
-	Driver            DriverSummary `json:"driver"`
-	ApplicationID     uuid.UUID     `json:"application_id"`
-	Status            string        `json:"status"`
-	Version           int64         `json:"version"`
-	ActivatedAt       time.Time     `json:"activated_at"`
-	ActivatedByUserID *uuid.UUID    `json:"activated_by_user_id"`
-	SuspendedAt       *time.Time    `json:"suspended_at"`
-	SuspendedByUserID *uuid.UUID    `json:"suspended_by_user_id"`
-	SuspensionReason  *string       `json:"suspension_reason"`
+	Driver DriverSummary `json:"driver"`
+	// ApplicationID is set only for Drivers approved through the retired
+	// application flow; Drivers created by CPO staff have none.
+	ApplicationID     *uuid.UUID `json:"application_id"`
+	Status            string     `json:"status"`
+	Version           int64      `json:"version"`
+	ActivatedAt       time.Time  `json:"activated_at"`
+	ActivatedByUserID *uuid.UUID `json:"activated_by_user_id"`
+	SuspendedAt       *time.Time `json:"suspended_at"`
+	SuspendedByUserID *uuid.UUID `json:"suspended_by_user_id"`
+	SuspensionReason  *string    `json:"suspension_reason"`
 	// ModeSwitchAllowed is the Driver's mode-switch toggle (default true).
 	// ModeSwitchChangedAt/ByUserID are null until staff first change it.
 	ModeSwitchAllowed         bool               `json:"mode_switch_allowed"`
@@ -116,6 +118,9 @@ type StaffDriverDetail struct {
 	RecentDuty                []StaffSessionView `json:"recent_duty"`
 	AllowedActions            []string           `json:"allowed_actions"`
 	MaxContinuousDuty         int                `json:"max_continuous_duty_minutes"`
+	// Profile is the optional Driver details kept by CPO staff; null until
+	// staff first save any detail.
+	Profile *ProfileView `json:"profile"`
 }
 
 // StaffActionRequest is the body of end-duty, suspend and reinstate.

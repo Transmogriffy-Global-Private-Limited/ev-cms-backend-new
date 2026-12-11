@@ -153,4 +153,4 @@ These commands never decrypt or return the stored message payload.
 
 ## CoW Driver OTP templates
 
-`DRIVER_SIGNUP_OTP` and `DRIVER_LOGIN_OTP` require code and expiry; `DRIVER_PASSWORD_RESET_OTP` also requires `challenge_id`. All three are enqueued through the canonical enqueue operation with the Driver CPO as context, carry no action link and are excluded from Platform mail metrics. Migration 000084 owns the widened database catalogue. See `contracts/api/cow-driver-authentication.md`.
+`DRIVER_SIGNUP_OTP` and `DRIVER_LOGIN_OTP` require code and expiry; `DRIVER_PASSWORD_RESET_OTP` also requires `challenge_id`. `DRIVER_SIGNUP_OTP` is no longer enqueued (Drivers are created by CPO staff) but stays in the catalogue. The other two are enqueued through the canonical enqueue operation with the Driver CPO as context and are excluded from Platform mail metrics. Only `DRIVER_PASSWORD_RESET_OTP` shows its `challenge_id` (as the recovery ID) and carries a link, and the link only when `DRIVER_PASSWORD_RESET_URL_TEMPLATE` is set. Migration 000084 owns the widened database catalogue. See `contracts/api/cow-driver-authentication.md`.

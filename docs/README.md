@@ -29,10 +29,12 @@ This directory is the durable project memory for the EV CMS backend.
 | CPO organization read, admin profile, and network configuration | `guides/workflows/cpo-admin-network-configuration.md` |
 | Approved customer-app experience sequence | `plans/customer-app-experience.md` |
 | CoW notifications plan (Driver, customer, office; push behind one interface) | `plans/cow-notifications.md` |
+| CoW ROAMING scheduled slots (v2) and the seams ROAMING v1 must keep | `plans/roaming-slots.md` |
 | CPO-scoped customer-account decision | `decisions/0013-cpo-scoped-customer-accounts.md` |
 | Subscription expiry customer-command admission | `decisions/0014-subscription-expiry-customer-command-admission.md` |
 | CPO GSTIN, registration-state, and PIN validation | `decisions/0015-cpo-legal-identity-validation.md` |
 | CoW ROAMING booking, dispatch, charging and settlement rules | `decisions/0018-cow-roaming-rules.md` |
+| CoW CPO-managed Driver onboarding (no Driver signup or application) | `decisions/0019-cow-cpo-managed-driver-onboarding.md` |
 | Architectural decisions | `decisions/` |
 | Detailed approved plans | `plans/` |
 | Learning and operational workflows | `guides/` |
@@ -110,7 +112,7 @@ in `work/archive/WI-2026120*`.
 | Customer saved service addresses | `contracts/api/cow-customer-service-addresses.md` |
 | Customer vehicle compatibility | `contracts/api/cow-customer-vehicle-compatibility.md` |
 | Driver login | `contracts/api/cow-driver-authentication.md` |
-| Driver applications and documents | `contracts/api/cow-driver-applications.md` |
+| Driver onboarding by CPO staff (create, details, labelled documents, active/inactive), roster and duty | `contracts/api/cow-driver-duty.md` |
 | Driver roster and duty | `contracts/api/cow-driver-duty.md` |
 | Fleet: Zones, vans, Units | `contracts/api/cow-fleet-zones.md` |
 | Unit position and battery | `contracts/api/cow-unit-telemetry.md` |

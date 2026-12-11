@@ -1,6 +1,7 @@
 // Package driverauth is the CoW Driver login plane: CPO-scoped Driver
-// accounts with email OTP signup, password + email OTP login, rotating
-// refresh tokens, sessions and password recovery.
+// accounts (created by CPO staff, see staff_accounts.go), password + email
+// OTP login, rotating refresh tokens, sessions and password recovery. There
+// is no Driver self-signup; the first password is set through recovery.
 //
 // Every credential issuance, refresh and authenticated read requires the
 // tenant CPO to be ACTIVE and its `cow` module grant to be enabled. Logout and
@@ -47,9 +48,8 @@ const (
 	purposeLogin = "DRIVER_LOGIN_2FA"
 	purposeReset = "DRIVER_PASSWORD_RESET"
 
-	signupMailTemplate = "DRIVER_SIGNUP_OTP"
-	loginMailTemplate  = "DRIVER_LOGIN_OTP"
-	resetMailTemplate  = "DRIVER_PASSWORD_RESET_OTP"
+	loginMailTemplate = "DRIVER_LOGIN_OTP"
+	resetMailTemplate = "DRIVER_PASSWORD_RESET_OTP"
 
 	maxChallengeAttempts = 5
 )

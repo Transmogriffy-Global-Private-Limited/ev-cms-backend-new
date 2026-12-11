@@ -1,4 +1,8 @@
-package driverapplication
+// Package driverdocs is the encrypted local-disk store for CoW Driver
+// document files. Rows that describe the files live with their owners
+// (cow_driver_documents for the retired application flow,
+// cow_driver_labelled_documents for CPO uploads).
+package driverdocs
 
 import (
 	"errors"
