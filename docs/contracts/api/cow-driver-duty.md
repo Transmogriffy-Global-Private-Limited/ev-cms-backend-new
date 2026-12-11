@@ -1,6 +1,6 @@
 # CoW Driver roster and duty
 
-Status: live. Migration `000087_cow_driver_duty`. 4 Driver operations and 9 CPO staff operations (`src/driverduty/staff_router.go`).
+Status: live. Migration `000087_cow_driver_duty`. 4 Driver operations and 15 CPO staff operations (`src/driverduty/staff_router.go`, `src/driverduty/staff_onboarding_router.go`).
 Package: `src/driverduty`.
 
 ## Rules (owner, 2026-12-02)
@@ -34,7 +34,7 @@ DOWN refuses while any shift or policy exists, or any roster row was changed aft
 
 `DriverWork.work_status` is NOT_APPROVED (no roster row: only an account left from the retired signup flow), ACTIVE or SUSPENDED; starting duty without a roster row answers `409 driver_not_approved`; `allowed_actions` is START_DUTY, END_DUTY or empty.
 
-## CPO staff machinery (routes written by the CPO API team)
+## CPO staff service methods
 
 All methods take an `auth.Principal`, recheck the CoW grant and the permission, and answer `404 driver_not_found` for a Driver of another CPO. Writes take `expected_version` (the roster `version`) and answer `409 driver_version_conflict` when it is stale.
 
@@ -60,11 +60,17 @@ Route helpers in the package: `DriverIDParam` (non-UUID answers `404 driver_not_
 
 ## CPO HTTP routes (`/api/v1/cpo/cow`, CPO staff bearer + `X-CPO-App-ID` + `cow.*` permission + CoW grant)
 
-Mounted via `driverduty.RegisterCPORoutes` in `src/driverduty/staff_router.go`:
+Mounted via `driverduty.RegisterCPORoutes` in `src/driverduty/staff_router.go` (create, details and document routes in `staff_onboarding_router.go`):
 
 | Method & Path | Permission | Service Method | Request / Query | Result |
 | --- | --- | --- | --- | --- |
 | `GET /api/v1/cpo/cow/drivers` | `cow.drivers.read` | `ListRoster` | `status` (repeatable/CSV), `on_duty`, `q`, `limit`, `cursor` | 200 `RosterPage` |
+| `POST /api/v1/cpo/cow/drivers` | `cow.drivers.manage` | `CreateDriver` | `{email, full_name, phone?, active?, inactive_reason?, profile?}` (JSON) | 201 `StaffDriverDetail` |
+| `PUT /api/v1/cpo/cow/drivers/{driver_id}/details` | `cow.drivers.manage` | `UpdateDriverDetails` | `{expected_profile_version, full_name, phone?, profile?}` | 200 `StaffDriverDetail` |
+| `GET /api/v1/cpo/cow/drivers/{driver_id}/documents` | `cow.drivers.read` | `ListDriverDocuments` | - | 200 `DriverDocumentsResponse` |
+| `POST /api/v1/cpo/cow/drivers/{driver_id}/documents` | `cow.drivers.manage` | `UploadDriverDocument` | multipart/form-data: text `label`, `doc_type`, `number`, `aadhaar_last4`, `expiry_date`; files `front`, `back` | 201 `DriverDocumentView` |
+| `DELETE /api/v1/cpo/cow/drivers/{driver_id}/documents/{document_id}` | `cow.drivers.manage` | `DeleteDriverDocument` | `document_id` UUID (`404 document_not_found` if invalid) | 204, no body |
+| `GET /api/v1/cpo/cow/drivers/{driver_id}/documents/{document_id}/files/{side}` | `cow.drivers.read` | `DriverDocumentFile` | `side` `front` or `back` | 200 file bytes as an attachment |
 | `GET /api/v1/cpo/cow/drivers/{driver_id}` | `cow.drivers.read` | `GetRosterDriver` | `driver_id` UUID (`404 driver_not_found` if invalid/missing) | 200 `StaffDriverDetail` |
 | `GET /api/v1/cpo/cow/drivers/{driver_id}/duty` | `cow.drivers.read` | `ListDriverDuty` | `limit`, `cursor` | 200 `StaffDutyPage` |
 | `POST /api/v1/cpo/cow/drivers/{driver_id}/end-duty` | `cow.drivers.manage` | `EndDriverDuty` | `{expected_version, reason}` (both required) | 200 `StaffDriverDetail` |
@@ -75,6 +81,8 @@ Mounted via `driverduty.RegisterCPORoutes` in `src/driverduty/staff_router.go`:
 | `PUT /api/v1/cpo/cow/duty-policy` | `cow.system.settings.manage` | `UpdateDutyPolicy` | `{expected_version, max_continuous_duty_minutes}` | 200 `PolicyView` |
 
 `RosterSummary` carries `mode_switch_allowed`; `StaffDriverDetail` also carries `mode_switch_changed_at` and `mode_switch_changed_by_user_id`, a nullable `application_id`, and `profile` (null until staff first save any detail; fields `legal_name`, `date_of_birth`, `address{line1, line2, city, state, pincode}`, `emergency_contact{name, phone}`, `driving_experience_years`, `version`, `updated_by_user_id`, `updated_at`).
+
+Upload parsing: the body is at most 10 MiB + 64 KiB (`413 invalid_request` past that). Only the seven named parts are accepted, each at most once; text parts must not be files and are at most 512 bytes; an unknown, repeated or malformed part answers `400 invalid_request`. A file over 5 MiB answers `400 invalid_document`. Downloads carry `Content-Disposition: attachment`, `Cache-Control: no-store`, `X-Content-Type-Options: nosniff` and `Content-Security-Policy: default-src 'none'; sandbox`.
 
 Document rules (`cow_driver_labelled_documents`): many per Driver (at most 20), added and deleted, never edited, no verify step, allowed for ACTIVE and SUSPENDED Drivers. Files: JPEG, PNG or PDF (sniffed from the bytes), 1 byte to 5 MiB each, sealed with the shared `DRIVER_DOCUMENT_*` store (`src/driverdocs`). `doc_type` is optional; with `DRIVING_LICENCE`, `EPIC` or `PAN` a sent number must match the old format (spaces, hyphens and slashes dropped, upper-cased); with `AADHAAR` the number must be empty and `aadhaar_last4` (exactly four digits) is optional; without a preset the number is free text up to 50 characters and `aadhaar_last4` is refused. `expiry_date` is optional, YYYY-MM-DD, year 1950 to 50 years ahead. Files are written before the row and removed if the transaction fails; a deleted document's files are removed after the commit (a failed removal is logged and leaves an orphan file, never a row without a file). Audit: `COW_DRIVER_DOCUMENT_UPLOADED` / `COW_DRIVER_DOCUMENT_DELETED` on entity `cow_driver_labelled_document` (details `driver_id`, `doc_type`; never the number or label).
 

@@ -248,6 +248,26 @@ means no diagnostic evidence is retained, not a session error.
   it answers the same body as `GET /driver/unit`, and resending the current
   mode is harmless. Still handle every `409` (`zone_mode_not_ready`: the Zone
   cannot sell that mode yet). Leaving FIXED ends the FIXED spot.
+- CoW (CPO portal) Driver onboarding: there is no application queue or
+  review screen any more. "Add Driver" posts `POST /api/v1/cpo/cow/drivers`
+  `{email, full_name, phone?, active?, inactive_reason?, profile?}` and gets
+  `201` with the Driver detail; `active: false` creates it SUSPENDED (switch
+  it on later with `/reinstate`). Handle `409 driver_already_registered`.
+  Tell staff the Driver signs in first with "forgot password" in the Driver
+  app. Edit details with `PUT /drivers/{driver_id}/details`, sending
+  `expected_profile_version` = `profile.version` (0 while `profile` is null)
+  and the whole form (missing fields are cleared); on
+  `409 driver_profile_version_conflict` reload and let the user redo it.
+  Documents: `GET /drivers/{driver_id}/documents` lists them;
+  `POST` the same path as multipart (`label` and `front` required, `back`,
+  `doc_type` preset, `number`, `aadhaar_last4`, `expiry_date` optional; files
+  JPEG, PNG or PDF up to 5 MiB) answers `201`; `DELETE
+  /drivers/{driver_id}/documents/{document_id}` answers `204`; download a side
+  from `.../files/front` or `.../files/back` with the staff bearer (fetch it,
+  then show or save the blob; it is sent as an attachment). Hide upload when
+  the server answers `503 driver_documents_unavailable`, and stop at
+  `max_documents` (`409 driver_document_limit`). Never ask for or show a full
+  Aadhaar number: only `aadhaar_last4`.
 - CoW (CPO portal) actors: on a Unit, `updated_by_user_id` is null when the
   Driver changed the mode (`updated_by_driver_id` is set instead); on Unit
   history, `changed_by_user_id` is null on `MODE_CHANGED` rows

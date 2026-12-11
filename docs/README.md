@@ -34,6 +34,7 @@ This directory is the durable project memory for the EV CMS backend.
 | Subscription expiry customer-command admission | `decisions/0014-subscription-expiry-customer-command-admission.md` |
 | CPO GSTIN, registration-state, and PIN validation | `decisions/0015-cpo-legal-identity-validation.md` |
 | CoW ROAMING booking, dispatch, charging and settlement rules | `decisions/0018-cow-roaming-rules.md` |
+| CoW CPO-managed Driver onboarding (no Driver signup or application) | `decisions/0019-cow-cpo-managed-driver-onboarding.md` |
 | Architectural decisions | `decisions/` |
 | Detailed approved plans | `plans/` |
 | Learning and operational workflows | `guides/` |

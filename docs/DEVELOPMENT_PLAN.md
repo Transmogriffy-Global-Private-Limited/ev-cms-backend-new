@@ -77,7 +77,9 @@ All of the following is on `main` and live on the VPS2 development server.
 
 Split of work: CPO-actor HTTP routes (`/api/v1/cpo/...`) are written by the
 CPO API developer on top of service machinery; Driver-app and customer-app
-routes and all machinery are built in the main line.
+routes and all machinery are built in the main line. One-off exception
+(owner, 2026-12-11): the CPO Driver create, details and document routes
+(ADR 0019) were built in the main line.
 
 ## Active Work (in order)
 

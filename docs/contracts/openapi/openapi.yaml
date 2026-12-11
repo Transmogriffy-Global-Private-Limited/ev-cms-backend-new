@@ -363,6 +363,25 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "500": {$ref: "#/components/responses/InternalError"}
 
+    post:
+      tags: [CPO Operations - CoW Drivers]
+      operationId: createCPOCowDriver
+      summary: Create a Driver account and add it to the roster
+      description: "Requires `cow.drivers.manage`, an active CPO, and an enabled CoW module grant. Creates the Driver login account (email is the login ID) and the roster entry in one transaction. The account gets no usable password: the Driver sets one with `POST /api/v1/driver/auth/password/forgot` and `/password/reset`. `active` defaults to true; false creates the Driver `SUSPENDED` (it can sign in but cannot start duty) and `POST /drivers/{driver_id}/reinstate` activates it. `profile` is optional. Errors: 400 `invalid_request`, `invalid_email`, `invalid_full_name`, `invalid_phone`, `invalid_reason`, `invalid_driver_details`; 409 `driver_already_registered`."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CPOCowCreateDriverRequest"}
+      responses:
+        "201": {description: The new Driver's roster detail, content: {application/json: {schema: {$ref: "#/components/schemas/CPOCowDriverDetail"}}}}
+        "400": {description: "Invalid request or field", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "409": {description: "`driver_already_registered` — this email already has a Driver account with this CPO.", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+
   /api/v1/cpo/cow/drivers/{driver_id}:
     get:
       tags: [CPO Operations - CoW Drivers]
@@ -511,6 +530,134 @@ paths:
         "404": {description: "`driver_not_found` — Driver not on this CPO's roster, other CPO, or non-UUID id.", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
         "409": {description: Version conflict or invalid driver transition, content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
         "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/cpo/cow/drivers/{driver_id}/details:
+    put:
+      tags: [CPO Operations - CoW Drivers]
+      operationId: updateCPOCowDriverDetails
+      summary: Replace a Driver's name, phone and optional details
+      description: "Requires `cow.drivers.manage`, an active CPO, and an enabled CoW module grant. PUT semantics: a field left out or empty is cleared. `expected_profile_version` is `profile.version` from the last read, or 0 when `profile` is null. Email cannot change. Errors: 400 `invalid_request`, `invalid_expected_profile_version`, `invalid_full_name`, `invalid_phone`, `invalid_driver_details`; 404 `driver_not_found`; 409 `driver_profile_version_conflict`, `driver_profile_version_exhausted`."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - name: driver_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CPOCowDriverDetailsRequest"}
+      responses:
+        "200": {description: Updated Driver detail, content: {application/json: {schema: {$ref: "#/components/schemas/CPOCowDriverDetail"}}}}
+        "400": {description: "Invalid request, version, or field", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {description: "`driver_not_found` — Driver not on this CPO's roster, other CPO, or non-UUID id.", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "409": {description: The details changed since they were read, content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/cpo/cow/drivers/{driver_id}/documents:
+    get:
+      tags: [CPO Operations - CoW Drivers]
+      operationId: listCPOCowDriverDocuments
+      summary: List a Driver's labelled documents, newest first
+      description: "Requires `cow.drivers.read`, an active CPO, and an enabled CoW module grant. Works even when document storage is not configured. Errors: 404 `driver_not_found`."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - name: driver_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "200": {description: The Driver's documents, content: {application/json: {schema: {$ref: "#/components/schemas/CPOCowDriverDocumentList"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {description: "`driver_not_found` — Driver not on this CPO's roster, other CPO, or non-UUID id.", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+    post:
+      tags: [CPO Operations - CoW Drivers]
+      operationId: uploadCPOCowDriverDocument
+      summary: Upload one labelled document for a Driver
+      description: "Requires `cow.drivers.manage`, an active CPO, and an enabled CoW module grant. multipart/form-data. `label` and the `front` file are required; `back` is optional. Files are JPEG, PNG or PDF (type sniffed from the bytes), at most 5 MiB each, stored encrypted. `doc_type` is an optional preset: with `DRIVING_LICENCE`, `EPIC` or `PAN` a `number` must match that format (spaces, hyphens and slashes dropped, letters upper-cased); with `AADHAAR` send only `aadhaar_last4`, never the full number; with no preset `number` is free text up to 50 characters. At most 20 documents per Driver. Errors: 400 `invalid_request`, `invalid_document`; 404 `driver_not_found`; 409 `driver_document_limit`; 413 `invalid_request`; 503 `driver_documents_unavailable`."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - name: driver_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: {$ref: "#/components/schemas/CPOCowDriverDocumentUpload"}
+      responses:
+        "201": {description: The stored document, content: {application/json: {schema: {$ref: "#/components/schemas/CPOCowDriverDocument"}}}}
+        "400": {description: "Invalid upload or field", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {description: "`driver_not_found` — Driver not on this CPO's roster, other CPO, or non-UUID id.", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "409": {description: "`driver_document_limit` — the Driver already has 20 documents.", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "413": {description: The upload is larger than allowed, content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {description: "`driver_documents_unavailable` — document storage is not configured on this server.", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+
+  /api/v1/cpo/cow/drivers/{driver_id}/documents/{document_id}:
+    delete:
+      tags: [CPO Operations - CoW Drivers]
+      operationId: deleteCPOCowDriverDocument
+      summary: Delete one of a Driver's documents and its files
+      description: "Requires `cow.drivers.manage`, an active CPO, and an enabled CoW module grant. Errors: 404 `driver_not_found`, `document_not_found`; 503 `driver_documents_unavailable`."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - name: driver_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - name: document_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "204": {description: Deleted}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {description: "`driver_not_found` or `document_not_found`.", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {description: "`driver_documents_unavailable` — document storage is not configured on this server.", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+
+  /api/v1/cpo/cow/drivers/{driver_id}/documents/{document_id}/files/{side}:
+    get:
+      tags: [CPO Operations - CoW Drivers]
+      operationId: downloadCPOCowDriverDocumentFile
+      summary: Download the front or back file of a Driver's document
+      description: "Requires `cow.drivers.read`, an active CPO, and an enabled CoW module grant. Sent as an attachment with `Cache-Control: no-store`, `X-Content-Type-Options: nosniff` and a sandbox Content-Security-Policy. Errors: 404 `driver_not_found`, `document_not_found` (also for an unknown side or a missing back); 503 `driver_documents_unavailable`."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - name: driver_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - name: document_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - name: side
+          in: path
+          required: true
+          schema: {type: string, enum: [front, back]}
+      responses:
+        "200":
+          description: The decrypted file
+          content:
+            image/jpeg: {schema: {type: string, format: binary}}
+            image/png: {schema: {type: string, format: binary}}
+            application/pdf: {schema: {type: string, format: binary}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {description: "`driver_not_found` or `document_not_found`.", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {description: "`driver_documents_unavailable` — document storage is not configured on this server.", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
 
   /api/v1/cpo/cow/duty-policy:
     get:
@@ -16277,6 +16424,94 @@ components:
         version: {type: integer, format: int64, minimum: 1, description: "expected_profile_version for the next details update."}
         updated_by_user_id: {type: string, format: uuid}
         updated_at: {type: string, format: date-time}
+    CPOCowDriverProfileInput:
+      type: object
+      additionalProperties: false
+      description: Optional Driver details. Every field is optional; a missing or empty field is stored as null.
+      properties:
+        legal_name: {type: string, maxLength: 255}
+        date_of_birth: {type: string, format: date, description: "Age 18 to 100 on today's India date."}
+        address:
+          type: object
+          additionalProperties: false
+          properties:
+            line1: {type: string, maxLength: 255}
+            line2: {type: string, maxLength: 255}
+            city: {type: string, maxLength: 100}
+            state: {type: string, description: An Indian state or union territory name.}
+            pincode: {type: string, pattern: "^[1-9][0-9]{5}$"}
+        emergency_contact:
+          type: object
+          additionalProperties: false
+          properties:
+            name: {type: string, maxLength: 255}
+            phone: {type: string, pattern: "^\\+?[0-9]{7,15}$"}
+        driving_experience_years: {type: integer, minimum: 0, maximum: 60, nullable: true}
+    CPOCowCreateDriverRequest:
+      type: object
+      additionalProperties: false
+      required: [email, full_name]
+      properties:
+        email: {type: string, format: email, description: The Driver's login ID; stored lower-case.}
+        full_name: {type: string, minLength: 1, maxLength: 255}
+        phone: {type: string, nullable: true, description: "Optional; 7 to 15 digits with an optional leading +."}
+        active: {type: boolean, default: true, description: false creates the Driver SUSPENDED.}
+        inactive_reason: {type: string, maxLength: 1000, description: "Only with active false; 3 to 1000 UTF-8 bytes. Default: Created inactive by CPO staff."}
+        profile: {$ref: "#/components/schemas/CPOCowDriverProfileInput"}
+    CPOCowDriverDetailsRequest:
+      type: object
+      additionalProperties: false
+      required: [expected_profile_version, full_name]
+      properties:
+        expected_profile_version: {type: integer, format: int64, minimum: 0, description: "profile.version last read, or 0 when profile is null."}
+        full_name: {type: string, minLength: 1, maxLength: 255}
+        phone: {type: string, nullable: true, description: Left out or null clears the phone.}
+        profile: {$ref: "#/components/schemas/CPOCowDriverProfileInput"}
+    CPOCowDriverDocumentFile:
+      type: object
+      additionalProperties: false
+      required: [content_type, size_bytes, sha256]
+      properties:
+        content_type: {type: string, enum: [image/jpeg, image/png, application/pdf]}
+        size_bytes: {type: integer}
+        sha256: {type: string}
+    CPOCowDriverDocument:
+      type: object
+      additionalProperties: false
+      required: [id, label, doc_type, document_number, aadhaar_last4, expiry_date, front, back, uploaded_by_user_id, created_at]
+      properties:
+        id: {type: string, format: uuid}
+        label: {type: string}
+        doc_type: {type: string, nullable: true, enum: [DRIVING_LICENCE, EPIC, AADHAAR, PAN, null]}
+        document_number: {type: string, nullable: true}
+        aadhaar_last4: {type: string, nullable: true}
+        expiry_date: {type: string, format: date, nullable: true}
+        front: {$ref: "#/components/schemas/CPOCowDriverDocumentFile"}
+        back:
+          allOf: [{$ref: "#/components/schemas/CPOCowDriverDocumentFile"}]
+          nullable: true
+        uploaded_by_user_id: {type: string, format: uuid}
+        created_at: {type: string, format: date-time}
+    CPOCowDriverDocumentList:
+      type: object
+      additionalProperties: false
+      required: [driver_id, documents, max_documents]
+      properties:
+        driver_id: {type: string, format: uuid}
+        documents: {type: array, items: {$ref: "#/components/schemas/CPOCowDriverDocument"}}
+        max_documents: {type: integer}
+    CPOCowDriverDocumentUpload:
+      type: object
+      additionalProperties: false
+      required: [label, front]
+      properties:
+        label: {type: string, minLength: 1, maxLength: 100}
+        doc_type: {type: string, enum: [DRIVING_LICENCE, EPIC, AADHAAR, PAN], description: Optional preset; case-insensitive.}
+        number: {type: string}
+        aadhaar_last4: {type: string, pattern: "^[0-9]{4}$", description: Only with doc_type AADHAAR.}
+        expiry_date: {type: string, format: date}
+        front: {type: string, format: binary}
+        back: {type: string, format: binary}
     CPOCowDriverActionRequest:
       type: object
       additionalProperties: false

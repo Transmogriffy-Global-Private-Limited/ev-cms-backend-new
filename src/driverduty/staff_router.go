@@ -7,8 +7,8 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// RegisterCPORoutes mounts the CPO-side CoW Driver roster, duty, and duty-policy
-// routes on the CoW CPO group (normally /api/v1/cpo/cow).
+// RegisterCPORoutes mounts the CPO-side CoW Driver create, details, documents,
+// roster, duty, and duty-policy routes on the CoW CPO group (normally /api/v1/cpo/cow).
 func RegisterCPORoutes(group *gin.RouterGroup, authService *auth.Service, service *Service) {
 	if group == nil || authService == nil || service == nil {
 		return
@@ -20,6 +20,8 @@ func RegisterCPORoutes(group *gin.RouterGroup, authService *auth.Service, servic
 	driversSuspend := group.Group("", cow.RequirePermission(service.database, cpopermissions.CowDriversSuspend))
 	settingsRead := group.Group("", cow.RequirePermission(service.database, cpopermissions.CowSystemSettingsRead))
 	settingsManage := group.Group("", cow.RequirePermission(service.database, cpopermissions.CowSystemSettingsManage))
+
+	registerOnboardingRoutes(driversRead, driversManage, service)
 
 	driversRead.GET("/drivers", func(ctx *gin.Context) {
 		principal, ok := auth.CurrentPrincipal(ctx)

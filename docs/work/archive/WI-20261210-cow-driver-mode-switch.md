@@ -1,6 +1,6 @@
 # WI-20261210 CoW Driver mode switch (ADR 0018 rule 3)
 
-- Status: In progress on `anubhab-claude` (from `main` `91e525a`). Migration `000097`.
+- Status: Done. Live on VPS2 since 2026-12-10 (Driver route) and 2026-12-11 (CPO route, CPO API workstream). Migration `000097`.
 - Development-plan reference: Active Work item 1. ADR 0018 rule 3.
 - Outcome: a Driver on duty switches their own assigned Unit between FIXED and ROAMING (never its Zone), unless CPO staff turned that Driver's toggle off. The toggle is ON by default. The switch passes the same checks as a staff mode change (Unit ACTIVE in an ACTIVE Zone, rule 2 busy check, Zone ready to sell the mode) and is recorded with the Driver as the actor.
 - Owner decisions (2026-12-10): a Driver actor is stored in new `updated_by_driver_id` (Unit) and `changed_by_driver_id` (history) columns; the staff user id is then null (exactly one is set). The toggle lives on the roster row (`cow_driver_workforce.mode_switch_allowed`), version-fenced, audited with a required reason, permission `cow.drivers.manage`. Driver route `PUT /api/v1/driver/unit/operating-mode`; the same mode again answers 200 with no write; no reason from the Driver. Turning the toggle off blocks only future switches. A Driver may switch into ROAMING (same Zone-ready check as staff). A switch away from FIXED ends any FIXED spot, office-set too. `GET /driver/unit` shows `mode_switch` (allowed by office, can switch now, blocked reason). No cool-down.
