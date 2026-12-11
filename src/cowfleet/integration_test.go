@@ -147,7 +147,7 @@ func (f *fixture) priceZone(tn tenant, zoneID uuid.UUID, modes ...string) {
 }
 
 func randomPublicID() string {
-	return strings.ReplaceAll(uuid.NewString(), "-", "")[:6]
+	return testsupport.ChargerPublicID()
 }
 
 // charger inserts a hubless INACTIVE charger with one CCS2 connector.

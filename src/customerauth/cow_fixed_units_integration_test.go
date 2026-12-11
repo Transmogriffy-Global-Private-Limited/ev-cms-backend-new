@@ -12,6 +12,7 @@ import (
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cowfleet"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/driverauth"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/models"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/testsupport"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 )
@@ -182,7 +183,7 @@ func (f *cowFixedFixture) secondFixedUnit(t *testing.T, latitude, longitude floa
 	t.Helper()
 	ctx := context.Background()
 	now := time.Now().UTC()
-	charger := models.Charger{ID: uuid.New(), CPOID: f.hub.cpo.ID, ChargerID: uuid.NewString()[:6], OCPPIdentity: "cow-fixed-2-" + uuid.NewString(),
+	charger := models.Charger{ID: uuid.New(), CPOID: f.hub.cpo.ID, ChargerID: testsupport.ChargerPublicID(), OCPPIdentity: "cow-fixed-2-" + uuid.NewString(),
 		Status: constants.ChargerStatusInactive, ChargerName: "Van charger 2", NumberOfConnectors: 1, UsageScope: constants.ChargerUsageCowOnly, CreatedAt: now, UpdatedAt: now}
 	if err := f.database.Create(&charger).Error; err != nil {
 		t.Fatal(err)
