@@ -60,6 +60,7 @@ type DriverSummary struct {
 	ID            uuid.UUID `json:"id"`
 	Email         string    `json:"email"`
 	FullName      string    `json:"full_name"`
+	Phone         *string   `json:"phone"`
 	AccountStatus string    `json:"account_status"`
 }
 

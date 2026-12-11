@@ -47,6 +47,7 @@ type rosterJoin struct {
 	UpdatedAt           time.Time  `gorm:"column:updated_at"`
 	DriverEmail         string     `gorm:"column:driver_email"`
 	DriverFullName      string     `gorm:"column:driver_full_name"`
+	DriverPhone         *string    `gorm:"column:driver_phone"`
 	DriverAccountStatus string     `gorm:"column:driver_account_status"`
 }
 
@@ -56,13 +57,21 @@ func rosterQuery(database *gorm.DB, cpoID uuid.UUID) *gorm.DB {
 	return database.Table("cow_driver_workforce w").
 		Select(`w.cpo_id, w.driver_id, w.application_id, w.status, w.version, w.activated_at, w.activated_by_user_id,
             w.suspended_at, w.suspended_by_user_id, w.suspension_reason, w.mode_switch_allowed, w.mode_switch_changed_at,
-            w.mode_switch_changed_by_user_id, w.updated_at, a.email AS driver_email, a.full_name AS driver_full_name, a.status AS driver_account_status`).
+            w.mode_switch_changed_by_user_id, w.updated_at, a.email AS driver_email, a.full_name AS driver_full_name,
+            COALESCE(NULLIF(btrim(a.phone), ''), app.phone) AS driver_phone, a.status AS driver_account_status`).
 		Joins("JOIN cow_driver_accounts a ON a.cpo_id = w.cpo_id AND a.id = w.driver_id").
+		Joins("LEFT JOIN cow_driver_applications app ON app.cpo_id = w.cpo_id AND app.id = w.application_id").
 		Where("w.cpo_id = ?", cpoID)
 }
 
 func driverSummary(row rosterJoin) DriverSummary {
-	return DriverSummary{ID: row.DriverID, Email: row.DriverEmail, FullName: row.DriverFullName, AccountStatus: row.DriverAccountStatus}
+	return DriverSummary{
+		ID:            row.DriverID,
+		Email:         row.DriverEmail,
+		FullName:      row.DriverFullName,
+		Phone:         row.DriverPhone,
+		AccountStatus: row.DriverAccountStatus,
+	}
 }
 
 func staffSessionView(session sessionRow, now time.Time) StaffSessionView {

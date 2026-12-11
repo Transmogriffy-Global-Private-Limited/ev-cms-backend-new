@@ -339,7 +339,9 @@ func TestDriverDutyStaffActionsPostgres(t *testing.T) {
 	shift := must(f.service.StartOwnDuty(ctx, driver))(t)
 
 	roster := must(f.service.ListRoster(ctx, admin, RosterFilter{}))(t)
-	if len(roster.Items) != 2 || roster.Items[0].Driver.ID != driver.DriverID || !roster.Items[0].OnDuty || roster.Items[1].OnDuty {
+	if len(roster.Items) != 2 || roster.Items[0].Driver.ID != driver.DriverID ||
+		roster.Items[0].Driver.Phone == nil || *roster.Items[0].Driver.Phone != "+919800000001" ||
+		!roster.Items[0].OnDuty || roster.Items[1].OnDuty {
 		t.Fatalf("roster = %+v", roster)
 	}
 	onDuty := true

@@ -220,6 +220,13 @@ func TestCPOStaffDutyRoutesWithPostgreSQL(t *testing.T) {
 			t.Fatalf("GET %s = %d %v", path, code, page)
 		}
 		items, _ := page["items"].([]any)
+		for _, rawItem := range items {
+			item, _ := rawItem.(map[string]any)
+			driverObj, _ := item["driver"].(map[string]any)
+			if driverObj["phone"] != "+919800000001" {
+				t.Fatalf("expected driver.phone=+919800000001 in GET /drivers, got %v", driverObj)
+			}
+		}
 		walked += len(items)
 		next, _ := page["next_cursor"].(string)
 		if next == "" {
