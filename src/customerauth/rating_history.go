@@ -254,11 +254,12 @@ func (service *Service) ListCustomerRatingHistory(ctx context.Context, principal
 			response.NextBefore, response.NextBeforeID = &last.CreatedAt, &last.ID
 		} else {
 			var value string
-			if query.SortBy == "overall_rating" {
+			switch query.SortBy {
+			case "overall_rating":
 				value = strconv.Itoa(last.OverallRating)
-			} else if query.SortBy == "updated_at" {
+			case "updated_at":
 				value = last.UpdatedAt.Format(time.RFC3339Nano)
-			} else {
+			default:
 				value = last.Session.StartTime.Format(time.RFC3339Nano)
 			}
 			response.NextCursorValue, response.NextCursorID = &value, &last.ID

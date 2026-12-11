@@ -24,6 +24,15 @@ func (service *Service) ReconcileStopCommand(ctx context.Context, commandID uuid
 		if record.ChargingSessionID == nil {
 			return fmt.Errorf("stop command %s has no charging session", commandID)
 		}
+		if command.State != "" && record.State != command.State && (record.State != "MATERIALIZED" || command.State == "MATERIALIZED") {
+			updates := map[string]any{"state": command.State, "updated_at": service.now()}
+			if command.HALCommandID != uuid.Nil && (record.HALCommandID == nil || *record.HALCommandID == uuid.Nil) {
+				updates["hal_command_id"] = command.HALCommandID
+			}
+			if err := tx.Model(&record).Updates(updates).Error; err != nil {
+				return err
+			}
+		}
 		var session models.ChargingSession
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&session, "id = ?", *record.ChargingSessionID).Error; err != nil {
 			return err

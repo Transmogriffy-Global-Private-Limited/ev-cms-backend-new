@@ -961,10 +961,6 @@ func factID(p models.JSONB, key string) (uuid.UUID, bool) {
 	id, e := uuid.Parse(v)
 	return id, e == nil && id != uuid.Nil
 }
-func factString(p models.JSONB, key string) (string, bool) {
-	v, ok := p[key].(string)
-	return strings.TrimSpace(v), ok && strings.TrimSpace(v) != ""
-}
 func factIDs(p models.JSONB, first, second string) (uuid.UUID, uuid.UUID, error) {
 	a, ok := factID(p, first)
 	if !ok {
