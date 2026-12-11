@@ -292,9 +292,10 @@ func TestCPOFleetAndZonesRoutesWithPostgreSQL(t *testing.T) {
 		}
 		item, itemOK := items[0].(map[string]any)
 		unitMap, ok := item["unit"].(map[string]any)
+		_, hasZone := unitMap["zone"]
 		vehicleMap, vOK := unitMap["vehicle"].(map[string]any)
-		if !itemOK || item["in_unit"] != true || !ok || unitMap["id"] != unitID || !vOK || vehicleMap["id"] != vehicleID || vehicleMap["registration_number"] == "" {
-			t.Fatalf("paired-chargers item = %v, want in_unit=true, unit.id=%s, vehicle.id=%s", item, unitID, vehicleID)
+		if !itemOK || item["in_unit"] != true || !ok || unitMap["id"] != unitID || !hasZone || !vOK || vehicleMap["id"] != vehicleID || vehicleMap["registration_number"] == "" {
+			t.Fatalf("paired-chargers item = %v, want in_unit=true, unit.id=%s, zone key, vehicle.id=%s", item, unitID, vehicleID)
 		}
 	}
 

@@ -523,6 +523,12 @@ func TestUnitsPairingAndZonesPostgres(t *testing.T) {
 	if unit.Zone == nil || unit.Zone.ID != zone.ID || *unit.OperatingMode != ModeFixed || unit.ZoneAssignedAt == nil {
 		t.Fatalf("assigned = %+v", unit)
 	}
+	pairedWithZone := must(f.service.ListPairedChargers(ctx, tn.owner, "", 0, ""))(t)
+	if len(pairedWithZone.Items) != 1 || pairedWithZone.Items[0].Unit == nil ||
+		pairedWithZone.Items[0].Unit.Zone == nil || pairedWithZone.Items[0].Unit.Zone.ID != zone.ID ||
+		pairedWithZone.Items[0].Unit.Zone.Name != "Howrah" || pairedWithZone.Items[0].Unit.Zone.Status != StatusActive {
+		t.Fatalf("ListPairedChargers with assigned zone = %+v", pairedWithZone)
+	}
 	_, err = f.service.AssignUnitZone(ctx, tn.owner, unit.ID, UnitZoneRequest{ExpectedVersion: &unit.Version, ZoneID: &zone.ID, OperatingMode: ModeFixed})
 	wantCode(t, err, "unit_unchanged")
 	f.priceZone(tn, zone.ID, ModeRoaming)

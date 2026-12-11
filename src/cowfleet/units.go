@@ -188,13 +188,14 @@ type UnitHistoryPage struct {
 	NextCursor *string           `json:"next_cursor"`
 }
 
-// PairableChargerUnit summarizes the live CoW Unit and full vehicle details a
-// charger is currently paired into when include_paired=true is requested.
+// PairableChargerUnit summarizes the live CoW Unit, its assigned service Zone
+// (when assigned), and full vehicle details a charger is currently paired into.
 type PairableChargerUnit struct {
 	ID            uuid.UUID   `json:"id"`
 	Code          string      `json:"code"`
 	Status        string      `json:"status"`
 	OperatingMode *string     `json:"operating_mode"`
+	Zone          *UnitZone   `json:"zone"`
 	Vehicle       UnitVehicle `json:"vehicle"`
 }
 
@@ -852,8 +853,12 @@ func (service *Service) ListPairableChargersWithFilter(ctx context.Context, prin
 		}
 		if len(unitRows) > 0 {
 			vehicleIDs := make([]uuid.UUID, 0, len(unitRows))
+			zoneIDs := make([]uuid.UUID, 0, len(unitRows))
 			for _, u := range unitRows {
 				vehicleIDs = append(vehicleIDs, u.VehicleID)
+				if u.ZoneID != nil {
+					zoneIDs = append(zoneIDs, *u.ZoneID)
+				}
 			}
 			var vehicles []vehicleRow
 			if err := database.Where("cpo_id = ? AND id IN ?", cpoID, vehicleIDs).Find(&vehicles).Error; err != nil {
@@ -863,15 +868,31 @@ func (service *Service) ListPairableChargersWithFilter(ctx context.Context, prin
 			for _, v := range vehicles {
 				vehicleByID[v.ID] = v
 			}
+			zoneByID := map[uuid.UUID]zoneRow{}
+			if len(zoneIDs) > 0 {
+				var zones []zoneRow
+				if err := database.Where("cpo_id = ? AND id IN ?", cpoID, zoneIDs).Find(&zones).Error; err != nil {
+					return PairableChargerPage{}, fmt.Errorf("load paired unit zones: %w", err)
+				}
+				for _, z := range zones {
+					zoneByID[z.ID] = z
+				}
+			}
 			now := service.now()
 			for _, u := range unitRows {
-				pairedUnits[u.ChargerID] = PairableChargerUnit{
+				summary := PairableChargerUnit{
 					ID:            u.ID,
 					Code:          u.Code,
 					Status:        u.Status,
 					OperatingMode: u.OperatingMode,
 					Vehicle:       unitVehicle(vehicleByID[u.VehicleID], now),
 				}
+				if u.ZoneID != nil {
+					if z, ok := zoneByID[*u.ZoneID]; ok {
+						summary.Zone = &UnitZone{ID: z.ID, Name: z.Name, Status: z.Status}
+					}
+				}
+				pairedUnits[u.ChargerID] = summary
 			}
 		}
 	}

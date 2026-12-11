@@ -17260,12 +17260,16 @@ components:
     CPOCowPairableChargerUnit:
       type: object
       additionalProperties: false
-      required: [id, code, status, operating_mode, vehicle]
+      required: [id, code, status, operating_mode, zone, vehicle]
       properties:
         id: {type: string, format: uuid}
         code: {type: string}
         status: {type: string, enum: [ACTIVE, MAINTENANCE, RETIRED]}
         operating_mode: {type: string, nullable: true, enum: [FIXED, ROAMING]}
+        zone:
+          nullable: true
+          allOf:
+            - {$ref: "#/components/schemas/CPOCowUnitZone"}
         vehicle: {$ref: "#/components/schemas/CPOCowUnitVehicle"}
     CPOCowPairableCharger:
       allOf:
