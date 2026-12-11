@@ -13,7 +13,6 @@ import (
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cowpricing"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cpo"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/customerauth"
-	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/driverapplication"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/driverauth"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/driverduty"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/halops"
@@ -140,18 +139,16 @@ func New(
 	return router
 }
 
-// RegisterDriverRoutes mounts the CoW Driver plane (login and the Driver's own
-// application) on an engine built by New. It is separate so New's
-// long-standing signature stays unchanged.
-func RegisterDriverRoutes(router *gin.Engine, driverAuthService *driverauth.Service, applicationService *driverapplication.Service, dutyService *driverduty.Service) {
+// RegisterDriverRoutes mounts the CoW Driver plane (login, recovery and duty)
+// on an engine built by New. It is separate so New's long-standing signature
+// stays unchanged. Drivers are created by CPO staff; there is no Driver
+// signup or application route.
+func RegisterDriverRoutes(router *gin.Engine, driverAuthService *driverauth.Service, dutyService *driverduty.Service) {
 	if router == nil || driverAuthService == nil {
 		return
 	}
 	group := router.Group("/api/v1/driver")
 	driverauth.RegisterRoutes(group, driverAuthService)
-	if applicationService != nil {
-		driverapplication.RegisterDriverRoutes(group, driverAuthService, applicationService)
-	}
 	if dutyService != nil {
 		driverduty.RegisterDriverRoutes(group, driverAuthService, dutyService)
 	}
@@ -164,16 +161,6 @@ func RegisterCPODutyRoutes(router *gin.Engine, authService *auth.Service, dutySe
 		return
 	}
 	driverduty.RegisterCPORoutes(router.Group("/api/v1/cpo/cow"), authService, dutyService)
-}
-
-// RegisterCPODriverApplicationRoutes mounts the CPO-side CoW Driver
-// application review and document verification routes under
-// /api/v1/cpo/cow/driver-applications.
-func RegisterCPODriverApplicationRoutes(router *gin.Engine, authService *auth.Service, applicationService *driverapplication.Service) {
-	if router == nil || authService == nil || applicationService == nil {
-		return
-	}
-	driverapplication.RegisterCPORoutes(router.Group("/api/v1/cpo/cow/driver-applications"), authService, applicationService)
 }
 
 // RegisterCPOFleetRoutes mounts the CPO-side CoW fleet and Zone routes under

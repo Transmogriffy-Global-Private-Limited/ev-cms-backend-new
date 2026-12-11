@@ -6,7 +6,7 @@ Package: `src/driverduty`.
 ## Rules (owner, 2026-12-02)
 
 - **CPO-managed onboarding** (owner, 2026-12-11; migration `000098`): CPO staff create a Driver with `CreateDriver`, which writes the account and the roster row in one transaction. The create request picks the starting state: ACTIVE (default) or SUSPENDED (`active: false`, optional `inactive_reason`, default "Created inactive by CPO staff."). After that, active/inactive is only ever changed by hand with `SuspendDriver` / `ReinstateDriver`. Optional details live on `cow_driver_profiles` and are edited with `UpdateDriverDetails`. The new Driver signs in for the first time by setting a password through `POST /api/v1/driver/auth/password/forgot` and `/password/reset` (code and recovery ID arrive by mail; see `cow-driver-authentication.md`).
-- Drivers approved through the retired application flow keep their roster row and `application_id`; approving an application still adds the Driver as ACTIVE (`ActivateTx`) until that flow is removed.
+- Drivers approved through the retired application flow keep their roster row and `application_id`. The Driver application, its documents and the CPO review (start-review, request-changes, approve, reject, document verify/reject) no longer exist; nothing activates a Driver automatically.
 - An ACTIVE Driver starts and ends duty from the Driver app. No break limits.
 - Each shift has a latest end (`auto_end_at`) fixed at start: start + the CPO's max continuous duty (default 480 minutes, range 60 to 1440). A later policy change does not move a running shift.
 - A shift past `auto_end_at` is ended as MAX_DURATION by the `cow-duty-limit` worker (every 30 s, required in `/ready` worker checks) and, lazily, by every write that touches it. Reads never show it as open.
@@ -32,7 +32,7 @@ DOWN refuses while any shift or policy exists, or any roster row was changed aft
 | POST | `/duty/end` (no body) | `DriverWork` | 409 `duty_not_active` |
 | GET | `/duty/history?limit&cursor` | `DriverDutyPage`, newest first | 400 `invalid_limit`, `invalid_cursor` |
 
-`DriverWork.work_status` is NOT_APPROVED, ACTIVE or SUSPENDED; `allowed_actions` is START_DUTY, END_DUTY or empty.
+`DriverWork.work_status` is NOT_APPROVED (no roster row: only an account left from the retired signup flow), ACTIVE or SUSPENDED; starting duty without a roster row answers `409 driver_not_approved`; `allowed_actions` is START_DUTY, END_DUTY or empty.
 
 ## CPO staff machinery (routes written by the CPO API team)
 
@@ -82,4 +82,4 @@ Profile rules (same formats as the old application, none required): `date_of_bir
 
 ## Audit actions
 
-`COW_DRIVER_CREATED` (details `created_active`, `profile_version` when details were given), `COW_DRIVER_DETAILS_UPDATED` (details `contact_changed`, `profile_changed`, `profile_version`), `COW_DRIVER_ACTIVATED`, `COW_DRIVER_DUTY_STARTED`, `COW_DRIVER_DUTY_ENDED` (details carry `actor` DRIVER, CPO_STAFF or SYSTEM), `COW_DRIVER_SUSPENDED`, `COW_DRIVER_REINSTATED`, `COW_DRIVER_MODE_SWITCH_CHANGED` (details `mode_switch_allowed`, `previous_mode_switch_allowed`, `reason`) on entity `cow_driver_workforce`; `COW_DUTY_POLICY_UPDATED` on `cow_duty_policy`. The account rows written for staff carry `COW_DRIVER_ACCOUNT_CREATED` / `COW_DRIVER_ACCOUNT_UPDATED` on entity `COW_DRIVER_ACCOUNT` with the staff `user_id`.
+`COW_DRIVER_CREATED` (details `created_active`, `profile_version` when details were given), `COW_DRIVER_DETAILS_UPDATED` (details `contact_changed`, `profile_changed`, `profile_version`), `COW_DRIVER_ACTIVATED` (older rows only, written by the retired approval), `COW_DRIVER_DUTY_STARTED`, `COW_DRIVER_DUTY_ENDED` (details carry `actor` DRIVER, CPO_STAFF or SYSTEM), `COW_DRIVER_SUSPENDED`, `COW_DRIVER_REINSTATED`, `COW_DRIVER_MODE_SWITCH_CHANGED` (details `mode_switch_allowed`, `previous_mode_switch_allowed`, `reason`) on entity `cow_driver_workforce`; `COW_DUTY_POLICY_UPDATED` on `cow_duty_policy`. The account rows written for staff carry `COW_DRIVER_ACCOUNT_CREATED` / `COW_DRIVER_ACCOUNT_UPDATED` on entity `COW_DRIVER_ACCOUNT` with the staff `user_id`.

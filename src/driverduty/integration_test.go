@@ -146,16 +146,24 @@ func (f *fixture) approvedApplication(tenant tenantFixture, driver driverauth.Pr
 	return id
 }
 
-// activate approves and activates the Driver as the approval transaction does.
+// activate puts the Driver on the roster as ACTIVE the way the retired
+// application approval did (a legacy row with an application), so every
+// test keeps covering Drivers approved before CPO-managed onboarding.
 func (f *fixture) activate(tenant tenantFixture, driver driverauth.Principal) uuid.UUID {
 	f.t.Helper()
 	applicationID := f.approvedApplication(tenant, driver)
-	if err := f.database.Transaction(func(tx *gorm.DB) error {
-		return ActivateTx(tx, tenant.cpo.ID, driver.DriverID, applicationID, tenant.owner.UserID, f.now())
-	}); err != nil {
+	f.insertLegacyRoster(tenant, driver, applicationID)
+	return applicationID
+}
+
+func (f *fixture) insertLegacyRoster(tenant tenantFixture, driver driverauth.Principal, applicationID uuid.UUID) {
+	f.t.Helper()
+	now := f.now()
+	if err := f.database.Exec(`INSERT INTO cow_driver_workforce (cpo_id, driver_id, application_id, status, version,
+            activated_at, activated_by_user_id, created_at, updated_at)
+        VALUES (?, ?, ?, 'ACTIVE', 1, ?, ?, ?, ?)`, tenant.cpo.ID, driver.DriverID, applicationID, now, tenant.owner.UserID, now, now).Error; err != nil {
 		f.t.Fatalf("activate: %v", err)
 	}
-	return applicationID
 }
 
 func (f *fixture) session(id uuid.UUID) sessionRow {
@@ -204,18 +212,7 @@ func TestDriverDutyLifecyclePostgres(t *testing.T) {
 	_, err = f.service.EndOwnDuty(ctx, driver)
 	wantCode(t, err, "duty_not_active")
 
-	applicationID := f.activate(tenant, driver)
-	// A second activation is a no-op and writes no second audit.
-	if err := f.database.Transaction(func(tx *gorm.DB) error {
-		return ActivateTx(tx, tenant.cpo.ID, driver.DriverID, applicationID, tenant.owner.UserID, f.now())
-	}); err != nil {
-		t.Fatal(err)
-	}
-	var activations int64
-	f.database.Model(&models.AuditLog{}).Where("entity = ? AND entity_id = ? AND action = 'COW_DRIVER_ACTIVATED'", auditRoster, driver.DriverID).Count(&activations)
-	if activations != 1 {
-		t.Fatalf("activation audits = %d", activations)
-	}
+	f.activate(tenant, driver)
 	work = must(f.service.GetOwnWork(ctx, driver))(t)
 	if work.WorkStatus != StatusActive || work.Version == nil || *work.Version != 1 || strings.Join(work.AllowedActions, ",") != ActionStartDuty || work.Duty != nil {
 		t.Fatalf("work after approval = %+v", work)
@@ -608,11 +605,7 @@ func TestDriverDutyMigrationBackfillAndDownGuardPostgres(t *testing.T) {
 	}
 
 	// DOWN refuses once a shift exists.
-	if err := f.database.Transaction(func(tx *gorm.DB) error {
-		return ActivateTx(tx, tenant.cpo.ID, driver.DriverID, applicationID, tenant.owner.UserID, f.now())
-	}); err != nil {
-		t.Fatal(err)
-	}
+	f.insertLegacyRoster(tenant, driver, applicationID)
 	must(f.service.StartOwnDuty(context.Background(), driver))(t)
 	down, err := os.ReadFile("../../db/migrations/000087_cow_driver_duty.down.sql")
 	if err != nil {

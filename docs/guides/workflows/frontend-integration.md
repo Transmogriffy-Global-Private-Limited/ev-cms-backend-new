@@ -223,6 +223,15 @@ means no diagnostic evidence is retained, not a session error.
   is away from its usual spot. A `404 cow_not_available` means hide the
   section. Items with `charger.can_charge: false` are busy or offline: show
   them, but do not offer a start.
+- CoW Driver app sign-in: there is no signup and no application screen; CPO
+  staff create the Driver. First sign-in (and every forgotten password):
+  `POST /api/v1/driver/auth/password/forgot` `{email}` (always 202, no
+  challenge in the body), then ask for the 6-digit code and the recovery ID
+  from the email and send them as `code` and `challenge_id` with
+  `new_password` to `POST /api/v1/driver/auth/password/reset`, then the
+  normal login. If `DRIVER_PASSWORD_RESET_URL_TEMPLATE` is set, the email
+  also links to that page with `challenge_id` in it. A suspended Driver can
+  sign in but cannot start duty.
 - CoW Driver app: on duty, post a GPS position to
   `POST /api/v1/driver/unit/telemetry` at least every 30 minutes and after
   every move, or the van stops being sellable. Set the stand with

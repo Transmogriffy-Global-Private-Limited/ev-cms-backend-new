@@ -21,7 +21,6 @@ import (
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cowpricing"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cpo"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/customerauth"
-	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/driverapplication"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/driverauth"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/driverduty"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/integrations"
@@ -114,15 +113,6 @@ func TestCredentialRoutesAreRegisteredAndProtected(t *testing.T) {
 		{http.MethodPost, "/api/v1/platform/cpos/00000000-0000-0000-0000-000000000001/subscription/cancel"},
 		{http.MethodGet, "/api/v1/platform/cpos/00000000-0000-0000-0000-000000000001/subscription/history"},
 		{http.MethodGet, "/api/v1/cpo/integrations"},
-		{http.MethodGet, "/api/v1/cpo/cow/driver-applications"},
-		{http.MethodGet, "/api/v1/cpo/cow/driver-applications/00000000-0000-0000-0000-000000000001"},
-		{http.MethodPost, "/api/v1/cpo/cow/driver-applications/00000000-0000-0000-0000-000000000001/start-review"},
-		{http.MethodPost, "/api/v1/cpo/cow/driver-applications/00000000-0000-0000-0000-000000000001/request-changes"},
-		{http.MethodPost, "/api/v1/cpo/cow/driver-applications/00000000-0000-0000-0000-000000000001/approve"},
-		{http.MethodPost, "/api/v1/cpo/cow/driver-applications/00000000-0000-0000-0000-000000000001/reject"},
-		{http.MethodGet, "/api/v1/cpo/cow/driver-applications/00000000-0000-0000-0000-000000000001/documents/DRIVING_LICENCE/files/front"},
-		{http.MethodPost, "/api/v1/cpo/cow/driver-applications/00000000-0000-0000-0000-000000000001/documents/DRIVING_LICENCE/verify"},
-		{http.MethodPost, "/api/v1/cpo/cow/driver-applications/00000000-0000-0000-0000-000000000001/documents/DRIVING_LICENCE/reject"},
 		{http.MethodGet, "/api/v1/cpo/cow/drivers"},
 		{http.MethodGet, "/api/v1/cpo/cow/drivers/00000000-0000-0000-0000-000000000001"},
 		{http.MethodGet, "/api/v1/cpo/cow/drivers/00000000-0000-0000-0000-000000000001/duty"},
@@ -269,6 +259,39 @@ func TestCredentialRoutesAreRegisteredAndProtected(t *testing.T) {
 				route.path,
 				recorder.Code,
 			)
+		}
+	}
+
+	// Driver self-signup, the Driver application and the CPO application
+	// review were removed (CPO-managed onboarding); they must stay gone.
+	removed := []struct{ method, path string }{
+		{http.MethodPost, "/api/v1/driver/auth/signup"},
+		{http.MethodPost, "/api/v1/driver/auth/signup/verify"},
+		{http.MethodPost, "/api/v1/driver/auth/signup/resend"},
+		{http.MethodGet, "/api/v1/driver/application"},
+		{http.MethodPut, "/api/v1/driver/application"},
+		{http.MethodPost, "/api/v1/driver/application/submit"},
+		{http.MethodPost, "/api/v1/driver/application/withdraw"},
+		{http.MethodGet, "/api/v1/driver/application/history"},
+		{http.MethodGet, "/api/v1/driver/application/documents"},
+		{http.MethodPut, "/api/v1/driver/application/documents/PAN"},
+		{http.MethodDelete, "/api/v1/driver/application/documents/PAN"},
+		{http.MethodGet, "/api/v1/driver/application/documents/PAN/files/front"},
+		{http.MethodGet, "/api/v1/cpo/cow/driver-applications"},
+		{http.MethodGet, "/api/v1/cpo/cow/driver-applications/00000000-0000-0000-0000-000000000001"},
+		{http.MethodPost, "/api/v1/cpo/cow/driver-applications/00000000-0000-0000-0000-000000000001/start-review"},
+		{http.MethodPost, "/api/v1/cpo/cow/driver-applications/00000000-0000-0000-0000-000000000001/request-changes"},
+		{http.MethodPost, "/api/v1/cpo/cow/driver-applications/00000000-0000-0000-0000-000000000001/approve"},
+		{http.MethodPost, "/api/v1/cpo/cow/driver-applications/00000000-0000-0000-0000-000000000001/reject"},
+		{http.MethodGet, "/api/v1/cpo/cow/driver-applications/00000000-0000-0000-0000-000000000001/documents/PAN/files/front"},
+		{http.MethodPost, "/api/v1/cpo/cow/driver-applications/00000000-0000-0000-0000-000000000001/documents/PAN/verify"},
+		{http.MethodPost, "/api/v1/cpo/cow/driver-applications/00000000-0000-0000-0000-000000000001/documents/PAN/reject"},
+	}
+	for _, route := range removed {
+		recorder := httptest.NewRecorder()
+		router.ServeHTTP(recorder, httptest.NewRequest(route.method, route.path, bytes.NewBufferString(`{}`)))
+		if recorder.Code != http.StatusNotFound {
+			t.Errorf("removed %s %s got status %d, want 404", route.method, route.path, recorder.Code)
 		}
 	}
 
@@ -438,10 +461,8 @@ func newCredentialRouteTestRouterWithLog(
 	if err != nil {
 		t.Fatalf("create driver auth service: %v", err)
 	}
-	appService := driverapplication.NewService(nil)
 	dutyService := driverduty.NewService(nil)
-	RegisterDriverRoutes(router, driverAuthService, appService, dutyService)
-	RegisterCPODriverApplicationRoutes(router, authService, appService)
+	RegisterDriverRoutes(router, driverAuthService, dutyService)
 	RegisterCPODutyRoutes(router, authService, dutyService)
 	fleetService := cowfleet.NewService(nil)
 	RegisterCPOFleetRoutes(router, authService, fleetService)

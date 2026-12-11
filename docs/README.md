@@ -111,7 +111,7 @@ in `work/archive/WI-2026120*`.
 | Customer saved service addresses | `contracts/api/cow-customer-service-addresses.md` |
 | Customer vehicle compatibility | `contracts/api/cow-customer-vehicle-compatibility.md` |
 | Driver login | `contracts/api/cow-driver-authentication.md` |
-| Driver applications and documents | `contracts/api/cow-driver-applications.md` |
+| Driver onboarding by CPO staff (create, details, labelled documents, active/inactive), roster and duty | `contracts/api/cow-driver-duty.md` |
 | Driver roster and duty | `contracts/api/cow-driver-duty.md` |
 | Fleet: Zones, vans, Units | `contracts/api/cow-fleet-zones.md` |
 | Unit position and battery | `contracts/api/cow-unit-telemetry.md` |

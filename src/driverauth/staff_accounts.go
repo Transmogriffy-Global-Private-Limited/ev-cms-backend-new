@@ -73,7 +73,7 @@ func NormalizeAccountContact(input AccountContact) (AccountContact, error) {
 // forgot-password OTP flow before the first login. An email already used by
 // a Driver of this CPO returns 409 driver_already_registered.
 func CreateAccountTx(tx *gorm.DB, cpoID, actorUserID uuid.UUID, input NewAccount, now time.Time) (uuid.UUID, error) {
-	if err := lockSignupIdentity(tx, cpoID, input.Email); err != nil {
+	if err := lockAccountIdentity(tx, cpoID, input.Email); err != nil {
 		return uuid.Nil, err
 	}
 	var existing int64
@@ -128,6 +128,16 @@ func UpdateAccountContactTx(tx *gorm.DB, cpoID, driverID, actorUserID uuid.UUID,
 		return false, true, err
 	}
 	return true, true, nil
+}
+
+// lockAccountIdentity serializes account creation per CPO and email. The key
+// text is unchanged from the retired signup flow.
+func lockAccountIdentity(tx *gorm.DB, cpoID uuid.UUID, email string) error {
+	if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))",
+		"cow-driver-signup:"+cpoID.String()+":"+normalizeEmail(email)).Error; err != nil {
+		return fmt.Errorf("lock driver account identity: %w", err)
+	}
+	return nil
 }
 
 func samePhone(a, b *string) bool {

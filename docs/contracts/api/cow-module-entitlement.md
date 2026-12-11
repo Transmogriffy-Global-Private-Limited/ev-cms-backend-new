@@ -18,7 +18,7 @@ GET grant response (default off): `{"cpo_id":"11111111-1111-4111-8111-1111111111
 
 ## Existing interfaces whose values expand
 
-JSON shapes are unchanged, but these CPO responses may now contain `cow.*` keys: `GET /api/v1/cpo/access/me` (`role_defaults`, `allow`, `deny`, `effective`), `GET /api/v1/cpo/access/permissions` and `GET /api/v1/cpo/permissions/catalog` (permission definitions), and CPO staff collection/detail/create/update projections (`overrides`, `role_defaults`, `effective_permissions`). There are 24 existing + 45 new = **69** canonical catalog keys. OWNER/ADMIN default to all keys; OPERATOR to 18 CoW keys, VIEWER to 10. Source-controlled role details are in `src/cpopermissions/registry.go`. Explicit DENY always overrides default and ALLOW. A permission key is not an implemented future feature route.
+JSON shapes are unchanged, but these CPO responses may now contain `cow.*` keys: `GET /api/v1/cpo/access/me` (`role_defaults`, `allow`, `deny`, `effective`), `GET /api/v1/cpo/access/permissions` and `GET /api/v1/cpo/permissions/catalog` (permission definitions), and CPO staff collection/detail/create/update projections (`overrides`, `role_defaults`, `effective_permissions`). There are 24 existing + 45 new = **69** canonical catalog keys. OWNER/ADMIN default to all keys; OPERATOR to 18 CoW keys, VIEWER to 10. Source-controlled role details are in `src/cpopermissions/registry.go`. Explicit DENY always overrides default and ALLOW. A permission key is not an implemented future feature route. `cow.drivers.review` currently guards no route: the Driver application review it covered was removed on 2026-12-11 (Driver onboarding uses `cow.drivers.manage`); the key stays so stored overrides remain valid.
 
 ## All 45 source-controlled CoW keys
 
