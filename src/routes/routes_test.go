@@ -127,6 +127,7 @@ func TestCredentialRoutesAreRegisteredAndProtected(t *testing.T) {
 		{http.MethodGet, "/api/v1/cpo/cow/drivers/00000000-0000-0000-0000-000000000001"},
 		{http.MethodGet, "/api/v1/cpo/cow/drivers/00000000-0000-0000-0000-000000000001/duty"},
 		{http.MethodPost, "/api/v1/cpo/cow/drivers/00000000-0000-0000-0000-000000000001/end-duty"},
+		{http.MethodPost, "/api/v1/cpo/cow/drivers/00000000-0000-0000-0000-000000000001/mode-switch"},
 		{http.MethodPost, "/api/v1/cpo/cow/drivers/00000000-0000-0000-0000-000000000001/suspend"},
 		{http.MethodPost, "/api/v1/cpo/cow/drivers/00000000-0000-0000-0000-000000000001/reinstate"},
 		{http.MethodGet, "/api/v1/cpo/cow/duty-policy"},

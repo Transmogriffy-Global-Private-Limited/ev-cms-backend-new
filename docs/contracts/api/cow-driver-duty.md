@@ -1,6 +1,6 @@
 # CoW Driver roster and duty
 
-Status: live. Migration `000087_cow_driver_duty`. 4 Driver operations and 8 CPO staff operations (`src/driverduty/staff_router.go`).
+Status: live. Migration `000087_cow_driver_duty`. 4 Driver operations and 9 CPO staff operations (`src/driverduty/staff_router.go`).
 Package: `src/driverduty`.
 
 ## Rules (owner, 2026-12-02)
@@ -61,12 +61,13 @@ Mounted via `driverduty.RegisterCPORoutes` in `src/driverduty/staff_router.go`:
 | `GET /api/v1/cpo/cow/drivers/{driver_id}` | `cow.drivers.read` | `GetRosterDriver` | `driver_id` UUID (`404 driver_not_found` if invalid/missing) | 200 `StaffDriverDetail` |
 | `GET /api/v1/cpo/cow/drivers/{driver_id}/duty` | `cow.drivers.read` | `ListDriverDuty` | `limit`, `cursor` | 200 `StaffDutyPage` |
 | `POST /api/v1/cpo/cow/drivers/{driver_id}/end-duty` | `cow.drivers.manage` | `EndDriverDuty` | `{expected_version, reason}` (both required) | 200 `StaffDriverDetail` |
+| `POST /api/v1/cpo/cow/drivers/{driver_id}/mode-switch` | `cow.drivers.manage` | `SetDriverModeSwitch` | `{expected_version, allowed, reason}` (all required) | 200 `StaffDriverDetail` |
 | `POST /api/v1/cpo/cow/drivers/{driver_id}/suspend` | `cow.drivers.suspend` | `SuspendDriver` | `{expected_version, reason}` (both required) | 200 `StaffDriverDetail` |
 | `POST /api/v1/cpo/cow/drivers/{driver_id}/reinstate` | `cow.drivers.suspend` | `ReinstateDriver` | `{expected_version, reason?}` | 200 `StaffDriverDetail` |
 | `GET /api/v1/cpo/cow/duty-policy` | `cow.system.settings.read` | `GetDutyPolicy` | - | 200 `PolicyView` |
 | `PUT /api/v1/cpo/cow/duty-policy` | `cow.system.settings.manage` | `UpdateDutyPolicy` | `{expected_version, max_continuous_duty_minutes}` | 200 `PolicyView` |
 
-Not routed yet (CPO API team): `POST /api/v1/cpo/cow/drivers/{driver_id}/mode-switch` over `SetDriverModeSwitch`. `RosterSummary` carries `mode_switch_allowed`; `StaffDriverDetail` also `mode_switch_changed_at` and `mode_switch_changed_by_user_id`.
+`RosterSummary` carries `mode_switch_allowed`; `StaffDriverDetail` also carries `mode_switch_changed_at` and `mode_switch_changed_by_user_id`.
 
 ## Audit actions
 

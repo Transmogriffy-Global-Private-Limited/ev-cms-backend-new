@@ -85,10 +85,10 @@ Order rule (owner, 2026-12-07): changes to live behaviour (regression-bearing)
 first, then what the next code depends on, then new features. Each step is
 the smallest change that keeps existing behaviour working.
 
-1. **Driver mode switch** (ADR 0018 rule 3, migration `000097`): machinery and
-   the Driver route `PUT /api/v1/driver/unit/operating-mode` are in the main
-   line; the CPO toggle route `POST /api/v1/cpo/cow/drivers/{driver_id}/mode-switch`
-   is with the CPO API developer (`SetDriverModeSwitch`).
+1. **Driver mode switch** (ADR 0018 rule 3, migration `000097`): machinery,
+   the Driver route `PUT /api/v1/driver/unit/operating-mode`, and the CPO
+   toggle route `POST /api/v1/cpo/cow/drivers/{driver_id}/mode-switch` are in
+   the main line.
 2. **CoW ROAMING** per ADR 0018 (revised 2026-12-09): road-km van list and
    quote; the customer picks a van, which gets a 2-minute offer (rules 5 to 9,
    25 to 30); wallet hold per picked van; Roaming charging, restarts and

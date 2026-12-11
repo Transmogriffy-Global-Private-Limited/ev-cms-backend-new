@@ -321,6 +321,33 @@ func TestCPOStaffDutyRoutesWithPostgreSQL(t *testing.T) {
 	if code != http.StatusOK || reinstatedDetail["status"] != StatusActive {
 		t.Fatalf("reinstate valid = %d %v", code, reinstatedDetail)
 	}
+	v4 := int64(reinstatedDetail["version"].(float64))
+
+	// 7b. SetDriverModeSwitch.
+	modeSwitchPath := "/api/v1/cpo/cow/drivers/" + driver1.DriverID.String() + "/mode-switch"
+	if code, body := call(http.MethodPost, modeSwitchPath, app, ownerToken, map[string]any{"expected_version": v4, "allowed": false}); code != http.StatusBadRequest || errorCode(body) != "invalid_reason" {
+		t.Fatalf("mode-switch without reason = %d %v, want 400 invalid_reason", code, body)
+	}
+	if code, body := call(http.MethodPost, modeSwitchPath, app, ownerToken, map[string]any{"expected_version": v4, "reason": "Keep FIXED"}); code != http.StatusBadRequest || errorCode(body) != "invalid_allowed" {
+		t.Fatalf("mode-switch without allowed = %d %v, want 400 invalid_allowed", code, body)
+	}
+	if code, _ := call(http.MethodPost, modeSwitchPath, app, viewerToken, map[string]any{"expected_version": v4, "allowed": false, "reason": "No perm"}); code != http.StatusForbidden {
+		t.Fatalf("viewer mode-switch = %d, want 403", code)
+	}
+	if code, body := call(http.MethodPost, "/api/v1/cpo/cow/drivers/"+otherDriver.DriverID.String()+"/mode-switch", app, ownerToken, map[string]any{"expected_version": 1, "allowed": false, "reason": "Foreign"}); code != http.StatusNotFound || errorCode(body) != "driver_not_found" {
+		t.Fatalf("foreign driver mode-switch = %d %v, want 404 driver_not_found", code, body)
+	}
+	code, modeSwitchedDetail := call(http.MethodPost, modeSwitchPath, app, ownerToken, map[string]any{"expected_version": v4, "allowed": false, "reason": "Keep the van FIXED this week"})
+	if code != http.StatusOK || modeSwitchedDetail["mode_switch_allowed"] != false {
+		t.Fatalf("mode-switch valid = %d %v", code, modeSwitchedDetail)
+	}
+	v5 := int64(modeSwitchedDetail["version"].(float64))
+	if code, body := call(http.MethodPost, modeSwitchPath, app, ownerToken, map[string]any{"expected_version": v4, "allowed": true, "reason": "Stale"}); code != http.StatusConflict || errorCode(body) != "driver_version_conflict" {
+		t.Fatalf("mode-switch stale version = %d %v, want 409 driver_version_conflict", code, body)
+	}
+	if code, body := call(http.MethodPost, modeSwitchPath, app, ownerToken, map[string]any{"expected_version": v5, "allowed": false, "reason": "Repeat"}); code != http.StatusConflict || errorCode(body) != "mode_switch_unchanged" {
+		t.Fatalf("mode-switch unchanged = %d %v, want 409 mode_switch_unchanged", code, body)
+	}
 
 	// 8. GetDutyPolicy (default) & 9. UpdateDutyPolicy (create, conflict, invalid).
 	code, policy := call(http.MethodGet, "/api/v1/cpo/cow/duty-policy", app, ownerToken, nil)

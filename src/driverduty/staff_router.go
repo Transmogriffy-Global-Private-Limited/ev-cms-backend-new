@@ -85,6 +85,24 @@ func RegisterCPORoutes(group *gin.RouterGroup, authService *auth.Service, servic
 		respond(ctx, detail, err)
 	})
 
+	driversManage.POST("/drivers/:driver_id/mode-switch", func(ctx *gin.Context) {
+		principal, ok := auth.CurrentPrincipal(ctx)
+		if !ok {
+			writeError(ctx, errForbidden)
+			return
+		}
+		driverID, ok := DriverIDParam(ctx)
+		if !ok {
+			return
+		}
+		var req ModeSwitchRequest
+		if !DecodeJSON(ctx, &req) {
+			return
+		}
+		detail, err := service.SetDriverModeSwitch(ctx.Request.Context(), principal, driverID, req)
+		respond(ctx, detail, err)
+	})
+
 	driversSuspend.POST("/drivers/:driver_id/suspend", func(ctx *gin.Context) {
 		principal, ok := auth.CurrentPrincipal(ctx)
 		if !ok {

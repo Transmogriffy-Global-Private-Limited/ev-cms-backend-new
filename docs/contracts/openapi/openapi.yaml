@@ -711,6 +711,32 @@ paths:
         "409": {description: Version conflict or invalid driver transition, content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
         "500": {$ref: "#/components/responses/InternalError"}
 
+  /api/v1/cpo/cow/drivers/{driver_id}/mode-switch:
+    post:
+      tags: [CPO Operations - CoW Drivers]
+      operationId: setCPOCowDriverModeSwitch
+      summary: Turn a Driver's mode switch on or off
+      description: "Requires `cow.drivers.manage`, an active CPO, and an enabled CoW module grant. While on (the default), the Driver on duty may switch their assigned Unit between FIXED and ROAMING from the Driver app. Turning it off blocks only future switches; the Unit keeps its mode. `reason` is required (3 to 1000 UTF-8 bytes). Errors: 400 `invalid_request`, `invalid_expected_version`, `invalid_reason`, `invalid_allowed`; 404 `driver_not_found`; 409 `driver_version_conflict`, `mode_switch_unchanged`."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - name: driver_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CPOCowDriverModeSwitchRequest"}
+      responses:
+        "200": {description: Updated Driver detail, content: {application/json: {schema: {$ref: "#/components/schemas/CPOCowDriverDetail"}}}}
+        "400": {description: "Invalid request, version, reason, or allowed", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {description: "`driver_not_found` — Driver not on this CPO's roster, other CPO, or non-UUID id.", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "409": {description: "Version conflict, or the toggle already has that value", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+
   /api/v1/cpo/cow/drivers/{driver_id}/reinstate:
     post:
       tags: [CPO Operations - CoW Drivers]
@@ -10547,33 +10573,6 @@ paths:
       operationId: recordDriverUnitTelemetry
       summary: Send the assigned Unit's position and/or battery
       description: |
-        Stores one reading with `source` DRIVER_APP for the Driver's assigned Unit. The Driver must be ACTIVE on the
-        roster, on an open duty shift that has not passed `auto_end_at`, and assigned to a Unit by CPO staff.
-        Send a position (`latitude` + `longitude`, optional `accuracy_meters`), a battery level (`battery_percent`
-        OR `battery_kwh`), or both. `observed_at` defaults to now; it may be up to 24 hours back and 2 minutes ahead.
-        Each position is tagged with the smallest ACTIVE Zone covering it (straight-line distance).
-      security:
-        - BearerAuth: []
-      parameters:
-        - $ref: "#/components/parameters/CPOAppIDHeader"
-      requestBody:
-        required: true
-        content: {application/json: {schema: {$ref: "#/components/schemas/CoWUnitTelemetryRequest"}}}
-      responses:
-        "201":
-          description: The stored reading.
-          content: {application/json: {schema: {$ref: "#/components/schemas/CoWUnitTelemetryReading"}}}
-        "400":
-          description: "`invalid_request`, `empty_reading`, `invalid_position`, `invalid_accuracy`, `invalid_battery`, `battery_above_capacity`, `invalid_observed_at` or `invalid_note`."
-          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
-        "401": {$ref: "#/components/responses/Unauthorized"}
-        "403":
-          description: "`cow_driver_unavailable` — CoW disabled, CPO no longer ACTIVE or Driver account not ACTIVE; or `cpo_app_id_mismatch`."
-          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
-        "409":
-          description: "`duty_not_active` (not on duty, or not ACTIVE on the roster), `no_unit_assigned`, `unit_retired` or `observed_before_unit`."
-          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
-        "500": {$ref: "#/components/responses/InternalError"}
   /api/v1/driver/unit/operating-mode:
     put:
       tags: [CoW Driver Units]
@@ -17024,6 +17023,14 @@ components:
       properties:
         expected_version: {type: integer, format: int64, minimum: 0}
         reason: {type: string, maxLength: 1000}
+    CPOCowDriverModeSwitchRequest:
+      type: object
+      additionalProperties: false
+      required: [expected_version, allowed, reason]
+      properties:
+        expected_version: {type: integer, format: int64, minimum: 0}
+        allowed: {type: boolean, description: "true lets the Driver switch FIXED/ROAMING; false stops it."}
+        reason: {type: string, maxLength: 1000, description: "3 to 1000 UTF-8 bytes."}
     CPOCowDutyPolicy:
       type: object
       additionalProperties: false
