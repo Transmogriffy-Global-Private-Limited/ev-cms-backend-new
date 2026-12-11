@@ -43,11 +43,14 @@ type Config struct {
 // FrontendLinks is the explicit, validated browser handoff used by email. The
 // backend never treats visiting one of these URLs as an authenticated action.
 type FrontendLinks struct {
-	AdminLoginVerifyTemplate         string
-	AdminPasswordResetTemplate       string
-	CustomerLoginVerifyTemplate      string
-	CustomerSignupVerifyTemplate     string
-	CustomerPasswordResetTemplate    string
+	AdminLoginVerifyTemplate      string
+	AdminPasswordResetTemplate    string
+	CustomerLoginVerifyTemplate   string
+	CustomerSignupVerifyTemplate  string
+	CustomerPasswordResetTemplate string
+	// DriverPasswordResetTemplate is optional; empty means the Driver reset
+	// mail carries no link, only the code and recovery ID.
+	DriverPasswordResetTemplate      string
 	CPOOnboardingTemplate            string
 	CPOSupportTicketTemplate         string
 	CPOCustomerSupportTicketTemplate string
@@ -210,6 +213,7 @@ func Load() (Config, error) {
 			CustomerLoginVerifyTemplate:      envOrDefault("CUSTOMER_LOGIN_VERIFY_URL_TEMPLATE", "https://app.example.invalid/auth/verify#challenge_id={challenge_id}"),
 			CustomerSignupVerifyTemplate:     envOrDefault("CUSTOMER_SIGNUP_VERIFY_URL_TEMPLATE", "https://app.example.invalid/auth/verify-signup#challenge_id={challenge_id}"),
 			CustomerPasswordResetTemplate:    envOrDefault("CUSTOMER_PASSWORD_RESET_URL_TEMPLATE", "https://app.example.invalid/auth/reset-password#challenge_id={challenge_id}"),
+			DriverPasswordResetTemplate:      strings.TrimSpace(os.Getenv("DRIVER_PASSWORD_RESET_URL_TEMPLATE")),
 			CPOOnboardingTemplate:            envOrDefault("CPO_ONBOARDING_URL_TEMPLATE", "https://cms.example.invalid/login#cpo_id={cpo_id}"),
 			CPOSupportTicketTemplate:         envOrDefault("CPO_SUPPORT_TICKET_URL_TEMPLATE", "https://cms.example.invalid/support/tickets/{ticket_id}"),
 			CPOCustomerSupportTicketTemplate: envOrDefault("CPO_CUSTOMER_SUPPORT_TICKET_URL_TEMPLATE", "https://cms.example.invalid/customer-support/tickets/{ticket_id}"),

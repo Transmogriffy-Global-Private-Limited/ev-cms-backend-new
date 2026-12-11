@@ -16,7 +16,8 @@
 //     team; see docs/contracts/api/cow-driver-duty.md.
 //
 // Lock order in every transaction: CPO row (SHARE), Driver account (Driver
-// plane only), roster row (UPDATE), open duty session.
+// plane, and staff details updates), roster row (UPDATE), profile row, open
+// duty session.
 package driverduty
 
 import (
@@ -103,7 +104,7 @@ func NewService(database *gorm.DB) *Service {
 type rosterRow struct {
 	CPOID             uuid.UUID  `gorm:"column:cpo_id;type:uuid;primaryKey"`
 	DriverID          uuid.UUID  `gorm:"column:driver_id;type:uuid;primaryKey"`
-	ApplicationID     uuid.UUID  `gorm:"column:application_id;type:uuid"`
+	ApplicationID     *uuid.UUID `gorm:"column:application_id;type:uuid"`
 	Status            string     `gorm:"column:status"`
 	Version           int64      `gorm:"column:version"`
 	ActivatedAt       time.Time  `gorm:"column:activated_at"`

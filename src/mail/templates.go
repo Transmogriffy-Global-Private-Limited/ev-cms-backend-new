@@ -26,8 +26,11 @@ type semanticMessage struct {
 	CPOName           string
 	Role              string
 	ActionURL         string
-	SupportSubject    string
-	SupportStatus     string
+	// RecoveryID is shown only in DRIVER_PASSWORD_RESET_OTP: the Driver app
+	// has no browser reset page by default, so the Driver types it in.
+	RecoveryID     string
+	SupportSubject string
+	SupportStatus  string
 }
 
 // durableTemplateCatalog is the single application source for template names

@@ -17018,9 +17018,10 @@ components:
         - recent_duty
         - allowed_actions
         - max_continuous_duty_minutes
+        - profile
       properties:
         driver: {$ref: "#/components/schemas/CPOCowDriverSummary"}
-        application_id: {type: string, format: uuid}
+        application_id: {type: string, format: uuid, nullable: true, description: "Set only for Drivers approved through the retired Driver application flow; null for Drivers created by CPO staff."}
         status: {type: string, enum: [ACTIVE, SUSPENDED]}
         version: {type: integer, format: int64}
         activated_at: {type: string, format: date-time}
@@ -17043,6 +17044,39 @@ components:
           type: array
           items: {type: string, enum: [END_DUTY, SUSPEND, REINSTATE]}
         max_continuous_duty_minutes: {type: integer, minimum: 60, maximum: 1440}
+        profile:
+          nullable: true
+          description: Optional Driver details kept by CPO staff; null until staff first save any detail.
+          allOf:
+            - {$ref: "#/components/schemas/CPOCowDriverProfile"}
+    CPOCowDriverProfile:
+      type: object
+      additionalProperties: false
+      required: [legal_name, date_of_birth, address, emergency_contact, driving_experience_years, version, updated_by_user_id, updated_at]
+      properties:
+        legal_name: {type: string, nullable: true}
+        date_of_birth: {type: string, format: date, nullable: true}
+        address:
+          type: object
+          additionalProperties: false
+          required: [line1, line2, city, state, pincode]
+          properties:
+            line1: {type: string, nullable: true}
+            line2: {type: string, nullable: true}
+            city: {type: string, nullable: true}
+            state: {type: string, nullable: true}
+            pincode: {type: string, nullable: true, pattern: "^[1-9][0-9]{5}$"}
+        emergency_contact:
+          type: object
+          additionalProperties: false
+          required: [name, phone]
+          properties:
+            name: {type: string, nullable: true}
+            phone: {type: string, nullable: true}
+        driving_experience_years: {type: integer, minimum: 0, maximum: 60, nullable: true}
+        version: {type: integer, format: int64, minimum: 1, description: "expected_profile_version for the next details update."}
+        updated_by_user_id: {type: string, format: uuid}
+        updated_at: {type: string, format: date-time}
     CPOCowDriverActionRequest:
       type: object
       additionalProperties: false

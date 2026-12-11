@@ -256,6 +256,12 @@ func renderSemanticMessage(template string, payload MessagePayload, cfg config.M
 			link, err = config.BuildActionURL(cfg.Frontend.CustomerSignupVerifyTemplate, map[string]string{"challenge_id": payload.ChallengeID}, "challenge_id")
 		case "CUSTOMER_PASSWORD_RESET_OTP":
 			link, err = config.BuildActionURL(cfg.Frontend.CustomerPasswordResetTemplate, map[string]string{"challenge_id": payload.ChallengeID}, "challenge_id")
+		case "DRIVER_PASSWORD_RESET_OTP":
+			// The link is optional: without DRIVER_PASSWORD_RESET_URL_TEMPLATE
+			// the Driver types the recovery ID shown in the mail.
+			if strings.TrimSpace(cfg.Frontend.DriverPasswordResetTemplate) != "" {
+				link, err = config.BuildActionURL(cfg.Frontend.DriverPasswordResetTemplate, map[string]string{"challenge_id": payload.ChallengeID}, "challenge_id")
+			}
 		}
 		if err != nil {
 			return "", "", "", err
@@ -268,8 +274,19 @@ func renderSemanticMessage(template string, payload MessagePayload, cfg config.M
 		RecipientName: name, Code: payload.Code, ExpiresAt: expires, OccurredAt: occurred,
 		TemporaryPassword: payload.TemporaryPassword, CPOName: payload.CPOName,
 		Role: roleName(payload.Role), ActionURL: link, SupportSubject: payload.SupportSubject,
+		RecoveryID:    driverRecoveryID(template, payload.ChallengeID),
 		SupportStatus: payload.SupportStatus,
 	})
+}
+
+// driverRecoveryID keeps the challenge ID out of every mail except the Driver
+// reset mail, which must show it (the Driver reset API needs it and
+// /driver/auth/password/forgot never returns it).
+func driverRecoveryID(template, challengeID string) string {
+	if template != "DRIVER_PASSWORD_RESET_OTP" {
+		return ""
+	}
+	return challengeID
 }
 
 func isLegacyTemplate(template string) bool {

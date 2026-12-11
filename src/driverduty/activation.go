@@ -24,6 +24,6 @@ func ActivateTx(tx *gorm.DB, cpoID, driverID, applicationID, approverUserID uuid
 	if created.RowsAffected != 1 {
 		return nil
 	}
-	roster := rosterRow{CPOID: cpoID, DriverID: driverID, ApplicationID: applicationID, Status: StatusActive, Version: 1}
+	roster := rosterRow{CPOID: cpoID, DriverID: driverID, ApplicationID: &applicationID, Status: StatusActive, Version: 1}
 	return writeAudit(tx, roster, "COW_DRIVER_ACTIVATED", &approverUserID, models.JSONB{"application_id": applicationID.String()}, now)
 }

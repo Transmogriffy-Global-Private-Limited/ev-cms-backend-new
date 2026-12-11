@@ -248,3 +248,61 @@ func TestRenderSupportTicketNotificationsUseLocalizedPrivacySafeContent(t *testi
 		})
 	}
 }
+
+// The Driver reset API needs the challenge ID and forgot-password never
+// returns it, so the Driver reset mail must show it (with or without a link).
+func TestRenderDriverResetShowsRecoveryID(t *testing.T) {
+	t.Parallel()
+	payload := MessagePayload{
+		RecipientName: "Driver",
+		Code:          "846201",
+		ChallengeID:   "5cef4c95-a1da-448e-bd7c-19d570cd4497",
+		ExpiresAt:     time.Date(2026, time.August, 3, 12, 30, 0, 0, time.UTC),
+	}
+	cases := []struct {
+		name     string
+		template string
+		wantLink bool
+	}{
+		{name: "no link configured", template: "", wantLink: false},
+		{name: "link configured", template: "https://driver.example/reset#challenge_id={challenge_id}", wantLink: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			cfg := config.Mail{DisplayLocation: time.UTC, Frontend: config.FrontendLinks{DriverPasswordResetTemplate: tc.template}}
+			_, text, html, err := renderSemanticMessage("DRIVER_PASSWORD_RESET_OTP", payload, cfg)
+			if err != nil {
+				t.Fatalf("render driver reset mail: %v", err)
+			}
+			for name, body := range map[string]string{"text": text, "html": html} {
+				if !strings.Contains(body, payload.Code) || !strings.Contains(body, "Recovery ID") || !strings.Contains(body, payload.ChallengeID) {
+					t.Fatalf("driver reset %s lacks code or recovery ID: %q", name, body)
+				}
+			}
+			link := "https://driver.example/reset#challenge_id=" + payload.ChallengeID
+			if tc.wantLink != strings.Contains(text, link) || tc.wantLink != strings.Contains(html, "href=") {
+				t.Fatalf("driver reset link presence = text %q html %q, want link %v", text, html, tc.wantLink)
+			}
+		})
+	}
+}
+
+func TestOnlyDriverResetShowsRecoveryID(t *testing.T) {
+	t.Parallel()
+	challengeID := "5cef4c95-a1da-448e-bd7c-19d570cd4497"
+	cfg := config.Mail{DisplayLocation: time.UTC, Frontend: config.FrontendLinks{
+		AdminLoginVerifyTemplate: "https://cms.example/login#challenge_id={challenge_id}", AdminPasswordResetTemplate: "https://cms.example/reset#challenge_id={challenge_id}",
+		CustomerLoginVerifyTemplate: "https://app.example/login#challenge_id={challenge_id}", CustomerSignupVerifyTemplate: "https://app.example/signup#challenge_id={challenge_id}",
+		CustomerPasswordResetTemplate: "https://app.example/reset#challenge_id={challenge_id}",
+	}}
+	for _, template := range []string{"DRIVER_LOGIN_OTP", "DRIVER_SIGNUP_OTP", "PASSWORD_RESET_OTP", "CUSTOMER_PASSWORD_RESET_OTP"} {
+		_, text, _, err := renderSemanticMessage(template, MessagePayload{Code: "123456", ChallengeID: challengeID, ExpiresAt: time.Now()}, cfg)
+		if err != nil {
+			t.Fatalf("%s: %v", template, err)
+		}
+		if strings.Contains(text, "Recovery ID") {
+			t.Fatalf("%s shows a recovery ID: %q", template, text)
+		}
+	}
+}

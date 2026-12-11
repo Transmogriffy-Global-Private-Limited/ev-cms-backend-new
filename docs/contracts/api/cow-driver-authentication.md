@@ -52,16 +52,17 @@ Request and response shapes are in the canonical OpenAPI (`DriverSignupRequest`,
 - Signup validates email, name (1 to 255), optional phone (`^\+?[0-9]{7,15}$`) and the shared password policy, then stores a pending challenge holding only the password hash. A newer signup for the same CPO/email replaces the pending one. Verify creates the account as `ACTIVE`. Consumed or invalidated challenges keep no password hash (`CONSUMED`/`INVALIDATED`, DB-enforced).
 - Login: wrong password, unknown account, lockout and non-`ACTIVE` status all return `401 invalid_credentials`. `LOGIN_MAX_ATTEMPTS` wrong passwords lock the account for `LOGIN_LOCK_DURATION`. The password is rechecked under the account lock before a challenge is issued.
 - OTPs: six digits, HMAC-SHA256 with `OTP_HMAC_KEY` bound to challenge ID and purpose, `OTP_EXPIRY`, `OTP_RESEND_COOLDOWN`, five attempts. At most one open challenge per Driver and purpose (DB partial unique index).
-- Recovery: lockout from failed logins does not block a password reset; a non-`ACTIVE` account does. Reset and change revoke every Driver session and open challenge.
+- Recovery: lockout from failed logins does not block a password reset; a non-`ACTIVE` account does. Reset and change revoke every Driver session and open challenge. `password/forgot` never returns the challenge ID (it answers the same whether or not the account exists); the reset mail shows it as the recovery ID, and the Driver app sends it as `challenge_id` with the code to `password/reset`.
+- Accounts created by CPO staff (`driverauth.CreateAccountTx`, called by `driverduty.CreateDriver`; see `cow-driver-duty.md`) start `ACTIVE` with an unusable random password. The Driver's first sign-in is `password/forgot`, then `password/reset`, then the normal login.
 - Rate limits use the shared `auth_rate_limits` table with Driver-only action keys (`DRIVER_SIGNUP_IP`, `DRIVER_SIGNUP_EMAIL`, `VERIFY_DRIVER_SIGNUP`, `RESEND_DRIVER_SIGNUP`, `DRIVER_LOGIN`, `VERIFY_DRIVER_LOGIN`, `RESEND_DRIVER_LOGIN_2FA`, `DRIVER_REFRESH`, `DRIVER_PASSWORD_FORGOT`, `DRIVER_PASSWORD_RESET`, `RESEND_DRIVER_PASSWORD_RESET`).
 
 ## Mail
 
-Three durable outbox templates: `DRIVER_SIGNUP_OTP`, `DRIVER_LOGIN_OTP`, `DRIVER_PASSWORD_RESET_OTP` (the last carries `challenge_id`). They are encrypted like every outbox payload, correlated to the CPO, contain no action link, and are excluded from Platform mail metrics like the customer OTP templates. Mail disabled answers `503 mail_unavailable` before any challenge is stored.
+Three durable outbox templates: `DRIVER_SIGNUP_OTP`, `DRIVER_LOGIN_OTP`, `DRIVER_PASSWORD_RESET_OTP` (the last carries `challenge_id`). They are encrypted like every outbox payload, correlated to the CPO, and are excluded from Platform mail metrics like the customer OTP templates. The reset mail shows the code and the recovery ID (`challenge_id`); it is the only mail that shows a challenge ID. It carries a link only when `DRIVER_PASSWORD_RESET_URL_TEMPLATE` is set; the other two never carry one. Mail disabled answers `503 mail_unavailable` before any challenge is stored.
 
 ## Audit
 
-`audit_logs` rows with the CPO, `details.actor_driver_id` and no `user_id`: `COW_DRIVER_SIGNED_UP`, `COW_DRIVER_LOGIN_SUCCEEDED`, `COW_DRIVER_LOGOUT`, `COW_DRIVER_LOGOUT_ALL`, `COW_DRIVER_SESSION_REVOKED`, `COW_DRIVER_PASSWORD_RESET`, `COW_DRIVER_PASSWORD_CHANGED`. No email, phone, OTP, token or password material is audited or logged.
+`audit_logs` rows with the CPO, `details.actor_driver_id` and no `user_id`: `COW_DRIVER_SIGNED_UP`, `COW_DRIVER_LOGIN_SUCCEEDED`, `COW_DRIVER_LOGOUT`, `COW_DRIVER_LOGOUT_ALL`, `COW_DRIVER_SESSION_REVOKED`, `COW_DRIVER_PASSWORD_RESET`, `COW_DRIVER_PASSWORD_CHANGED`. Accounts written by CPO staff add `COW_DRIVER_ACCOUNT_CREATED` and `COW_DRIVER_ACCOUNT_UPDATED` with the staff `user_id` and `details.actor` `CPO_STAFF`. No email, phone, OTP, token or password material is audited or logged.
 
 ## Schema (migration 000084)
 
