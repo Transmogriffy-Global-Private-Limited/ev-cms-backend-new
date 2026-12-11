@@ -1137,7 +1137,7 @@ paths:
       tags: [CPO Operations - CoW Fleet]
       operationId: listCPOCowPairedChargers
       summary: List chargers currently paired into a live CoW unit
-      description: "Lists only chargers currently paired into a live (non-RETIRED) CoW Unit, with `in_unit: true` and full `unit` and `vehicle` details. Requires `cow.fleet.read`, an active CPO, and an enabled CoW module grant. Errors: 400 `invalid_query`, `invalid_limit`, `invalid_cursor`."
+      description: "Lists only chargers currently paired into a live (non-RETIRED) CoW Unit, with `in_unit: true` and full `unit` (including its assigned `zone`, or `null`) and `vehicle` details. Requires `cow.fleet.read`, an active CPO, and an enabled CoW module grant. Errors: 400 `invalid_query`, `invalid_limit`, `invalid_cursor`."
       security: [{BearerAuth: [], CPOAppID: []}]
       parameters:
         - name: q

@@ -89,7 +89,7 @@ Route helpers in the package: `ZoneIDParam`, `VehicleIDParam`, `UnitIDParam` (no
 | `POST /vehicles/{vehicle_id}/status` | `SetVehicleStatus` | 200 `VehicleView` |
 | `POST /vehicles/{vehicle_id}/retire` | `RetireVehicle` | 200 `VehicleView` |
 | `GET /pairable-chargers` | `ListPairableChargers` | 200 `PairableChargerPage` (optional `include_paired`, default `false`; `400 invalid_include_paired`; items carry `in_unit` and `unit`, where `unit` is `null` when the charger isn't in a Unit) |
-| `GET /paired-chargers` | `ListPairedChargers` | 200 `PairableChargerPage` (only chargers currently paired in a live Unit, with `in_unit: true` and `unit` containing `vehicle` details) |
+| `GET /paired-chargers` | `ListPairedChargers` | 200 `PairableChargerPage` (only chargers currently paired in a live Unit, with `in_unit: true` and `unit` containing `zone` (`null` when the Unit has no Zone) and `vehicle` details) |
 | `GET /units` | `ListUnits` | 200 `UnitPage` |
 | `POST /units` | `CreateUnit` | 201 `UnitView` |
 | `GET /units/{unit_id}` | `GetUnit` | 200 `UnitView` |
