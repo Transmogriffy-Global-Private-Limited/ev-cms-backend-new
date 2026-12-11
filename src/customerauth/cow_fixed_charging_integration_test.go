@@ -23,6 +23,7 @@ import (
 	cmsmail "github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/mail"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/models"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/security"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/testsupport"
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 	"gorm.io/gorm"
@@ -107,7 +108,7 @@ func newCowFixedFixture(t *testing.T, database *gorm.DB) *cowFixedFixture {
 	}
 
 	now := time.Now().UTC()
-	charger := models.Charger{ID: uuid.New(), CPOID: hub.cpo.ID, ChargerID: uuid.NewString()[:6], OCPPIdentity: "cow-fixed-" + uuid.NewString(),
+	charger := models.Charger{ID: uuid.New(), CPOID: hub.cpo.ID, ChargerID: testsupport.ChargerPublicID(), OCPPIdentity: "cow-fixed-" + uuid.NewString(),
 		Status: constants.ChargerStatusInactive, ChargerName: "Van charger", NumberOfConnectors: 8, UsageScope: constants.ChargerUsageCowOnly, CreatedAt: now, UpdatedAt: now}
 	if err := database.Create(&charger).Error; err != nil {
 		t.Fatalf("create CoW charger: %v", err)

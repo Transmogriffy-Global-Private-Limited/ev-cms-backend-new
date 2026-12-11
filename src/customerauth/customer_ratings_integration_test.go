@@ -15,6 +15,7 @@ import (
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/constants"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cpo"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/models"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/testsupport"
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 	"gorm.io/gorm"
@@ -149,7 +150,7 @@ func newHublessRatingFixture(t *testing.T, database *gorm.DB, base chargingAdmis
 	now := time.Now().UTC()
 	fixture := base
 	fixture.charger = models.Charger{
-		ID: uuid.New(), CPOID: base.cpo.ID, ChargerID: uuid.NewString()[:6],
+		ID: uuid.New(), CPOID: base.cpo.ID, ChargerID: testsupport.ChargerPublicID(),
 		OCPPIdentity: "rating-hubless-" + uuid.NewString(), Status: constants.ChargerStatusInactive,
 		ChargerName: "Hubless rating charger", NumberOfConnectors: 1, CreatedAt: now, UpdatedAt: now,
 	}

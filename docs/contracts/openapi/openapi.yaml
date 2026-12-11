@@ -157,7 +157,7 @@ paths:
       tags: [App User CoW]
       operationId: getCoWCustomerCharger
       summary: Show a CoW Unit's charger after the customer scans its QR
-      description: "Use this when the normal charger lookup answers 404 for a scanned charger ID. Returns the charger and connectors with the same availability and chargeability fields as a hub charger, the CoW Unit code, the Zone it stands in for FIXED charging, the Unit's latest GPS position, its FIXED spot (`spot`, null when none) and the Zone FIXED price this customer would pay (customer-group price first, Zone GST). can_charge is true only when the Unit is ACTIVE in FIXED mode, its Zone is ACTIVE, an ACTIVE Driver is assigned and on an open duty shift, and the latest GPS reading is under 30 minutes old and inside the Zone; otherwise chargeability_reason names the first rule that fails (UNIT_NOT_ACTIVE, UNIT_NOT_IN_FIXED_MODE, ZONE_NOT_ACTIVE, NO_DRIVER_ASSIGNED, DRIVER_NOT_ON_DUTY, UNIT_POSITION_MISSING, UNIT_POSITION_STALE, UNIT_OUTSIDE_ZONE) before the usual live and wallet reasons. Start charging with the normal POST /api/v1/app/charging/start. 404 charger_not_found when the charger is not in a live CoW Unit of this CPO or CoW is not available to this customer, so CoW inventory is never revealed."
+      description: "Use this when the normal charger lookup answers 404 for a scanned charger ID. Returns the charger and connectors with the same availability and chargeability fields as a hub charger, the CoW Unit code, the Zone it stands in for FIXED charging, the Unit's latest GPS position, its FIXED spot (`spot`, null when none) and the Zone FIXED price this customer would pay (customer-group price first, Zone GST). can_charge is true only when the Unit is ACTIVE in FIXED mode, its Zone is ACTIVE, an ACTIVE Driver is assigned and on an open duty shift, and the latest GPS reading is under 30 minutes old and inside the Zone; otherwise chargeability_reason names the first rule that fails (UNIT_NOT_ACTIVE, UNIT_NOT_IN_FIXED_MODE, ZONE_NOT_ACTIVE, NO_DRIVER_ASSIGNED, DRIVER_NOT_ON_DUTY, UNIT_POSITION_MISSING, UNIT_POSITION_STALE, UNIT_OUTSIDE_ZONE) before the usual live and wallet reasons. Start charging with the normal POST /api/v1/app/charging-sessions. 404 charger_not_found when the charger is not in a live CoW Unit of this CPO or CoW is not available to this customer, so CoW inventory is never revealed."
       security: [{BearerAuth: []}]
       parameters:
         - {$ref: "#/components/parameters/CPOAppIDHeader"}
@@ -11341,7 +11341,7 @@ components:
                 required: [id, charger_id, max_power_kw, availability, availability_freshness, can_charge, chargeability_reason, connectors]
                 properties:
                   id: {type: string, format: uuid}
-                  charger_id: {type: string, description: Public charger ID; start with POST /api/v1/app/charging/start.}
+                  charger_id: {type: string, description: Public charger ID; start with POST /api/v1/app/charging-sessions.}
                   charger_name: {type: string}
                   max_power_kw: {type: number}
                   availability: {type: string, enum: [AVAILABLE, CHARGING, FAULTED, UNAVAILABLE, UNKNOWN]}

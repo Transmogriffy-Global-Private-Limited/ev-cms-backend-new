@@ -15,7 +15,7 @@ the normal start route. The charging site is the Zone, not a hub.
    `availability` and connector fields as a hub charger, plus `unit.code`,
    `zone` (id, name, state), `position` (latest GPS, `stale`, `inside_zone`)
    and `price` (Zone FIXED price for this customer, Zone GST).
-4. Start with the normal `POST /api/v1/app/charging/start` (`charger_id`,
+4. Start with the normal `POST /api/v1/app/charging-sessions` (`charger_id`,
    `connector_id`, optional `limit`). Polling, stop, session, receipt and
    invoice routes are unchanged.
 

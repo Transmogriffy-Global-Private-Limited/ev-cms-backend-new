@@ -2,10 +2,10 @@ package driverduty
 
 import (
 	"context"
-	"strings"
 	"testing"
 
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cowfleet"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/testsupport"
 	"github.com/google/uuid"
 )
 
@@ -22,7 +22,7 @@ func TestSuspendEndsUnitAssignmentPostgres(t *testing.T) {
 	vehicle := must(fleet.CreateVehicle(ctx, tenant.owner, cowfleet.VehicleRequest{RegistrationNumber: "WB" + uuid.NewString()[:8], Make: "Tata", Model: "Ace EV"}))(t)
 	charger := uuid.New()
 	if err := f.database.Exec(`INSERT INTO chargers (id, cpo_id, charger_id, ocpp_identity, status, charger_name, max_power_kw) VALUES (?, ?, ?, ?, 'INACTIVE', 'Van charger', 30)`,
-		charger, tenant.cpo.ID, strings.ReplaceAll(uuid.NewString(), "-", "")[:6], "OCPP-"+charger.String()).Error; err != nil {
+		charger, tenant.cpo.ID, testsupport.ChargerPublicID(), "OCPP-"+charger.String()).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := f.database.Exec(`INSERT INTO connectors (cpo_id, charger_id, connector_number, connector_type) VALUES (?, ?, 1, 'CCS2')`, tenant.cpo.ID, charger).Error; err != nil {

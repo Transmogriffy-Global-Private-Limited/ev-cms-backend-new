@@ -10,6 +10,7 @@ import (
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/auth"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/constants"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/models"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/testsupport"
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 	"gorm.io/gorm"
@@ -201,7 +202,7 @@ func createChargingSessionListFixture(t *testing.T, database *gorm.DB, now time.
 	if err := database.Create(&hub).Error; err != nil {
 		t.Fatalf("create hub: %v", err)
 	}
-	charger := models.Charger{ID: uuid.New(), CPOID: cpo.ID, HubID: &hub.ID, ChargerID: "s" + uuid.NewString()[:5], OCPPIdentity: "session-list-" + uuid.NewString(), Status: constants.ChargerStatusActive, ChargerName: "Session list charger", NumberOfConnectors: 1, CreatedAt: now, UpdatedAt: now}
+	charger := models.Charger{ID: uuid.New(), CPOID: cpo.ID, HubID: &hub.ID, ChargerID: testsupport.ChargerPublicID(), OCPPIdentity: "session-list-" + uuid.NewString(), Status: constants.ChargerStatusActive, ChargerName: "Session list charger", NumberOfConnectors: 1, CreatedAt: now, UpdatedAt: now}
 	if err := database.Create(&charger).Error; err != nil {
 		t.Fatalf("create charger: %v", err)
 	}
