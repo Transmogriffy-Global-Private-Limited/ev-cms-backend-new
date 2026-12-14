@@ -3,20 +3,71 @@ package subscriptions
 import (
 	"context"
 	"fmt"
+	"net/url"
+	"os"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/db"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/constants"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/models"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/testsupport"
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 )
+
+// lifecycleQueueTestDatabase gives each lifecycle-queue test its own fresh,
+// migrated database next to TEST_DATABASE_URL and drops it afterwards.
+// The lifecycle scan cursor and pending-work queue are global (one per
+// worker), so on a reused database the due subscriptions and queue rows left
+// by earlier runs sit ahead of the test's target in deadline order and the
+// assertions below no longer describe the test's own fixtures. A private
+// database keeps the "empty queue" precondition true on every run and keeps
+// these ticks from transitioning other packages' subscriptions. The test
+// role needs CREATEDB (CI and scripts/test-local-postgres.ps1 use the
+// cluster owner).
+func lifecycleQueueTestDatabase(t *testing.T) *gorm.DB {
+	t.Helper()
+	baseURL := os.Getenv("TEST_DATABASE_URL")
+	if baseURL == "" {
+		t.Skip("requires explicitly selected disposable TEST_DATABASE_URL")
+	}
+	ctx := context.Background()
+	admin, adminSQL, err := db.Open(ctx, baseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = adminSQL.Close() })
+	name := "transev_lcq_" + strings.ReplaceAll(uuid.NewString(), "-", "")
+	if err := admin.Exec(fmt.Sprintf(`CREATE DATABASE %q`, name)).Error; err != nil {
+		t.Fatalf("create private lifecycle-queue test database (test role needs CREATEDB): %v", err)
+	}
+	t.Cleanup(func() {
+		if err := admin.Exec(fmt.Sprintf(`DROP DATABASE IF EXISTS %q WITH (FORCE)`, name)).Error; err != nil {
+			t.Errorf("drop private lifecycle-queue test database %s: %v", name, err)
+		}
+	})
+	parsed, err := url.Parse(baseURL)
+	if err != nil {
+		t.Fatalf("parse TEST_DATABASE_URL: %v", err)
+	}
+	parsed.Path = "/" + name
+	database, sqlDB, err := db.Open(ctx, parsed.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = sqlDB.Close() })
+	if err := db.ApplyMigrations(ctx, sqlDB); err != nil {
+		t.Fatal(err)
+	}
+	return database
+}
 
 // Requires an explicitly selected disposable TEST_DATABASE_URL; does not run
 // against the developer's existing database by default.
 func TestLifecycleQueueRecoversAfterWorkerCrashAndContinuousArrivals(t *testing.T) {
-	database := repairTestDatabase(t)
+	database := lifecycleQueueTestDatabase(t)
 	ctx := context.Background()
 	clock := time.Now().UTC().Truncate(time.Microsecond)
 	principal := repairTestActor(t, database, clock)
@@ -92,7 +143,7 @@ func TestLifecycleQueueRecoversAfterWorkerCrashAndContinuousArrivals(t *testing.
 }
 
 func TestLifecycleQueueFailureRetriesAndFencesExpiredLease(t *testing.T) {
-	database := repairTestDatabase(t)
+	database := lifecycleQueueTestDatabase(t)
 	ctx := context.Background()
 	clock := time.Now().UTC().Truncate(time.Microsecond)
 	principal := repairTestActor(t, database, clock)
@@ -184,7 +235,7 @@ FOR EACH ROW WHEN (OLD.id = '%s'::uuid AND NEW.status = 'EXPIRED') EXECUTE FUNCT
 }
 
 func TestLifecycleQueueOldClaimCannotDeleteNewClaim(t *testing.T) {
-	database := repairTestDatabase(t)
+	database := lifecycleQueueTestDatabase(t)
 	ctx := context.Background()
 	clock := time.Now().UTC().Truncate(time.Microsecond)
 	principal := repairTestActor(t, database, clock)

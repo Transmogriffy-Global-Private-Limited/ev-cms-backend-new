@@ -123,9 +123,6 @@ payment and waiver evidence, trials, grace, proration and legacy customers).
 - The VPS2 migration rehearsal has not yet run against a real pending
   migration; whether the app user can reach the rehearsal database copy on
   VPS2 is unverified (a refusal is safe).
-- `TestLifecycleQueue*` in `src/subscriptions` fail when re-run on an
-  already-used test database; they pass on a fresh database, which CI and
-  `scripts/test-local-postgres.ps1` always use.
 - Physical device acceptance, real SMTP delivery and real Razorpay capture are
   verified only where an operator has run them; automated tests use fakes.
 
