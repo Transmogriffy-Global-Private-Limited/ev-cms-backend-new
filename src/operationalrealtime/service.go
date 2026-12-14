@@ -259,6 +259,44 @@ func (service *Service) ListCPOChargerAvailabilityEvents(ctx context.Context, cp
 func (service *Service) ListCustomer(ctx context.Context, cpoID, customerID uuid.UUID, after int64, limit int) (Page, error) {
 	return service.list(ctx, cpoID, &customerID, after, limit, "", nil)
 }
+
+// ListDriver is the Driver live stream feed: records scoped to this Driver
+// whose type is one of eventTypes (an allow-list, normally the Driver types
+// of the notify catalogue). Office-only records about the Driver stay out.
+func (service *Service) ListDriver(ctx context.Context, cpoID, driverID uuid.UUID, after int64, limit int, eventTypes []string) (Page, error) {
+	if cpoID == uuid.Nil || driverID == uuid.Nil {
+		return Page{}, fmt.Errorf("CPO and Driver IDs are required")
+	}
+	if after < 0 {
+		return Page{}, fmt.Errorf("event cursor must be nonnegative")
+	}
+	if limit < 1 || limit > 500 {
+		limit = 100
+	}
+	if len(eventTypes) == 0 {
+		return Page{Events: []models.OperationalEvent{}, NextCursor: after}, nil
+	}
+	query := service.database.WithContext(ctx).
+		Where("driver_id = ? AND cpo_id = ? AND id > ? AND expires_at > ? AND event_type IN ?", driverID, cpoID, after, service.now(), eventTypes)
+	return pageOperationalEvents(query, after, limit)
+}
+
+// LatestDriverEventID is the newest record scoped to the Driver (0 when
+// none). A Driver stream opened without a cursor starts after it.
+func (service *Service) LatestDriverEventID(ctx context.Context, cpoID, driverID uuid.UUID) (int64, error) {
+	if cpoID == uuid.Nil || driverID == uuid.Nil {
+		return 0, fmt.Errorf("CPO and Driver IDs are required")
+	}
+	var eventID int64
+	err := service.database.WithContext(ctx).Model(&models.OperationalEvent{}).
+		Where("driver_id = ? AND cpo_id = ?", driverID, cpoID).
+		Select("COALESCE(MAX(id), 0)").Scan(&eventID).Error
+	if err != nil {
+		return 0, fmt.Errorf("load latest driver event: %w", err)
+	}
+	return eventID, nil
+}
+
 func (service *Service) ListPlatform(ctx context.Context, cpoID *uuid.UUID, after int64, limit int) (Page, error) {
 	if after < 0 {
 		return Page{}, fmt.Errorf("event cursor must be nonnegative")

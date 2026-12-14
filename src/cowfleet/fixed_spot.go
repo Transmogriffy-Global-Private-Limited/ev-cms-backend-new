@@ -37,6 +37,7 @@ import (
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cpopermissions"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/driverauth"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/models"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/notify"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
@@ -475,6 +476,10 @@ func (service *Service) SetDriverFixedSpot(ctx context.Context, principal driver
 		if spot == nil {
 			return fmt.Errorf("fixed spot %s is not current after write", row.ID)
 		}
+		if err := service.publish(tx, notify.OfficeDriverFixedSpot, principal.CPOID, driverID, unit.ID,
+			models.JSONB{"unit_code": unit.Code, "action": SpotActionSet}); err != nil {
+			return err
+		}
 		result = *spot
 		return nil
 	})
@@ -516,6 +521,10 @@ func (service *Service) ClearDriverFixedSpot(ctx context.Context, principal driv
 			DriverID: &driverID, CreatedAt: createdAt}
 		if err := tx.Create(&row).Error; err != nil {
 			return fmt.Errorf("write fixed spot clear: %w", err)
+		}
+		if err := service.publish(tx, notify.OfficeDriverFixedSpot, principal.CPOID, driverID, unit.ID,
+			models.JSONB{"unit_code": unit.Code, "action": SpotActionClear}); err != nil {
+			return err
 		}
 		cleared = true
 		return nil
@@ -627,6 +636,10 @@ func (service *Service) SetUnitFixedSpotByStaff(ctx context.Context, principal a
 		if spot == nil {
 			return fmt.Errorf("fixed spot %s is not current after write", row.ID)
 		}
+		if err := service.publish(tx, notify.DriverFixedSpotChanged, cpoID, assignment.DriverID, unit.ID,
+			models.JSONB{"unit_code": unit.Code, "action": SpotActionSet, "by": SpotActorOffice}); err != nil {
+			return err
+		}
 		result = StaffFixedSpotView{UnitID: unit.ID, UnitCode: unit.Code, Spot: spot.StaffView()}
 		return nil
 	})
@@ -665,6 +678,14 @@ func (service *Service) ClearUnitFixedSpotByStaff(ctx context.Context, principal
 			Reason: reason, CreatedAt: createdAt}
 		if err := tx.Create(&row).Error; err != nil {
 			return fmt.Errorf("write fixed spot clear: %w", err)
+		}
+		if driverID, err := liveDriverID(tx, cpoID, unit.ID); err != nil {
+			return err
+		} else if driverID != nil {
+			if err := service.publish(tx, notify.DriverFixedSpotChanged, cpoID, *driverID, unit.ID,
+				models.JSONB{"unit_code": unit.Code, "action": SpotActionClear, "by": SpotActorOffice}); err != nil {
+				return err
+			}
 		}
 		return writeAudit(tx, cpoID, principal.UserID, auditFixedSpotCleared, auditUnit, unit.ID, spotAuditDetails(row, previous), now)
 	})

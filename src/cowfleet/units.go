@@ -14,6 +14,7 @@ import (
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cowpricing"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cpopermissions"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/models"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/notify"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -1201,6 +1202,11 @@ func (service *Service) unitChange(ctx context.Context, principal auth.Principal
 			return errUnitRetired
 		}
 		before := unitAuditDetails(row)
+		// Read before apply: retiring ends the assignment.
+		driverID, err := liveDriverID(tx, cpoID, row.ID)
+		if err != nil {
+			return err
+		}
 		change, action, reason, err := apply(tx, &row, now)
 		if err != nil {
 			return err
@@ -1219,6 +1225,18 @@ func (service *Service) unitChange(ctx context.Context, principal auth.Principal
 		}
 		if err := writeAudit(tx, cpoID, principal.UserID, action, auditUnit, row.ID, details, now); err != nil {
 			return err
+		}
+		if driverID != nil {
+			data := models.JSONB{"unit_code": row.Code, "change": change, "status": row.Status, "operating_mode": nil, "zone_id": nil}
+			if row.OperatingMode != nil {
+				data["operating_mode"] = *row.OperatingMode
+			}
+			if row.ZoneID != nil {
+				data["zone_id"] = row.ZoneID.String()
+			}
+			if err := service.publish(tx, notify.DriverUnitChanged, cpoID, *driverID, row.ID, data); err != nil {
+				return err
+			}
 		}
 		result, err = service.unitView(tx, cpoID, row.ID, now)
 		return err

@@ -7,6 +7,7 @@ import (
 
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/driverauth"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/models"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/notify"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
@@ -136,6 +137,10 @@ func (service *Service) StartOwnDuty(ctx context.Context, principal driverauth.P
 		if err := bumpRoster(tx, &roster, now); err != nil {
 			return err
 		}
+		if err := service.publish(tx, notify.OfficeDriverDutyChanged, principal.CPOID, principal.DriverID, session.ID.String(),
+			models.JSONB{"state": "STARTED", "session_id": session.ID.String()}); err != nil {
+			return err
+		}
 		if err := writeAudit(tx, roster, "COW_DRIVER_DUTY_STARTED", nil, models.JSONB{
 			"session_id": session.ID.String(), "max_end_at": session.MaxEndAt, "actor": "DRIVER",
 		}, now); err != nil {
@@ -169,6 +174,10 @@ func (service *Service) EndOwnDuty(ctx context.Context, principal driverauth.Pri
 			return err
 		}
 		if err := bumpRoster(tx, &roster, now); err != nil {
+			return err
+		}
+		if err := service.publish(tx, notify.OfficeDriverDutyChanged, principal.CPOID, principal.DriverID, session.ID.String(),
+			models.JSONB{"state": "ENDED", "session_id": session.ID.String(), "end_reason": *session.EndReason}); err != nil {
 			return err
 		}
 		if err := writeAudit(tx, roster, "COW_DRIVER_DUTY_ENDED", nil, models.JSONB{

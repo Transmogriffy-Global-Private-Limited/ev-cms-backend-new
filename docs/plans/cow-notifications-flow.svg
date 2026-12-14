@@ -22,15 +22,15 @@
 <text x="246" y="184" font-size="11.5" fill="#57606a">Inserts rows only, no network call</text>
 <rect x="40" y="240" width="320" height="72" rx="8" fill="none" stroke="#8a8f98" stroke-width="1.25"/>
 <text x="56" y="264" font-weight="600" fill="#1f2328">operational_events</text>
-<text x="56" y="280" font-size="11.5" fill="#57606a">New scope: Driver id, staff-only flag</text>
-<text x="56" y="296" font-size="11.5" fill="#57606a">Customer feed excludes both (N1)</text>
+<text x="56" y="280" font-size="11.5" fill="#57606a">Driver scope (built)</text>
+<text x="56" y="296" font-size="11.5" fill="#57606a">Customer feed is an allow-list (built)</text>
 <rect x="400" y="240" width="320" height="72" rx="8" fill="none" stroke="#8a8f98" stroke-width="1.25"/>
 <text x="416" y="264" font-weight="600" fill="#1f2328">notification_outbox</text>
-<text x="416" y="280" font-size="11.5" fill="#57606a">One row per recipient</text>
+<text x="416" y="280" font-size="11.5" fill="#57606a">One row per recipient (not built)</text>
 <text x="416" y="296" font-size="11.5" fill="#57606a">Expiry and collapse key for offers</text>
 <rect x="40" y="352" width="320" height="72" rx="8" fill="none" stroke="#8a8f98" stroke-width="1.25"/>
 <text x="56" y="376" font-weight="600" fill="#1f2328">SSE streams, app open</text>
-<text x="56" y="392" font-size="11.5" fill="#57606a">Driver stream: new (N3)</text>
+<text x="56" y="392" font-size="11.5" fill="#57606a">Driver stream (built) + push copies</text>
 <text x="56" y="408" font-size="11.5" fill="#57606a">Customer and CPO staff: existing</text>
 <rect x="400" y="352" width="320" height="72" rx="8" fill="none" stroke="#8a8f98" stroke-width="1.25"/>
 <text x="416" y="376" font-weight="600" fill="#1f2328">Outbox worker</text>
@@ -38,8 +38,8 @@
 <text x="416" y="408" font-size="11.5" fill="#57606a">Deletes dead tokens</text>
 <rect x="400" y="464" width="320" height="72" rx="8" fill="#e6effa" stroke="#2f6fd0" stroke-width="2"/>
 <text x="416" y="488" font-weight="600" fill="#1f2328">PushSender interface</text>
-<text x="416" y="504" font-size="11.5" fill="#57606a">LogSender now (N2)</text>
-<text x="416" y="520" font-size="11.5" fill="#57606a">FCMSender after Firebase (N4)</text>
+<text x="416" y="504" font-size="11.5" fill="#57606a">Not built: push copies use the stream</text>
+<text x="416" y="520" font-size="11.5" fill="#57606a">FCMSender after Firebase</text>
 <rect x="400" y="576" width="320" height="72" rx="8" fill="none" stroke="#8a8f98" stroke-width="1.25"/>
 <text x="416" y="600" font-weight="600" fill="#1f2328">Firebase Cloud Messaging</text>
 <text x="416" y="616" font-size="11.5" fill="#57606a">Android phones directly</text>

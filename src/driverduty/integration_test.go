@@ -20,6 +20,8 @@ import (
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/driverauth"
 	cmsmail "github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/mail"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/models"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/notify"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/operationalrealtime"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/security"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/testsupport"
 	"github.com/gin-gonic/gin"
@@ -50,7 +52,7 @@ func newFixture(t *testing.T) *fixture {
 	if err := db.ApplyMigrations(ctx, sqlDB); err != nil {
 		t.Fatalf("apply migrations: %v", err)
 	}
-	f := &fixture{t: t, database: gormDB, service: NewService(gormDB), clock: time.Now().UTC().Truncate(time.Microsecond)}
+	f := &fixture{t: t, database: gormDB, service: NewService(gormDB).WithNotifier(notify.New(operationalrealtime.New(gormDB, config.Platform{EventRetention: time.Hour}))), clock: time.Now().UTC().Truncate(time.Microsecond)}
 	f.service.now = func() time.Time {
 		f.mu.Lock()
 		defer f.mu.Unlock()

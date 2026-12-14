@@ -22,6 +22,7 @@ emitted as misleading invalidations.
 | CPO `chargers.operations` | `GET /api/v1/cpo/operations/events` | `GET /api/v1/cpo/operations/realtime/stream` | Authenticated active CPO membership, matching `X-CPO-App-ID`, and fresh `chargers.operations` |
 | CPO `chargers.operations` live-session table | `GET /api/v1/cpo/operations/live-sessions/snapshot` | `GET /api/v1/cpo/operations/live-sessions` | Authenticated active CPO membership, matching app ID, and fresh `chargers.operations`; full initial/replacement `LiveChargingSessionListResponse` snapshots only |
 | Platform | `GET /api/v1/platform/cpos/{cpo_id}/operations/events` | `GET /api/v1/platform/cpos/{cpo_id}/operations/realtime/stream` | `PLATFORM`, selected existing CPO, observation only |
+| CoW Driver app | Existing `GET /api/v1/driver/work` and `GET /api/v1/driver/unit` | `GET /api/v1/driver/realtime/stream` | Strict Driver session and matching app ID; only records scoped to that Driver whose type is a Driver message type (below); no cursor starts from now |
 | User App legacy/general feed | `GET /api/v1/app/operations/events` | `GET /api/v1/app/operations/realtime/stream` | Authenticated CPO-local customer and matching app ID; retained invalidation/cursor compatibility only |
 | User App live-session collection | `GET /api/v1/app/operations/live-sessions/snapshot` | `GET /api/v1/app/operations/live-sessions` | Authenticated customer/app scope; full initial/replacement `CustomerLiveChargingSessionListResponse` only |
 | User App selected charger | Existing `GET /api/v1/app/chargers/{charger_id}` | `GET /api/v1/app/operations/charger-availability?charger_id={public_id}` | Authenticated customer/app scope and current charger visibility; full initial/replacement `CustomerCharger` only |
@@ -117,6 +118,30 @@ Current event types:
 | `charger.live_state_changed` | `CHARGER` | tenant-wide, customer-visible |
 | `connector.live_state_changed` | `CONNECTOR` | tenant-wide, customer-visible |
 | `charger.operation_changed` | `CHARGER_OPERATION` | tenant-wide, staff-only |
+| `driver.duty_ending_soon` | `COW_DRIVER_DUTY_SESSION` | one Driver, 15 minutes before `auto_end_at` (`max_end_at` in data) |
+| `driver.charge_reminder`, `driver.location_reminder` | `COW_UNIT` | one Driver: no battery / position reading for 30 minutes while on duty with the Unit (`last_observed_at`, null when none) |
+| `cow.unit_reading_stale` | `COW_UNIT` | one Driver, staff-only: the same moment as a reminder (`reading` is `BATTERY` or `POSITION`) |
+| `driver.duty_ended` | `COW_DRIVER_DUTY_SESSION` | one Driver; `data.end_reason` is `STAFF`, `SUSPENDED`, `MAX_DURATION`, `COW_UNAVAILABLE` or `ACCOUNT_INACTIVE` (never sent for the Driver's own end) |
+| `driver.account_suspended`, `driver.account_reinstated`, `driver.mode_switch_changed` | `COW_DRIVER` | one Driver; suspension carries `shift_ended` and `unit_removed`, the switch `mode_switch_allowed` |
+| `driver.unit_assigned`, `driver.unit_unassigned`, `driver.unit_changed`, `driver.fixed_spot_changed` | `COW_UNIT` | the Unit's Driver; staff changes only. `driver.unit_changed` carries `change` (`ZONE_ASSIGNED`, `ZONE_UNASSIGNED`, `STATUS_CHANGED`, `RETIRED`), `status`, `operating_mode`, `zone_id`; the spot message `action` (`SET`, `CLEAR`) and `by` (`OFFICE`) |
+| `cow.driver_duty_changed` | `COW_DRIVER_DUTY_SESSION` | one Driver, staff-only: the Driver started or ended a shift (`state`) |
+| `cow.driver_unit_mode_changed`, `cow.driver_fixed_spot_changed` | `COW_UNIT` | one Driver, staff-only: the Driver switched the Unit's mode or set or cleared its spot |
+
+On the Driver stream, a Driver message meant as a push message
+(`driver.duty_ended`, `driver.duty_ending_soon`, `driver.account_*`,
+`driver.unit_assigned`, `driver.unit_unassigned`, `driver.unit_changed`,
+`driver.charge_reminder`, `driver.location_reminder`) is followed by a second
+frame `event: push` with the same `id`; its data is
+`{event_id, type, title, body, resource_type, resource_id, data}` with a
+short English title and line. Nothing extra is stored: replay from
+`Last-Event-ID` repeats both frames. Office and customer streams never carry
+`push` frames.
+
+Every CoW record's `data` carries `driver_id` (and `unit_id` for Unit
+records), because the Driver scope itself is not serialized. Records never
+carry text typed by staff (reasons, notes), money, addresses or phone
+numbers; the REST resources stay the truth. They are written in the same
+transaction as the change they describe.
 
 `charging.telemetry_changed` is
 emitted only after a newer accepted `transaction.soc` projection and uses the

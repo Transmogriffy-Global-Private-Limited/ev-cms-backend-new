@@ -1,6 +1,6 @@
 # WI-20261214 Operational event customer scope (notifications slice N1)
 
-- Status: Built on `anubhab-claude`; awaiting merge and VPS2 deploy. Owner: Anubhab (built by a Claude thread). Started 2026-12-14, last update 2026-12-14.
+- Status: Done. Live on VPS2 since 2026-12-14 (`main` `0535dda`). Migration `000099`. OpenAPI unchanged (364 operations). Owner: Anubhab (built by a Claude thread).
 - Development-plan reference: Active Work item 1 prerequisite (Driver notifications). Detailed plan: `plans/cow-notifications.md` slice N1.
 - Outcome: the User App general feed (`GET /api/v1/app/operations/events`, `GET /api/v1/app/operations/realtime/stream`) returns only the customer's own events plus tenant-wide charger and connector availability, as its OpenAPI description already promised. Before this, every tenant-wide event reached every customer of the CPO, including office charger operations and other customers' start/stop command events.
 - Owner decisions (2026-12-14): an allow-list instead of per-event "hidden" flags (no `staff_only` column); `charging.command_changed` names the customer who owns the command (start intent or session) and is staff-only without one; `charger.operation_changed` is staff-only; migration `000099` adds only `driver_id`; the chargeability wake-up keeps every event; CPO and Platform feeds keep every event.

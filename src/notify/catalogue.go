@@ -1,0 +1,134 @@
+package notify
+
+import "github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/models"
+
+// Resource types used by CoW messages.
+const (
+	ResourceDriver      = "COW_DRIVER"
+	ResourceDutySession = "COW_DRIVER_DUTY_SESSION"
+	ResourceUnit        = "COW_UNIT"
+	ResourceBooking     = "COW_BOOKING"
+)
+
+// Message types in use today. Driver types go to that Driver's live stream;
+// every CoW type also reaches the CPO staff stream. None reaches a customer
+// feed (its allow-list does not name them).
+const (
+	DriverDutyEnded         = "driver.duty_ended"
+	DriverDutyEndingSoon    = "driver.duty_ending_soon"
+	DriverAccountSuspended  = "driver.account_suspended"
+	DriverAccountReinstated = "driver.account_reinstated"
+	DriverUnitAssigned      = "driver.unit_assigned"
+	DriverUnitUnassigned    = "driver.unit_unassigned"
+	DriverUnitChanged       = "driver.unit_changed"
+	DriverModeSwitchChanged = "driver.mode_switch_changed"
+	DriverFixedSpotChanged  = "driver.fixed_spot_changed"
+	DriverChargeReminder    = "driver.charge_reminder"
+	DriverLocationReminder  = "driver.location_reminder"
+
+	OfficeUnitReadingStale      = "cow.unit_reading_stale"
+	OfficeDriverDutyChanged     = "cow.driver_duty_changed"
+	OfficeDriverUnitModeChanged = "cow.driver_unit_mode_changed"
+	OfficeDriverFixedSpot       = "cow.driver_fixed_spot_changed"
+)
+
+func fixed(title, body string) func(models.JSONB) (string, string) {
+	return func(models.JSONB) (string, string) { return title, body }
+}
+
+func text(data models.JSONB, key string) string {
+	if value, ok := data[key].(string); ok {
+		return value
+	}
+	return ""
+}
+
+func dutyEndedText(data models.JSONB) (string, string) {
+	switch text(data, "end_reason") {
+	case "MAX_DURATION":
+		return "Shift ended", "Your shift reached its time limit."
+	case "SUSPENDED":
+		return "Shift ended", "Your account was suspended. Open the app for details."
+	case "COW_UNAVAILABLE":
+		return "Shift ended", "Charger on Wheels is not available right now."
+	case "ACCOUNT_INACTIVE":
+		return "Shift ended", "Your account can't work right now. Open the app for details."
+	default:
+		return "Shift ended", "The office ended your shift. Open the app for details."
+	}
+}
+
+func unitChangedText(data models.JSONB) (string, string) {
+	switch text(data, "change") {
+	case "ZONE_ASSIGNED":
+		return "Van updated", "The office changed your van's zone or mode."
+	case "ZONE_UNASSIGNED":
+		return "Van updated", "The office took your van out of its zone."
+	case "STATUS_CHANGED":
+		if text(data, "status") == "MAINTENANCE" {
+			return "Van in maintenance", "The office put your van in maintenance."
+		}
+		return "Van back in service", "Your van is back in service."
+	case "RETIRED":
+		return "Van retired", "The office retired your van. You no longer have a van."
+	default:
+		return "Van updated", "The office changed your van."
+	}
+}
+
+var (
+	driverPath   = []Part{PartDriverStream}
+	officePath   = []Part{PartOfficeStream}
+	roamingDrv   = []Part{PartVanBooking, PartDriverStream}
+	roamingCust  = []Part{PartVanBooking, PartCustomerStream}
+	roamingOffic = []Part{PartVanBooking, PartOfficeStream}
+)
+
+var catalogue = map[string]Kind{
+	// Driver, in use.
+	DriverDutyEnded:         {Type: DriverDutyEnded, ResourceType: ResourceDutySession, Audience: AudienceDriver, Push: true, Parts: driverPath, Text: dutyEndedText},
+	DriverDutyEndingSoon:    {Type: DriverDutyEndingSoon, ResourceType: ResourceDutySession, Audience: AudienceDriver, Push: true, Parts: driverPath, Text: fixed("Shift ends soon", "Your shift ends in 15 minutes.")},
+	DriverAccountSuspended:  {Type: DriverAccountSuspended, ResourceType: ResourceDriver, Audience: AudienceDriver, Push: true, Parts: driverPath, Text: fixed("Account suspended", "The office suspended your account. Open the app for details.")},
+	DriverAccountReinstated: {Type: DriverAccountReinstated, ResourceType: ResourceDriver, Audience: AudienceDriver, Push: true, Parts: driverPath, Text: fixed("Account reinstated", "You can work again.")},
+	DriverUnitAssigned:      {Type: DriverUnitAssigned, ResourceType: ResourceUnit, Audience: AudienceDriver, Push: true, Parts: driverPath, Text: fixed("Van assigned", "The office gave you a van.")},
+	DriverUnitUnassigned:    {Type: DriverUnitUnassigned, ResourceType: ResourceUnit, Audience: AudienceDriver, Push: true, Parts: driverPath, Text: fixed("Van taken off", "The office took your van off you.")},
+	DriverUnitChanged:       {Type: DriverUnitChanged, ResourceType: ResourceUnit, Audience: AudienceDriver, Push: true, Parts: driverPath, Text: unitChangedText},
+	DriverModeSwitchChanged: {Type: DriverModeSwitchChanged, ResourceType: ResourceDriver, Audience: AudienceDriver, Parts: driverPath},
+	DriverFixedSpotChanged:  {Type: DriverFixedSpotChanged, ResourceType: ResourceUnit, Audience: AudienceDriver, Parts: driverPath},
+	DriverChargeReminder:    {Type: DriverChargeReminder, ResourceType: ResourceUnit, Audience: AudienceDriver, Push: true, Parts: driverPath, Text: fixed("Update your van charge", "No charge reading for 30 minutes. Please enter it now.")},
+	DriverLocationReminder:  {Type: DriverLocationReminder, ResourceType: ResourceUnit, Audience: AudienceDriver, Push: true, Parts: driverPath, Text: fixed("Location missing", "No location for 30 minutes. Please turn location on.")},
+
+	// Office, in use.
+	OfficeUnitReadingStale:      {Type: OfficeUnitReadingStale, ResourceType: ResourceUnit, Audience: AudienceOffice, Parts: officePath},
+	OfficeDriverDutyChanged:     {Type: OfficeDriverDutyChanged, ResourceType: ResourceDutySession, Audience: AudienceOffice, Parts: officePath},
+	OfficeDriverUnitModeChanged: {Type: OfficeDriverUnitModeChanged, ResourceType: ResourceUnit, Audience: AudienceOffice, Parts: officePath},
+	OfficeDriverFixedSpot:       {Type: OfficeDriverFixedSpot, ResourceType: ResourceUnit, Audience: AudienceOffice, Parts: officePath},
+
+	// ROAMING van booking, not built: every row needs PartVanBooking, so
+	// Publish writes nothing for them.
+	"driver.roaming_offer":           {Type: "driver.roaming_offer", ResourceType: ResourceBooking, Audience: AudienceDriver, Push: true, Parts: roamingDrv, Text: fixed("New request", "A customer wants your van. Answer within 2 minutes.")},
+	"driver.roaming_offer_withdrawn": {Type: "driver.roaming_offer_withdrawn", ResourceType: ResourceBooking, Audience: AudienceDriver, Push: true, Parts: roamingDrv, Text: fixed("Request withdrawn", "The request is no longer open.")},
+	"driver.booking_cancelled":       {Type: "driver.booking_cancelled", ResourceType: ResourceBooking, Audience: AudienceDriver, Push: true, Parts: roamingDrv, Text: fixed("Booking cancelled", "The customer cancelled the booking.")},
+	"driver.booking_assignment":      {Type: "driver.booking_assignment", ResourceType: ResourceBooking, Audience: AudienceDriver, Push: true, Parts: roamingDrv, Text: fixed("Booking changed", "The office changed a booking for you.")},
+	"driver.booking_closed":          {Type: "driver.booking_closed", ResourceType: ResourceBooking, Audience: AudienceDriver, Parts: roamingDrv},
+	"driver.van_charge_low":          {Type: "driver.van_charge_low", ResourceType: ResourceUnit, Audience: AudienceDriver, Push: true, Parts: roamingDrv, Text: fixed("Van charge low", "Your van charge is too low for new requests.")},
+	"driver.location_off":            {Type: "driver.location_off", ResourceType: ResourceUnit, Audience: AudienceDriver, Push: true, Parts: roamingDrv, Text: fixed("Location off", "Turn location on to keep getting requests.")},
+	"driver.charge_before_session":   {Type: "driver.charge_before_session", ResourceType: ResourceBooking, Audience: AudienceDriver, Push: true, Parts: roamingDrv, Text: fixed("Enter van charge", "Enter the van charge before charging.")},
+	"driver.charge_after_session":    {Type: "driver.charge_after_session", ResourceType: ResourceBooking, Audience: AudienceDriver, Push: true, Parts: roamingDrv, Text: fixed("Enter van charge", "Enter the van charge after charging.")},
+
+	"cow.booking_accepted":         {Type: "cow.booking_accepted", ResourceType: ResourceBooking, Audience: AudienceCustomer, Push: true, Parts: roamingCust, Text: fixed("Driver on the way", "Your Driver accepted the booking.")},
+	"cow.booking_declined":         {Type: "cow.booking_declined", ResourceType: ResourceBooking, Audience: AudienceCustomer, Push: true, Parts: roamingCust, Text: fixed("Driver unavailable", "The Driver could not take your booking.")},
+	"cow.booking_driver_cancelled": {Type: "cow.booking_driver_cancelled", ResourceType: ResourceBooking, Audience: AudienceCustomer, Push: true, Parts: roamingCust, Text: fixed("Booking cancelled", "The Driver cancelled your booking.")},
+	"cow.booking_driver_arrived":   {Type: "cow.booking_driver_arrived", ResourceType: ResourceBooking, Audience: AudienceCustomer, Push: true, Parts: roamingCust, Text: fixed("Driver arrived", "Your Driver has arrived.")},
+	"cow.booking_waiting":          {Type: "cow.booking_waiting", ResourceType: ResourceBooking, Audience: AudienceCustomer, Push: true, Parts: roamingCust, Text: fixed("Driver waiting", "Your Driver is waiting for you.")},
+	"cow.booking_charging_changed": {Type: "cow.booking_charging_changed", ResourceType: ResourceBooking, Audience: AudienceCustomer, Push: true, Parts: roamingCust, Text: fixed("Charging update", "Your charging status changed.")},
+	"cow.booking_closed":           {Type: "cow.booking_closed", ResourceType: ResourceBooking, Audience: AudienceCustomer, Push: true, Parts: roamingCust, Text: fixed("Booking closed", "Your invoice is ready.")},
+	"cow.booking_office_cancelled": {Type: "cow.booking_office_cancelled", ResourceType: ResourceBooking, Audience: AudienceCustomer, Push: true, Parts: roamingCust, Text: fixed("Booking cancelled", "The operator cancelled your booking.")},
+	"cow.booking_offer_changed":    {Type: "cow.booking_offer_changed", ResourceType: ResourceBooking, Audience: AudienceOffice, Parts: roamingOffic},
+	"cow.booking_abandoned":        {Type: "cow.booking_abandoned", ResourceType: ResourceBooking, Audience: AudienceOffice, Parts: roamingOffic},
+	"cow.booking_problem":          {Type: "cow.booking_problem", ResourceType: ResourceBooking, Audience: AudienceOffice, Parts: roamingOffic},
+	"cow.van_charge_low":           {Type: "cow.van_charge_low", ResourceType: ResourceUnit, Audience: AudienceOffice, Parts: roamingOffic},
+	"cow.van_moved_early":          {Type: "cow.van_moved_early", ResourceType: ResourceBooking, Audience: AudienceOffice, Parts: roamingOffic},
+	"cow.booking_fault_closed":     {Type: "cow.booking_fault_closed", ResourceType: ResourceBooking, Audience: AudienceOffice, Parts: roamingOffic},
+	"cow.maps_quota_high":          {Type: "cow.maps_quota_high", ResourceType: "COW_MAPS", Audience: AudienceOffice, Parts: roamingOffic},
+}

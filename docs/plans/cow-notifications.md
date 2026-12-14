@@ -1,55 +1,54 @@
 # CoW Notifications Plan
 
-Status: planned and approved by the owner on 2026-12-10 (questions Q1 to Q25
-answered). Nothing here is built. Push goes behind one Go interface so the
-provider can change. Firebase (FCM) is not decided yet; only slice N4 waits
-for it.
+Status: approved by the owner on 2026-12-10 (questions Q1 to Q25 answered);
+the notification core, Driver live stream and reminders are built
+(2026-12-14). Phone push goes behind one Go interface so the provider can
+change. Firebase (FCM) is not decided yet; only phone push waits for it.
 
 ![Notification flow](cow-notifications-flow.svg)
 
 ## Today
 
-- No push code, no device-token table, no push provider library.
-- `operational_events` is scoped by `cpo_id`, an optional `customer_id` and
-  an optional `driver_id` (migration `000099`, never serialized). The User
-  App general feed is an allow-list (own events plus charger and connector
-  availability), so Driver and staff events never reach customers. The
-  chargeability stream wakes on every CPO event, Driver events included
-  (it only re-checks; nothing from the event is shown).
-- Customer and CPO staff SSE streams exist (database polling, heartbeat that
-  re-checks the token, `Last-Event-ID` replay, REST is the truth). There is no
-  Driver stream. CoW packages (`cowfleet`, `driverduty`,
-  `cowpricing`) emit no events.
-- `mail_outbox` (encrypted payload, `FOR UPDATE SKIP LOCKED` claim, retries,
-  worker heartbeat) is the pattern for a push outbox.
+- Built (2026-12-14): `src/notify` (`Publish` inside the business
+  transaction, catalogue of message types), the Driver live stream
+  `GET /api/v1/driver/realtime/stream`, messages D9 to D15, D17, D18, O5 and
+  O9 (as `driver.*` and `cow.*` events, see
+  `contracts/realtime/operational-events.md`), the 15-minute shift-end
+  warning and the 30-minute stale reminders in the duty-limit worker
+  (migration `000100`). Customer feeds are an allow-list (migration `000099`),
+  so none of these reach customers.
+- Push copies: a message meant as a push message is sent on the Driver
+  stream a second time as a `push` frame (title and one line). Phone push
+  (device tokens, push outbox, Firebase sender) is not built; when it is,
+  push copies go to phones instead of the stream.
+- Not built: van charge on FIXED listings (F1), phone push, and the ROAMING
+  messages (built with the ROAMING slices; their catalogue rows exist and
+  write nothing until van booking exists).
 - Van battery is typed by the Driver or staff (`cow_unit_telemetry`); there is
   no automatic battery source. GPS is posted by the Driver app.
-- The customer FIXED list (`GET /api/v1/app/cow/fixed-units`) and QR view
-  (`GET /api/v1/app/cow/chargers/{charger_id}`) show no van charge.
 
 ## Design
 
 - Every CoW change that someone must hear about calls `notify.Publish(tx,
-  notice)` inside its own transaction. It only inserts rows: a realtime event
-  (for open apps) and one `notification_outbox` row per recipient (for closed
-  apps). No network call runs inside the business transaction.
-- **SSE, app open.** New Driver stream `GET /api/v1/driver/realtime/stream`,
-  built like the customer stream. Customers and staff keep their streams.
-- **Push, app closed.** An outbox worker sends each row to the recipient's
-  registered devices through `PushSender.Send(ctx, message) -> result`
-  (sent, token dead = delete it, retry later). Adapters: `LogSender` (default,
-  writes to the log; dev, CI and VPS2 before Firebase) and `FCMSender`
-  (Firebase HTTP v1 with a service-account key; iPhones through APNs once an
-  Apple Developer APNs key is uploaded to Firebase).
+  notice)` inside its own transaction. It only inserts an operational event;
+  no network call runs inside the business transaction. Each catalogue row
+  lists everything the message needs; a message whose needs are not all in
+  place is not written at all (nothing is queued for later).
+- **SSE, app open.** Driver stream for the Driver's own messages; customers
+  and staff keep their streams (staff see every CoW message).
+- **Push, app closed (not built).** An outbox worker would send each push
+  copy to the recipient's registered devices through
+  `PushSender.Send(ctx, message) -> result` (sent, token dead = delete it,
+  retry later), FCM HTTP v1 with a service-account key (iPhones through APNs
+  once an Apple Developer APNs key is uploaded to Firebase).
+  `notification_devices` (one row per signed-in app install, tied to its
+  auth session, deleted on logout, revoke, expiry or a dead token) and a
+  `notification_outbox` (recipient, type, ids, title, body, priority,
+  collapse key, expiry, status, attempts, next try, last error), modelled on
+  `mail_outbox`.
 - **REST is the truth.** A message carries the event type, ids and a title
-  plus one line in English. Never money, addresses or phone numbers.
-- **Tables.** `notification_devices`: one row per signed-in app install
-  (Driver or customer), tied to its auth session, platform, token, last seen;
-  deleted on logout, revoke, expiry or a dead-token answer.
-  `notification_outbox`: recipient, type, resource ids, title, body,
-  priority, collapse key, expiry, status, attempts, next try, last error.
-  `operational_events` has `driver_id` (nullable, slice N1); customer feeds
-  are an allow-list, so Driver and office events never reach customers.
+  plus one line in English. Never money, addresses, phone numbers or text
+  typed by staff.
 - **Offers.** High priority, expiry = seconds left on the 2-minute offer, a
   collapse key per booking so "withdrawn" replaces "new offer". Accepting
   re-checks the offer on the server. On Android the on-duty foreground
@@ -58,10 +57,8 @@ for it.
 - **Office alerts** go through the CPO staff stream only: no staff push or
   email in v1. An alert list or acknowledge route would be CPO-side (CPO API
   developer).
-- One TransEV Firebase project for all CPOs; key file on VPS2, path in env
-  (`PUSH_PROVIDER` = `log` or `fcm`, `FCM_PROJECT_ID`,
-  `FCM_CREDENTIALS_FILE`). Per-CPO keys only if white-label apps get their
-  own Firebase.
+- One TransEV Firebase project for all CPOs; key file on VPS2, path in env.
+  Per-CPO keys only if white-label apps get their own Firebase.
 
 ## Catalogue
 
@@ -149,41 +146,28 @@ A van with no battery reading for 30 minutes is hidden from the ROAMING list
 
 | # | Prerequisite | Status |
 | --- | --- | --- |
-| P1 | Customer feed must not receive Driver or staff events | Built by slice N1 |
-| P2 | Firebase decision | Not decided; blocks only N4 |
+| P1 | Customer feed must not receive Driver or staff events | Built (migration `000099`) |
+| P2 | Firebase decision | Not decided; blocks only phone push |
 | P3 | Apple Developer Program (USD 99 a year, INR price shown only in the Apple Developer app) | Not in place; needed only for iPhone push |
-| P4 | App work: register tokens, handle taps, keep Driver SSE open | Owner passes the contract and client guide to the app developer |
+| P4 | App work: keep the Driver stream open, show `push` frames, later register tokens and handle taps | Owner passes the contract and client guide to the app developer |
 | P5 | Worker framework (outbox, heartbeat, expected workers) | In place |
-| P6 | Driver auth sessions to tie devices to | In place; a suspended Driver keeps the session, so the "suspended" push is delivered |
-| P7 | FCM service-account key on VPS2 | Not in place; at N4 |
-| P8 | VPS2 reaches `fcm.googleapis.com` and `oauth2.googleapis.com` | Not verified; at N4 |
+| P6 | Driver auth sessions to tie devices to | In place; a suspended Driver keeps the session, so the stream shows the suspension |
+| P7 | FCM service-account key on VPS2 | Not in place; with phone push |
+| P8 | VPS2 reaches `fcm.googleapis.com` and `oauth2.googleapis.com` | Not verified; with phone push |
 | P9 | SSE through Caddy on VPS2 | In place for customer and staff streams; Driver stream to check after deploy |
 | P10 | ROAMING booking flow | Not built; only phase R depends on it |
 
 ## Slices
 
 1. **F1** van charge on FIXED listings (no migration, operations unchanged).
-2. **N1** event scope (built): migration `000099_operational_event_driver_scope`
-   adds `driver_id`; the customer general feed became an allow-list, command
-   events name their owning customer, office charger operations are
-   staff-only. The chargeability wake-up keeps every event (owner, 2026-12-14),
-   so a Driver event can refresh van chargeability sooner; it shows nothing.
-3. **N2** notification core: migration `000100_notifications`
-   (`notification_devices`, `notification_outbox`, last-reminder time on
-   `cow_driver_duty_sessions`), `src/notify/` (`Publish`, `PushSender`,
-   `LogSender`, worker), `PUT` and `DELETE /api/v1/driver/devices/push-token`,
-   logout and revoke delete the device, config, `main.go` expected worker.
-4. **N3** Driver live updates: `GET /api/v1/driver/realtime/stream`; publish
-   D9 to D15, D17, D18, O5, O9 from `driverduty` and `cowfleet`;
-   stale-reading sweep in the duty-limit worker.
-5. **N4** `FCMSender` (`golang.org/x/oauth2`), VPS2 key and env, real
-   Android test. After the Firebase decision.
-6. **ROAMING**: D1 to D8, D19, D20, C1 to C8, O1 to O4, O6 to O8, customer
+2. **N1** event scope (built, migration `000099`).
+3. **N2 + N3** notification core, Driver live stream with push copies,
+   existing Driver and office messages, shift-end warning and stale
+   reminders (built, migration `000100`, 365 operations).
+4. **Phone push**: device tokens and token routes, push outbox and worker,
+   `FCMSender`; after the Firebase decision, then a real Android test.
+5. **ROAMING**: D1 to D8, D19, D20, C1 to C8, O1 to O4, O6 to O8, customer
    push-token routes.
-
-N1 to N3 add 3 operations (364 to 367, plus any CPO route merged first).
-The order and contents of these slices are re-checked when the
-notification core is built (2026-12-14).
 
 ## Regression risks
 
@@ -197,20 +181,21 @@ notification core is built (2026-12-14).
 | R6 | Push to a logged-out phone | Device row deleted with its session |
 | R7 | CPO staff stream changes | Additive event types only |
 | R8 | Event table growth | Same retention as today |
-| R9 | Deploy without a provider fails | `PUSH_PROVIDER` defaults to `log` |
+| R9 | Deploy without a push provider fails | Push copies travel on the Driver stream until phone push is built |
 | R10 | Database load from Driver SSE polling | Same as customer streams; 1 van at launch |
 | R11 | FIXED vans vanish from the customer list after F1 | Expected (owner decision): vans need a battery reading under 30 minutes old; tell Drivers before deploy |
 
 Manual checks after each slice: customer live session and chargeability
 screens still update on a Hub charger; CPO live sessions still update; a
 customer stream shows no `cow.*` or `driver.*` event during a staff Driver
-action; Driver logout removes the device; with `PUSH_PROVIDER=log` the VPS2
-log shows the push line for a staff end-duty.
+action; a staff end-duty shows `driver.duty_ended` and a `push` frame on the
+Driver stream; a van with no charge reading for 30 minutes on duty brings a
+reminder. With phone push: Driver logout removes the device.
 
 ## Decisions (owner, 2026-12-10)
 
-Q1 CoW only now (C9 later). Q2 build N1 to N3 before Firebase with
-`LogSender`. Q3 one TransEV Firebase project. Q4 wire existing Driver events
+Q1 CoW only now (C9 later). Q2 build N1 to N3 before Firebase (push
+copies over the Driver stream, owner 2026-12-14). Q3 one TransEV Firebase project. Q4 wire existing Driver events
 before ROAMING. Q5 D16 push only (D16 dropped 2026-12-11: Driver
 applications were removed, ADR 0019). Q6 title and one line, English, no money,
 address or phone. Q7 customer pushes with ROAMING. Q8 office via staff stream

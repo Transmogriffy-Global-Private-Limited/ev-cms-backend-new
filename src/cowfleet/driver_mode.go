@@ -8,6 +8,7 @@ import (
 
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/driverauth"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/models"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/notify"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -136,7 +137,8 @@ func (service *Service) SetDriverUnitMode(ctx context.Context, principal drivera
 		if err := tx.Create(&record).Error; err != nil {
 			return fmt.Errorf("audit %s: %w", auditUnit, err)
 		}
-		return nil
+		return service.publish(tx, notify.OfficeDriverUnitModeChanged, row.CPOID, driverID, row.ID,
+			models.JSONB{"unit_code": row.Code, "operating_mode": mode})
 	})
 	if err != nil {
 		return DriverUnitView{}, asAPIError(err)

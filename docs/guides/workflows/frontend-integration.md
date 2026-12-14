@@ -248,6 +248,20 @@ means no diagnostic evidence is retained, not a session error.
   it answers the same body as `GET /driver/unit`, and resending the current
   mode is harmless. Still handle every `409` (`zone_mode_not_ready`: the Zone
   cannot sell that mode yet). Leaving FIXED ends the FIXED spot.
+- CoW Driver app live messages: while signed in, keep one
+  `GET /api/v1/driver/realtime/stream` open (fetch streaming with the same
+  two headers; reconnect with `Last-Event-ID`). Frames are the Driver's own
+  messages (`driver.duty_ended`, `driver.unit_changed`, the 30-minute
+  `driver.charge_reminder` and `driver.location_reminder`, ...). A frame named
+  `push` with the same id carries a `title` and `body`: show it as a local
+  notification. On connect and after any message, reload `GET /driver/work`
+  and `GET /driver/unit`; the stream is a hint, REST is the truth. A new
+  connection without `Last-Event-ID` does not replay old messages.
+- CoW (CPO portal) live messages: the existing staff stream
+  `GET /api/v1/cpo/operations/realtime/stream` also carries the `driver.*`
+  and `cow.*` records (Driver shift started or ended, van charge or location
+  30 minutes old, ...); `data.driver_id` names the Driver. Ignore types you
+  do not show.
 - CoW (CPO portal) Driver onboarding: there is no application queue or
   review screen any more. "Add Driver" posts `POST /api/v1/cpo/cow/drivers`
   `{email, full_name, phone?, active?, inactive_reason?, profile?}` and gets

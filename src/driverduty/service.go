@@ -36,6 +36,7 @@ import (
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/constants"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/driverdocs"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/models"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/notify"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -98,6 +99,25 @@ type Service struct {
 	database  *gorm.DB
 	now       func() time.Time
 	documents *driverdocs.DocumentStore
+	// notifier publishes Driver and office messages; nil publishes nothing.
+	notifier *notify.Publisher
+}
+
+// WithNotifier makes the service publish Driver and office messages.
+func (service *Service) WithNotifier(notifier *notify.Publisher) *Service {
+	service.notifier = notifier
+	return service
+}
+
+// publish writes one catalogue message about a Driver inside tx. data always
+// carries driver_id, because the office stream does not show the event's
+// Driver scope.
+func (service *Service) publish(tx *gorm.DB, eventType string, cpoID, driverID uuid.UUID, resourceID string, data models.JSONB) error {
+	if data == nil {
+		data = models.JSONB{}
+	}
+	data["driver_id"] = driverID.String()
+	return service.notifier.Publish(tx, notify.Notice{Type: eventType, CPOID: cpoID, DriverID: &driverID, ResourceID: resourceID, Data: data})
 }
 
 func NewService(database *gorm.DB) *Service {

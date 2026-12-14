@@ -11,6 +11,7 @@ import (
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/auth"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cpopermissions"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/models"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/notify"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -171,13 +172,16 @@ func endUnitAssignmentTx(tx *gorm.DB, cpoID, unitID uuid.UUID, reason string, ac
 
 // EndDriverAssignmentsTx ends the Driver's live assignment, if any, inside the
 // caller's transaction. driverduty calls it when staff suspend a Driver; it
-// must run after the roster row lock.
-func EndDriverAssignmentsTx(tx *gorm.DB, cpoID, driverID, actor uuid.UUID, now time.Time) error {
+// must run after the roster row lock. It reports whether a Unit was taken off.
+func EndDriverAssignmentsTx(tx *gorm.DB, cpoID, driverID, actor uuid.UUID, now time.Time) (bool, error) {
 	row, found, err := lockLiveAssignment(tx, cpoID, "driver_id", driverID, "UPDATE")
 	if err != nil || !found {
-		return err
+		return false, err
 	}
-	return endAssignment(tx, &row, EndDriverSuspended, &actor, nil, now)
+	if err := endAssignment(tx, &row, EndDriverSuspended, &actor, nil, now); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 type assignmentDriverRow struct {
@@ -296,6 +300,9 @@ func (service *Service) AssignUnitDriver(ctx context.Context, principal auth.Pri
 		if err := writeAudit(tx, cpoID, principal.UserID, auditAssigned, auditUnit, unitID, assignmentAudit(row), now); err != nil {
 			return err
 		}
+		if err := service.publish(tx, notify.DriverUnitAssigned, cpoID, driverID, unitID, models.JSONB{"unit_code": unit.Code}); err != nil {
+			return err
+		}
 		views, err := assignmentViews(tx, cpoID, []assignmentRow{row})
 		if err != nil {
 			return err
@@ -352,6 +359,10 @@ func (service *Service) UnassignUnitDriver(ctx context.Context, principal auth.P
 			return err
 		}
 		if err := writeAudit(tx, cpoID, principal.UserID, auditUnassigned, auditUnit, unitID, assignmentAudit(row), now); err != nil {
+			return err
+		}
+		if err := service.publish(tx, notify.DriverUnitUnassigned, cpoID, row.DriverID, unitID,
+			models.JSONB{"unit_code": unit.Code, "end_reason": EndUnassigned}); err != nil {
 			return err
 		}
 		result = UnitDriverView{UnitID: unit.ID, UnitCode: unit.Code, UnitStatus: unit.Status}

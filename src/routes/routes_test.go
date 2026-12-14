@@ -25,6 +25,7 @@ import (
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/driverduty"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/integrations"
 	cmsmail "github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/mail"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/operationalrealtime"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/platformops"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/security"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/subscriptions"
@@ -469,6 +470,7 @@ func newCredentialRouteTestRouterWithLog(
 	}
 	dutyService := driverduty.NewService(nil)
 	RegisterDriverRoutes(router, driverAuthService, dutyService)
+	RegisterDriverStreamRoutes(router, driverAuthService, operationalrealtime.New(nil, config.Platform{}))
 	RegisterCPODutyRoutes(router, authService, dutyService)
 	fleetService := cowfleet.NewService(nil)
 	RegisterCPOFleetRoutes(router, authService, fleetService)
