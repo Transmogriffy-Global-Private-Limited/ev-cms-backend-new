@@ -31,8 +31,11 @@ DOWN refuses while any shift or policy exists, or any roster row was changed aft
 | POST | `/duty/start` (no body) | `DriverWork` | 409 `driver_not_approved`, `driver_suspended`, `duty_already_active` |
 | POST | `/duty/end` (no body) | `DriverWork` | 409 `duty_not_active` |
 | GET | `/duty/history?limit&cursor` | `DriverDutyPage`, newest first | 400 `invalid_limit`, `invalid_cursor` |
+| GET | `/realtime/stream?after_id` | SSE: the Driver's own messages, each followed by a `push` frame when it has one (`realtime/operational-events.md`); no cursor = from now | 400 `invalid_event_query`, 401, 403 `cow_driver_unavailable` |
 
 `DriverWork.work_status` is NOT_APPROVED (no roster row: only an account left from the retired signup flow), ACTIVE or SUSPENDED; starting duty without a roster row answers `409 driver_not_approved`; `allowed_actions` is START_DUTY, END_DUTY or empty.
+
+The duty-limit worker (every 30 seconds) also sends the Driver `driver.duty_ending_soon` 15 minutes before `auto_end_at` (once per shift) and, while on duty with an assigned Unit, `driver.charge_reminder` / `driver.location_reminder` when the Unit has had no battery / position reading from any source for 30 minutes (counted from the later of the last reading and the shift start), then every 30 minutes while it stays stale; the office gets `cow.unit_reading_stale` each time. A suspended Driver keeps a strict session, so the stream stays open and shows the suspension and the reinstatement.
 
 ## CPO staff service methods
 

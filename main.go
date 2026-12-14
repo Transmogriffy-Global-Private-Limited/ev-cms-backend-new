@@ -298,6 +298,7 @@ func run() error {
 	fleetService.SetLiveStatus(liveOperations)
 	pricingService := cowpricing.NewService(gormDB)
 	routes.RegisterDriverRoutes(httpRouter, driverAuthService, dutyService)
+	routes.RegisterDriverStreamRoutes(httpRouter, driverAuthService, operationalEvents)
 	routes.RegisterCPODutyRoutes(httpRouter, authService, dutyService)
 	routes.RegisterCPOFleetRoutes(httpRouter, authService, fleetService)
 	routes.RegisterCPOPricingRoutes(httpRouter, authService, pricingService)

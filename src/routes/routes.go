@@ -154,6 +154,15 @@ func RegisterDriverRoutes(router *gin.Engine, driverAuthService *driverauth.Serv
 	}
 }
 
+// RegisterDriverStreamRoutes mounts the Driver live stream
+// (GET /api/v1/driver/realtime/stream): the Driver's own CoW messages.
+func RegisterDriverStreamRoutes(router *gin.Engine, driverAuthService *driverauth.Service, feed driverduty.DriverFeed) {
+	if router == nil || driverAuthService == nil || feed == nil {
+		return
+	}
+	driverduty.RegisterDriverStream(router.Group("/api/v1/driver"), driverAuthService, feed)
+}
+
 // RegisterCPODutyRoutes mounts the CPO-side CoW Driver roster, duty, and
 // duty-policy routes under /api/v1/cpo/cow.
 func RegisterCPODutyRoutes(router *gin.Engine, authService *auth.Service, dutyService *driverduty.Service) {

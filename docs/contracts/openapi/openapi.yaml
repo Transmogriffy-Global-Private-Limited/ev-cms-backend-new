@@ -9991,6 +9991,38 @@ paths:
           description: "`cow_driver_unavailable` — CoW disabled, CPO no longer ACTIVE or Driver account not ACTIVE; or `cpo_app_id_mismatch`."
           content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
         "500": {$ref: "#/components/responses/InternalError"}
+  /api/v1/driver/realtime/stream:
+    get:
+      tags: [CoW Driver Duty]
+      operationId: streamDriverMessages
+      summary: Stream the Driver's own messages using SSE
+      description: |
+        Bearer-authenticated SSE with the CPO app-ID header; use fetch streaming (native EventSource cannot send the
+        headers). Each record is an OperationalEvent frame whose `event` is its type: `driver.duty_ended`,
+        `driver.duty_ending_soon`, `driver.account_suspended`, `driver.account_reinstated`, `driver.unit_assigned`,
+        `driver.unit_unassigned`, `driver.unit_changed`, `driver.mode_switch_changed`, `driver.fixed_spot_changed`,
+        `driver.charge_reminder` or `driver.location_reminder`. A message meant as a push message is followed by a second
+        frame named `push` with the same `id` whose data is `{event_id, type, title, body, resource_type, resource_id, data}`
+        (a short English title and line, no money, address or phone number); show it as a notification. With no
+        `after_id` or `Last-Event-ID` the stream starts from now; send the last handled id to resume. Delivery is at least
+        once: deduplicate by id. REST stays the truth: read GET /api/v1/driver/work and GET /api/v1/driver/unit on connect
+        and after a message. The server re-checks the session at each heartbeat and closes the stream when it is no longer
+        valid, after sending what is waiting.
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CPOAppIDHeader"
+        - $ref: "#/components/parameters/AfterID"
+      responses:
+        "200":
+          description: "text/event-stream of OperationalEvent frames and `push` frames."
+          content: {text/event-stream: {schema: {type: string}}}
+        "400": {$ref: "#/components/responses/InvalidRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403":
+          description: "`cow_driver_unavailable` — CoW disabled, CPO no longer ACTIVE or Driver account not ACTIVE; or `cpo_app_id_mismatch`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "500": {$ref: "#/components/responses/InternalError"}
   /api/v1/driver/duty/start:
     post:
       tags: [CoW Driver Duty]
