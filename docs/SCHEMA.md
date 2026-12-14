@@ -158,7 +158,7 @@ Migration files:
 | `Payment` | `payments` |
 | `AuditLog` | `audit_logs`; `cpo_id` is nullable for platform events |
 | CMS HAL charging consumer | `charging_start_intents`, `wallet_holds`, `hal_command_records`, `hal_fact_receipts`, `hal_charger_mappings`, `hal_charger_runtime`, `hal_connector_runtime`, and scheduler-only `charging_reconciliation_cursors` |
-| Durable operational notification | `operational_events`, scoped to a CPO and optionally a customer |
+| Durable operational notification | `operational_events`, scoped to a CPO and optionally a customer or a CoW Driver |
 
 ## Important Data Corrections
 
@@ -595,3 +595,7 @@ Additive append-only `cow_unit_fixed_spots`: `id`, `cpo_id`, `unit_id` (FK `(cpo
 ## CoW CPO-managed Driver onboarding (migration 000098)
 
 CPO staff create Drivers; Driver self-signup and the application flow are retired, but their tables (`cow_driver_signup_challenges`, `cow_driver_applications`, `cow_driver_application_events`, `cow_driver_documents`) are left untouched for a later cleanup. `cow_driver_workforce.application_id` became nullable, with `chk_cow_driver_workforce_origin`: a row without an application names its staff creator in `activated_by_user_id`. Additive `cow_driver_profiles` (PK `(cpo_id, driver_id)`, FK to `cow_driver_accounts`): optional legal name, date of birth, address (line 1 and 2, city, state, 6-digit PIN), emergency contact name and phone, driving experience (0 to 60), `version`, `updated_by_user_id`. Additive `cow_driver_labelled_documents` (FK `(cpo_id, driver_id)` to `cow_driver_accounts`): many per Driver, required free-text `label` (up to 100 characters), optional `doc_type` preset (DRIVING_LICENCE, EPIC, AADHAAR, PAN) whose number rules match the old documents but with the number optional, optional free-text `document_number` without a preset, optional `expiry_date`, Aadhaar `aadhaar_last4` only (never a full number); front file required, back optional, same encrypted-file columns and limits as `cow_driver_documents`; `uploaded_by_user_id`. Index `(cpo_id, driver_id, created_at DESC, id DESC)`. DOWN refuses once any staff-created roster row, profile or labelled document exists.
+
+## Operational event Driver scope (migration 000099)
+
+`operational_events` gains nullable `driver_id` (FK `(cpo_id, driver_id)` to `cow_driver_accounts`, so the Driver is always of the event's CPO) and partial index `ix_operational_events_driver_cursor` `(driver_id, id)` where set. The column is never serialized. A Driver-scoped event reaches a customer feed only when it is also scoped to that customer (see `contracts/realtime/operational-events.md`). DOWN drops the index, key and column.
