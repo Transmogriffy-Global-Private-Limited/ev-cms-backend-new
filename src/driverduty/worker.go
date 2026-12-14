@@ -25,7 +25,9 @@ type WorkerObserver interface {
 // RunDutyLimits ends shifts that must not stay open: past their deadline
 // (MAX_DURATION), Driver account no longer ACTIVE (ACCOUNT_INACTIVE), or CPO no
 // longer ACTIVE with CoW on (COW_UNAVAILABLE). Reads already hide an expired
-// shift; this makes the database say the same thing.
+// shift; this makes the database say the same thing. After each shift pass
+// it sends the shift-end warnings and stale reading reminders
+// (SweepNotices); a notice failure never stops the shift pass.
 func (service *Service) RunDutyLimits(ctx context.Context, interval time.Duration, observer WorkerObserver, instanceKey string) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
@@ -35,6 +37,9 @@ func (service *Service) RunDutyLimits(ctx context.Context, interval time.Duratio
 		}
 		if _, err := service.SweepDuty(ctx); err != nil && ctx.Err() == nil {
 			log.Printf("cow duty limit sweep failed: %v", err)
+		}
+		if _, err := service.SweepNotices(ctx); err != nil && ctx.Err() == nil {
+			log.Printf("cow duty notice sweep failed: %v", err)
 		}
 		select {
 		case <-ctx.Done():
