@@ -12,6 +12,7 @@ import (
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cowfleet"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cpopermissions"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/models"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/notify"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
@@ -327,6 +328,10 @@ func (service *Service) EndDriverDuty(ctx context.Context, principal auth.Princi
 			if err := bumpRoster(tx, roster, now); err != nil {
 				return err
 			}
+			if err := service.publish(tx, notify.DriverDutyEnded, roster.CPOID, roster.DriverID, session.ID.String(),
+				models.JSONB{"session_id": session.ID.String(), "end_reason": *session.EndReason}); err != nil {
+				return err
+			}
 			return writeAudit(tx, *roster, "COW_DRIVER_DUTY_ENDED", &actor, models.JSONB{
 				"session_id": session.ID.String(), "end_reason": EndStaff, "reason": *reason, "actor": "CPO_STAFF",
 			}, now)
@@ -355,11 +360,16 @@ func (service *Service) SuspendDriver(ctx context.Context, principal auth.Princi
 				details["ended_session_id"] = session.ID.String()
 			}
 			// A suspended Driver loses their Unit (end_reason DRIVER_SUSPENDED).
-			if err := cowfleet.EndDriverAssignmentsTx(tx, roster.CPOID, roster.DriverID, actor, now); err != nil {
+			unitRemoved, err := cowfleet.EndDriverAssignmentsTx(tx, roster.CPOID, roster.DriverID, actor, now)
+			if err != nil {
 				return err
 			}
 			roster.Status, roster.SuspendedAt, roster.SuspendedByUserID, roster.SuspensionReason = StatusSuspended, &now, &actor, reason
 			if err := bumpRoster(tx, roster, now); err != nil {
+				return err
+			}
+			if err := service.publish(tx, notify.DriverAccountSuspended, roster.CPOID, roster.DriverID, roster.DriverID.String(),
+				models.JSONB{"shift_ended": open, "unit_removed": unitRemoved}); err != nil {
 				return err
 			}
 			return writeAudit(tx, *roster, "COW_DRIVER_SUSPENDED", &actor, details, now)
@@ -380,6 +390,9 @@ func (service *Service) ReinstateDriver(ctx context.Context, principal auth.Prin
 			}
 			roster.Status, roster.SuspendedAt, roster.SuspendedByUserID, roster.SuspensionReason = StatusActive, nil, nil, nil
 			if err := bumpRoster(tx, roster, now); err != nil {
+				return err
+			}
+			if err := service.publish(tx, notify.DriverAccountReinstated, roster.CPOID, roster.DriverID, roster.DriverID.String(), nil); err != nil {
 				return err
 			}
 			return writeAudit(tx, *roster, "COW_DRIVER_REINSTATED", &actor, details, now)
@@ -407,6 +420,10 @@ func (service *Service) SetDriverModeSwitch(ctx context.Context, principal auth.
 			actor := principal.UserID
 			roster.ModeSwitchAllowed, roster.ModeSwitchChangedAt, roster.ModeSwitchChangedByUserID = allowed, &now, &actor
 			if err := bumpRoster(tx, roster, now); err != nil {
+				return err
+			}
+			if err := service.publish(tx, notify.DriverModeSwitchChanged, roster.CPOID, roster.DriverID, roster.DriverID.String(),
+				models.JSONB{"mode_switch_allowed": allowed}); err != nil {
 				return err
 			}
 			return writeAudit(tx, *roster, "COW_DRIVER_MODE_SWITCH_CHANGED", &actor, models.JSONB{

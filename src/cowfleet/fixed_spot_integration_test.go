@@ -9,6 +9,7 @@ import (
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/constants"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cpopermissions"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/driverauth"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/models"
 	"github.com/google/uuid"
 )
 
@@ -232,6 +233,24 @@ func TestOfficeFixedSpotPostgres(t *testing.T) {
 	must(f.service.ClearUnitFixedSpotByStaff(ctx, operator, w.unit.ID, FixedSpotClearRequest{Reason: "Wrong place"}))(t)
 	if spot := f.driverSpot(w); spot != nil {
 		t.Fatalf("office clear of driver spot left %+v", spot)
+	}
+	// Messages: the Driver hears about office spots, the office about
+	// Driver spots; each names the Unit and the Driver, never staff text.
+	var messages []models.OperationalEvent
+	if err := f.database.Where("driver_id = ? AND event_type IN ?", w.driver.DriverID,
+		[]string{"driver.fixed_spot_changed", "cow.driver_fixed_spot_changed"}).Order("id").Find(&messages).Error; err != nil {
+		t.Fatal(err)
+	}
+	var trail []string
+	for _, message := range messages {
+		if message.ResourceID != w.unit.ID.String() || message.Data["unit_id"] != w.unit.ID.String() || message.Data["driver_id"] != w.driver.DriverID.String() || message.Data["reason"] != nil {
+			t.Fatalf("message = %+v", message)
+		}
+		trail = append(trail, message.EventType+":"+message.Data["action"].(string))
+	}
+	if got := strings.Join(trail, ","); got != "cow.driver_fixed_spot_changed:SET,driver.fixed_spot_changed:SET,driver.fixed_spot_changed:SET,"+
+		"driver.fixed_spot_changed:CLEAR,cow.driver_fixed_spot_changed:SET,driver.fixed_spot_changed:CLEAR" {
+		t.Fatalf("spot messages = %s", got)
 	}
 
 	// The office needs an assigned Driver on duty.

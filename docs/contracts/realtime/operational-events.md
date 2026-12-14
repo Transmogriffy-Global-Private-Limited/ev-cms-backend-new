@@ -117,6 +117,17 @@ Current event types:
 | `charger.live_state_changed` | `CHARGER` | tenant-wide, customer-visible |
 | `connector.live_state_changed` | `CONNECTOR` | tenant-wide, customer-visible |
 | `charger.operation_changed` | `CHARGER_OPERATION` | tenant-wide, staff-only |
+| `driver.duty_ended` | `COW_DRIVER_DUTY_SESSION` | one Driver; `data.end_reason` is `STAFF`, `SUSPENDED`, `MAX_DURATION`, `COW_UNAVAILABLE` or `ACCOUNT_INACTIVE` (never sent for the Driver's own end) |
+| `driver.account_suspended`, `driver.account_reinstated`, `driver.mode_switch_changed` | `COW_DRIVER` | one Driver; suspension carries `shift_ended` and `unit_removed`, the switch `mode_switch_allowed` |
+| `driver.unit_assigned`, `driver.unit_unassigned`, `driver.unit_changed`, `driver.fixed_spot_changed` | `COW_UNIT` | the Unit's Driver; staff changes only. `driver.unit_changed` carries `change` (`ZONE_ASSIGNED`, `ZONE_UNASSIGNED`, `STATUS_CHANGED`, `RETIRED`), `status`, `operating_mode`, `zone_id`; the spot message `action` (`SET`, `CLEAR`) and `by` (`OFFICE`) |
+| `cow.driver_duty_changed` | `COW_DRIVER_DUTY_SESSION` | one Driver, staff-only: the Driver started or ended a shift (`state`) |
+| `cow.driver_unit_mode_changed`, `cow.driver_fixed_spot_changed` | `COW_UNIT` | one Driver, staff-only: the Driver switched the Unit's mode or set or cleared its spot |
+
+Every CoW record's `data` carries `driver_id` (and `unit_id` for Unit
+records), because the Driver scope itself is not serialized. Records never
+carry text typed by staff (reasons, notes), money, addresses or phone
+numbers; the REST resources stay the truth. They are written in the same
+transaction as the change they describe.
 
 `charging.telemetry_changed` is
 emitted only after a newer accepted `transaction.soc` projection and uses the

@@ -8,6 +8,7 @@ import (
 
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/constants"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/models"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/notify"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
@@ -122,6 +123,10 @@ func (service *Service) sweepOne(ctx context.Context, candidate sweepCandidate) 
 			return err
 		}
 		if err := bumpRoster(tx, &roster, now); err != nil {
+			return err
+		}
+		if err := service.publish(tx, notify.DriverDutyEnded, candidate.CPOID, candidate.DriverID, session.ID.String(),
+			models.JSONB{"session_id": session.ID.String(), "end_reason": *session.EndReason}); err != nil {
 			return err
 		}
 		done = true

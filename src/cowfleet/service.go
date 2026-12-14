@@ -37,6 +37,7 @@ import (
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cow"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/liveops"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/models"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/notify"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
 	"gorm.io/gorm"
@@ -85,6 +86,37 @@ type Service struct {
 	// live is the HAL live charger state for the FIXED-duty view's connector
 	// status (SetLiveStatus); nil shows UNKNOWN.
 	live *liveops.Service
+	// notifier publishes Driver and office messages; nil publishes nothing.
+	notifier *notify.Publisher
+}
+
+// WithNotifier makes the service publish Driver and office messages.
+func (service *Service) WithNotifier(notifier *notify.Publisher) *Service {
+	service.notifier = notifier
+	return service
+}
+
+// publish writes one catalogue message about a Driver and a Unit inside tx.
+// data always carries driver_id and unit_id, because the office stream does
+// not show the event's Driver scope.
+func (service *Service) publish(tx *gorm.DB, eventType string, cpoID, driverID, unitID uuid.UUID, data models.JSONB) error {
+	if data == nil {
+		data = models.JSONB{}
+	}
+	data["driver_id"], data["unit_id"] = driverID.String(), unitID.String()
+	return service.notifier.Publish(tx, notify.Notice{Type: eventType, CPOID: cpoID, DriverID: &driverID, ResourceID: unitID.String(), Data: data})
+}
+
+// liveDriverID returns the Driver currently assigned to a Unit, if any.
+func liveDriverID(tx *gorm.DB, cpoID, unitID uuid.UUID) (*uuid.UUID, error) {
+	var rows []assignmentRow
+	if err := tx.Select("driver_id").Where("cpo_id = ? AND unit_id = ? AND ended_at IS NULL", cpoID, unitID).Find(&rows).Error; err != nil {
+		return nil, fmt.Errorf("load unit driver: %w", err)
+	}
+	if len(rows) != 1 {
+		return nil, nil
+	}
+	return &rows[0].DriverID, nil
 }
 
 func NewService(database *gorm.DB) *Service {

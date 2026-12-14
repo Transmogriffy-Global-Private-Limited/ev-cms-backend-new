@@ -92,6 +92,17 @@ func TestDriverModeSwitchPostgres(t *testing.T) {
 	if last.Change != UnitChangeMode || *last.OperatingMode != ModeRoaming || last.ChangedByUserID != nil || *last.ChangedByDriverID != w.driver.DriverID {
 		t.Fatalf("history = %+v", last)
 	}
+	var modeMessages []struct {
+		ResourceID string
+		Mode       string
+	}
+	if err := f.database.Raw(`SELECT resource_id, data->>'operating_mode' AS mode FROM operational_events
+        WHERE driver_id = ? AND event_type = 'cow.driver_unit_mode_changed' ORDER BY id`, w.driver.DriverID).Scan(&modeMessages).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(modeMessages) != 1 || modeMessages[0].ResourceID != w.unit.ID.String() || modeMessages[0].Mode != ModeRoaming {
+		t.Fatalf("office mode messages = %+v", modeMessages)
+	}
 	unit := must(f.service.GetUnit(ctx, w.tn.owner, w.unit.ID))(t)
 	if unit.UpdatedByUserID != nil || unit.UpdatedByDriverID == nil || *unit.UpdatedByDriverID != w.driver.DriverID ||
 		*unit.ZoneAssignedByUserID != w.tn.owner.UserID || *unit.OperatingMode != ModeRoaming {

@@ -26,6 +26,7 @@ import (
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/invoice"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/liveops"
 	cmsmail "github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/mail"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/notify"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/operationalrealtime"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/platformops"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/routes"
@@ -281,7 +282,8 @@ func run() error {
 		cfg.LogLevel == config.LogLevelDebug,
 		superadminService,
 	)
-	dutyService := driverduty.NewService(gormDB)
+	notifier := notify.New(operationalEvents)
+	dutyService := driverduty.NewService(gormDB).WithNotifier(notifier)
 	if len(cfg.DriverDocuments.Key) > 0 {
 		documentStore, err := driverdocs.NewDocumentStore(cfg.DriverDocuments.StorageRoot, cfg.DriverDocuments.KeyID, cfg.DriverDocuments.Key)
 		if err != nil {
@@ -292,7 +294,7 @@ func run() error {
 		log.Printf("DRIVER_DOCUMENT_ENCRYPTION_KEY_B64 is not set; CoW Driver document uploads are disabled")
 	}
 	go dutyService.RunDutyLimits(ctx, 30*time.Second, platformService, dutyLimitInstanceKey)
-	fleetService := cowfleet.NewService(gormDB)
+	fleetService := cowfleet.NewService(gormDB).WithNotifier(notifier)
 	fleetService.SetLiveStatus(liveOperations)
 	pricingService := cowpricing.NewService(gormDB)
 	routes.RegisterDriverRoutes(httpRouter, driverAuthService, dutyService)

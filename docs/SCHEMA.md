@@ -599,3 +599,7 @@ CPO staff create Drivers; Driver self-signup and the application flow are retire
 ## Operational event Driver scope (migration 000099)
 
 `operational_events` gains nullable `driver_id` (FK `(cpo_id, driver_id)` to `cow_driver_accounts`, so the Driver is always of the event's CPO) and partial index `ix_operational_events_driver_cursor` `(driver_id, id)` where set. The column is never serialized. A Driver-scoped event reaches a customer feed only when it is also scoped to that customer (see `contracts/realtime/operational-events.md`). DOWN drops the index, key and column.
+
+## CoW Driver notice marks (migration 000100)
+
+`cow_driver_duty_sessions` gains three nullable `timestamptz` columns written only by the duty-limit worker: `end_warning_sent_at` (the 15-minute shift-end warning, once per shift), `charge_reminded_at` and `location_reminded_at` (last stale van charge or location reminder, so a reminder repeats at most every 30 minutes). NULL means never sent. DOWN drops them.
