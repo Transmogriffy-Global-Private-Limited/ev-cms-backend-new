@@ -20,9 +20,12 @@ type PlatformEvent struct {
 // OperationalEvent is a durable, scope-filtered notification of already
 // committed HAL-derived CMS projection state. REST projections remain truth.
 type OperationalEvent struct {
-	ID           int64      `gorm:"primaryKey;autoIncrement" json:"id"`
-	CPOID        uuid.UUID  `gorm:"type:uuid;not null;index" json:"cpo_id"`
-	CustomerID   *uuid.UUID `gorm:"type:uuid;index" json:"customer_id,omitempty"`
+	ID         int64      `gorm:"primaryKey;autoIncrement" json:"id"`
+	CPOID      uuid.UUID  `gorm:"type:uuid;not null;index" json:"cpo_id"`
+	CustomerID *uuid.UUID `gorm:"type:uuid;index" json:"customer_id,omitempty"`
+	// DriverID scopes an event to one CoW Driver. It is never serialized:
+	// the published event shape is unchanged.
+	DriverID     *uuid.UUID `gorm:"type:uuid" json:"-"`
 	EventType    string     `gorm:"type:varchar(150);not null;index" json:"type"`
 	ResourceType string     `gorm:"type:varchar(100);not null" json:"resource_type"`
 	ResourceID   string     `gorm:"type:varchar(255);not null" json:"resource_id"`

@@ -67,9 +67,14 @@ func (service *Service) StreamTiming() (time.Duration, time.Duration, int) {
 	return poll, heartbeat, batchSize
 }
 
+// Input scopes an event. CustomerID names the one customer who may see it;
+// DriverID names the one CoW Driver it concerns. Both stay unset for a
+// tenant-wide event, which customers see only when its type is on the
+// customer allow-list (charger and connector availability).
 type Input struct {
 	CPOID                          uuid.UUID
 	CustomerID                     *uuid.UUID
+	DriverID                       *uuid.UUID
 	Type, ResourceType, ResourceID string
 	Data                           models.JSONB
 }
@@ -105,7 +110,7 @@ func (service *Service) Emit(tx *gorm.DB, input Input) (models.OperationalEvent,
 	if data == nil {
 		data = models.JSONB{}
 	}
-	record := models.OperationalEvent{CPOID: input.CPOID, CustomerID: input.CustomerID, EventType: input.Type, ResourceType: input.ResourceType, ResourceID: input.ResourceID, Data: data, OccurredAt: now, ExpiresAt: now.Add(service.retention)}
+	record := models.OperationalEvent{CPOID: input.CPOID, CustomerID: input.CustomerID, DriverID: input.DriverID, EventType: input.Type, ResourceType: input.ResourceType, ResourceID: input.ResourceID, Data: data, OccurredAt: now, ExpiresAt: now.Add(service.retention)}
 	if err := tx.Create(&record).Error; err != nil {
 		return models.OperationalEvent{}, fmt.Errorf("store operational event: %w", err)
 	}
@@ -186,9 +191,10 @@ func (service *Service) LatestCPOChargerAvailabilityEventID(ctx context.Context,
 }
 
 // LatestCPOChargeabilityEventID intentionally watches every retained CPO
-// operational event. Chargeability has commercial, inventory, wallet, and
-// session dependencies in addition to live OCPP state; event payloads merely
-// wake a fresh projection and are never exposed or treated as authority.
+// operational event, Driver and staff events included. Chargeability has
+// commercial, inventory, wallet, session and CoW duty dependencies in
+// addition to live OCPP state; event payloads merely wake a fresh projection
+// and are never exposed or treated as authority.
 func (service *Service) LatestCPOChargeabilityEventID(ctx context.Context, cpoID uuid.UUID) (int64, error) {
 	if cpoID == uuid.Nil {
 		return 0, fmt.Errorf("CPO ID is required")
@@ -246,6 +252,10 @@ func (service *Service) ListCPOChargerAvailabilityEvents(ctx context.Context, cp
 	return pageOperationalEvents(query, after, limit)
 }
 
+// ListCustomer is the User App general feed. It is an allow-list: the
+// customer's own events plus tenant-wide charger and connector availability.
+// Every other tenant-wide event (staff charger operations, Driver events,
+// anything added later) stays out unless it is added here on purpose.
 func (service *Service) ListCustomer(ctx context.Context, cpoID, customerID uuid.UUID, after int64, limit int) (Page, error) {
 	return service.list(ctx, cpoID, &customerID, after, limit, "", nil)
 }
@@ -283,7 +293,10 @@ func (service *Service) list(ctx context.Context, cpoID uuid.UUID, customerID *u
 	now := service.now()
 	query := service.database.WithContext(ctx).Where("cpo_id = ? AND id > ? AND expires_at > ?", cpoID, after, now)
 	if customerID != nil {
-		query = query.Where("customer_id IS NULL OR customer_id = ?", *customerID)
+		query = query.Where(`customer_id = ? OR (customer_id IS NULL AND driver_id IS NULL AND
+			((resource_type = ? AND event_type IN ?) OR (resource_type = ? AND event_type IN ?)))`,
+			*customerID, chargerResourceType, chargerLiveStateEventTypes,
+			connectorResourceType, connectorLiveStateEventTypes)
 	}
 	if resourceType != "" {
 		query = query.Where("resource_type = ?", resourceType)

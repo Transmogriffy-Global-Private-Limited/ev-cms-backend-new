@@ -10,12 +10,12 @@ for it.
 ## Today
 
 - No push code, no device-token table, no push provider library.
-- `operational_events` is scoped by `cpo_id` and an optional `customer_id`;
-  there is no Driver scope. `ListCustomer` returns every event where
-  `customer_id IS NULL OR customer_id = <me>`, so any CPO-wide event reaches
-  every customer of that CPO. Today those are only charger, connector and
-  charger-operation events. The chargeability stream wakes on every CPO
-  event.
+- `operational_events` is scoped by `cpo_id`, an optional `customer_id` and
+  an optional `driver_id` (migration `000099`, never serialized). The User
+  App general feed is an allow-list (own events plus charger and connector
+  availability), so Driver and staff events never reach customers. The
+  chargeability stream wakes on every CPO event, Driver events included
+  (it only re-checks; nothing from the event is shown).
 - Customer and CPO staff SSE streams exist (database polling, heartbeat that
   re-checks the token, `Last-Event-ID` replay, REST is the truth). There is no
   Driver stream. CoW packages (`cowfleet`, `driverduty`,
@@ -48,8 +48,8 @@ for it.
   deleted on logout, revoke, expiry or a dead-token answer.
   `notification_outbox`: recipient, type, resource ids, title, body,
   priority, collapse key, expiry, status, attempts, next try, last error.
-  `operational_events` gains `driver_id` (nullable) and `staff_only`; customer
-  feeds and the chargeability watermark exclude both.
+  `operational_events` has `driver_id` (nullable, slice N1); customer feeds
+  are an allow-list, so Driver and office events never reach customers.
 - **Offers.** High priority, expiry = seconds left on the 2-minute offer, a
   collapse key per booking so "withdrawn" replaces "new offer". Accepting
   re-checks the offer on the server. On Android the on-duty foreground
@@ -149,7 +149,7 @@ A van with no battery reading for 30 minutes is hidden from the ROAMING list
 
 | # | Prerequisite | Status |
 | --- | --- | --- |
-| P1 | Customer feed must not receive Driver or staff events | Not in place; slice N1 fixes it before any CoW event |
+| P1 | Customer feed must not receive Driver or staff events | Built by slice N1 |
 | P2 | Firebase decision | Not decided; blocks only N4 |
 | P3 | Apple Developer Program (USD 99 a year, INR price shown only in the Apple Developer app) | Not in place; needed only for iPhone push |
 | P4 | App work: register tokens, handle taps, keep Driver SSE open | Owner passes the contract and client guide to the app developer |
@@ -163,9 +163,11 @@ A van with no battery reading for 30 minutes is hidden from the ROAMING list
 ## Slices
 
 1. **F1** van charge on FIXED listings (no migration, operations unchanged).
-2. **N1** event scope: migration `000099_operational_event_scope`
-   (`driver_id`, `staff_only`); customer feeds and the chargeability watermark
-   exclude them. No visible change.
+2. **N1** event scope (built): migration `000099_operational_event_driver_scope`
+   adds `driver_id`; the customer general feed became an allow-list, command
+   events name their owning customer, office charger operations are
+   staff-only. The chargeability wake-up keeps every event (owner, 2026-12-14),
+   so a Driver event can refresh van chargeability sooner; it shows nothing.
 3. **N2** notification core: migration `000100_notifications`
    (`notification_devices`, `notification_outbox`, last-reminder time on
    `cow_driver_duty_sessions`), `src/notify/` (`Publish`, `PushSender`,
@@ -187,9 +189,9 @@ notification core is built (2026-12-14).
 
 | # | Risk | Guard |
 | --- | --- | --- |
-| R1 | Driver or staff events leak into customer streams | N1 first; tests that Driver-scoped and staff-only events never reach `ListCustomer`, the live-session stream or chargeability |
+| R1 | Driver or staff events leak into customer streams | N1 allow-list; test that Driver-scoped and staff-only events never reach `ListCustomer` (the live-session and charger streams already filter by type) |
 | R2 | Customers lose charger and connector live updates | Test they still arrive exactly as before |
-| R3 | Chargeability refreshes on CoW events | Watermark excludes Driver and staff-only rows |
+| R3 | Chargeability refreshes on CoW events | Intended (owner, 2026-12-14): it only re-checks and sends a picture when something changed |
 | R4 | A business action fails because notifying failed | `Publish` only inserts rows; sending is in the worker |
 | R5 | Duplicate or late pushes | At-least-once; collapse key, expiry, app reloads REST |
 | R6 | Push to a logged-out phone | Device row deleted with its session |

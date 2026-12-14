@@ -66,10 +66,18 @@ func (service *Service) emitOperationalFact(tx *gorm.DB, factType string, payloa
 			return nil
 		}
 		var command models.HALCommandRecord
-		if err := tx.Select("cpo_id").First(&command, "cms_command_id = ?", commandID).Error; err != nil {
+		if err := tx.Select("cpo_id", "start_intent_id", "charging_session_id").First(&command, "cms_command_id = ?", commandID).Error; err != nil {
 			return err
 		}
 		input.CPOID = command.CPOID
+		// A command event reaches only the customer who owns the command.
+		// Without an owner it stays staff-only (customer feeds are an
+		// allow-list), never tenant-wide.
+		owner, err := commandOwningCustomer(tx, command)
+		if err != nil {
+			return err
+		}
+		input.CustomerID = owner
 		input.Type, input.ResourceType, input.ResourceID = "charging.command_changed", "HAL_COMMAND", commandID.String()
 	case "charger.connection.updated":
 		if !hasCPO {
@@ -126,6 +134,26 @@ func (service *Service) emitOperationalFact(tx *gorm.DB, factType string, payloa
 	}
 	_, err := service.operationalEvents.Emit(tx, input)
 	return err
+}
+
+// commandOwningCustomer names the customer whose start intent (START) or
+// charging session (STOP) the command belongs to, in the command's CPO.
+func commandOwningCustomer(tx *gorm.DB, command models.HALCommandRecord) (*uuid.UUID, error) {
+	var owners []uuid.UUID
+	switch {
+	case command.StartIntentID != nil:
+		if err := tx.Model(&models.ChargingStartIntent{}).Where("id = ? AND cpo_id = ?", *command.StartIntentID, command.CPOID).Limit(1).Pluck("customer_id", &owners).Error; err != nil {
+			return nil, err
+		}
+	case command.ChargingSessionID != nil:
+		if err := tx.Model(&models.ChargingSession{}).Where("id = ? AND cpo_id = ?", *command.ChargingSessionID, command.CPOID).Limit(1).Pluck("customer_id", &owners).Error; err != nil {
+			return nil, err
+		}
+	}
+	if len(owners) == 0 || owners[0] == uuid.Nil {
+		return nil, nil
+	}
+	return &owners[0], nil
 }
 
 // chargingSessionOperationalEvent keeps transaction invalidation correlation

@@ -98,12 +98,27 @@ live evidence returns the corresponding `*_STATE_UNKNOWN` or `*_STALE` reason.
 }
 ```
 
-`customer_id` is present only on customer-scoped stored records. CPO consumers
-receive their tenant's safe records; a customer receives its own records plus
-safe charger/connector availability changes for the tenant. Current event
-types are `charging.command_changed`, `charger.live_state_changed`,
-`connector.live_state_changed`, `charging.session_changed`, and
-`charging.meter_changed`, plus `charging.telemetry_changed`. The latter is
+`customer_id` is present only on customer-scoped stored records. CPO and
+Platform consumers receive every record of the tenant. The User App general
+feed is an allow-list: a customer receives only records scoped to itself plus
+tenant-wide `charger.live_state_changed` and `connector.live_state_changed`.
+Every other tenant-wide record (staff charger operations, CoW Driver records,
+any type added later) is never returned to a customer unless it is added to
+that allow-list on purpose. A record may also be scoped to one CoW Driver of
+the CPO; that scope is stored but not serialized, and a record scoped to a Driver
+reaches a customer only if it is also scoped to that customer.
+
+Current event types:
+
+| Type | Resource | Scope |
+| --- | --- | --- |
+| `charging.session_changed`, `charging.meter_changed`, `charging.telemetry_changed` | `CHARGING_SESSION` | the session's customer |
+| `charging.command_changed` | `HAL_COMMAND` | the customer who owns the command (start intent or session); staff-only when no owner is found |
+| `charger.live_state_changed` | `CHARGER` | tenant-wide, customer-visible |
+| `connector.live_state_changed` | `CONNECTOR` | tenant-wide, customer-visible |
+| `charger.operation_changed` | `CHARGER_OPERATION` | tenant-wide, staff-only |
+
+`charging.telemetry_changed` is
 emitted only after a newer accepted `transaction.soc` projection and uses the
 same materialized-session resource identity and REST recovery path, so a
 SoC-only update invalidates the live detail without depending on
