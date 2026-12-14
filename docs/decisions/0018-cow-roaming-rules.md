@@ -2,8 +2,9 @@
 
 Status: Accepted by the owner on 2026-12-07. Booking, matching and quote
 rules revised by the owner on 2026-12-09 (rules 3, 5 to 11, 13, 14, 17 and
-25 to 31). Not built yet: ROAMING code starts after the Driver mode-toggle
-slice. Values marked "CPO setting" are typed in by the CPO. Never invent slab,
+25 to 31). Rules 5 (slots note), 9 and 20 revised by the company admins on
+2026-12-14. The ROAMING booking code is not built yet (the Driver mode
+switch it waited for is live). Values marked "CPO setting" are typed in by the CPO. Never invent slab,
 fee or tax values.
 
 ## Terms
@@ -72,6 +73,9 @@ routes since 2026-12-09). See `contracts/api/cow-fixed-charging.md`.
    maps provider is down or finds no route, no van list and no quote are
    shown; a distance is never guessed. ROAMING offers no TIME limit, so every
    ROAMING cap is a Wh cap.
+   Note (company admins, 2026-12-14): scheduled arrival-window slots come
+   after ROAMING v1 is live (`plans/roaming-slots.md`). v1 keeps the slot
+   seams S1 to S9 from that plan.
 6. Matching: the customer picks one van from a list (owner, 2026-12-09; this
    replaces the automatic broadcast). The list shows every eligible Unit in
    the booking's Zone. A Unit is eligible when:
@@ -96,10 +100,12 @@ routes since 2026-12-09). See `contracts/api/cow-fixed-charging.md`.
    that van for this booking. The customer may pick again any number of
    times, free.
 9. CPO staff keep a manual assign and reassign override as an office
-   fallback. A Driver who declines or ignores an offer gets no penalty. A
-   Driver cancel before confirming returns the customer to the list, free.
-   Nearest-first is deliberate (van fuel economics): there is no fairness
-   rule, and offers are logged per Driver.
+   fallback. A Driver who declines or ignores an offer gets no penalty.
+   Declining takes one tap; a reason is optional (company admins,
+   2026-12-14). The office sees per-Driver counts of declined and missed
+   offers. A Driver cancel before confirming returns the customer to the
+   list, free. Nearest-first is deliberate (van fuel economics): there is no
+   fairness rule, and offers are logged per Driver.
 
 ## Arrival, cancel and no-show
 
@@ -174,8 +180,10 @@ routes since 2026-12-09). See `contracts/api/cow-fixed-charging.md`.
     guard: above the hold, energy over the charger's `max_power_kw` x session
     hours x 1.10 is not debited and stays RECONCILIATION_REQUIRED (no check
     when `max_power_kw` is 0).
-20. No GST on fees charged when no energy was supplied (no-show, cancel). The
-    CA must confirm this before go-live.
+20. GST at the Zone's charging rate is added to every fee charged when no
+    energy was supplied: the en-route cancel (rule 11), and the no-show, the
+    cancel after arrival and the customer-side cannot-charge (rule 13)
+    (company admins, 2026-12-14).
 
 ## Stuck sessions (all chargers)
 

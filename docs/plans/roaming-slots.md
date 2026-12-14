@@ -3,8 +3,7 @@
 Status: direction decided by the owner on 2026-12-11. Nothing here is built.
 Scheduled slots ship in **ROAMING v2**, after dynamic ROAMING v1 is live.
 ROAMING v1 must keep the seams below so v2 adds code instead of rewriting
-v1. ADR 0018 rule 5 ("now only") stays as is until the ROAMING plan commit
-adds a note pointing here.
+v1. ADR 0018 rule 5 ("now only") carries a note pointing here.
 
 ## Decided (2026-12-11)
 
@@ -14,7 +13,9 @@ adds a note pointing here.
 - Rejected: picking a specific van for a later time, and exact-time slots.
   Their battery, Driver, Zone and earlier job at that time are unknown.
 - The detailed slot rules below are settled at v2, with real data.
-- ROAMING v1 keeps seams S1 to S8.
+- ROAMING v1 keeps seams S1 to S9.
+- Confirmed by the company admins on 2026-12-14: slots are built after
+  ROAMING v1 is live.
 
 ## Seams ROAMING v1 must keep
 
@@ -28,9 +29,10 @@ adds a note pointing here.
 | S6 | Van eligibility (rule 6) is one function used by the van list, the re-check on tap and manual assign. "Open booking" for `unit_busy` (rule 2) has one definition. | v2 adds the slot exclusions (van picked for a slot, shield) in one place. |
 | S7 | Every timed step (2-minute offer timeout, no-show, auto-cancel) is run by a worker that claims due rows, not by timers inside a request. | The v2 van pick before the window is one more kind of due row. |
 | S8 | API docs say clients must accept unknown booking and assignment status values. Booking responses carry `kind` and a nullable `window` from v1. | New v2 statuses do not break the customer app, Driver app, CPO frontend or CPO routes. |
+| S9 | The van assignment row records how the van was given (v1: the customer's pick, or the office's manual assign, rule 9). | v2 gives vans in more ways; rules and reports tell them apart without a table reshape. |
 
-S1, S2, S3 and S7 are needed by v1 in some form anyway; S4, S5 and S8 are
-small additions (estimate, not measured).
+S1, S2, S3 and S7 are needed by v1 in some form anyway; S4, S5, S8 and S9
+are small additions (estimate, not measured).
 
 ## Not in v1
 
