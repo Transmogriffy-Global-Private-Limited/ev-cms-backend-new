@@ -2890,7 +2890,7 @@ Errors include field-specific `400 invalid_*` (such as `invalid_price_per_unit`,
 `invalid_tariff_type`, `invalid_price_type` and `invalid_units`),
 `400 unsupported_tariff_pricing`, relation-specific `404` responses
 (`hub_not_found`, `charger_not_found`, `user_group_not_found`,
-`tariff_not_found`), `409 tariff_in_use` for a history-protected delete, `409 tariff_conflict`, `409 tariff_temporal_conflict`, and, for a
+`tariff_not_found`), `409 tariff_in_use` for a history-protected delete, `409 tariff_temporal_conflict`, and, for a
 published Hub floor violation, `409 hub_tariff_root_required`.
 
 Each scoped `GET` collection returns bounded keyset pages:

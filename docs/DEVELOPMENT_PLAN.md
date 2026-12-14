@@ -30,7 +30,7 @@ accessing another CPO's data.
 
 - Go modular monolith on Gin, GORM and PostgreSQL (durable source of truth).
 - Explicit, immutable, versioned SQL migrations (`db/migrations/`, through
-  `000096`).
+  `000098`).
 - Source-controlled CPO permission catalog with role defaults and auditable
   per-membership `ALLOW`/`DENY` overrides; `DENY` wins.
 - Loopback-only listener by default.
@@ -70,7 +70,7 @@ All of the following is on `main` and live on the VPS2 development server.
 | Charging | Customer start/stop through the HAL (one open session per customer account; HAL re-sends an `AMBIGUOUS` stop on reconnect and a stop the charger rejected), durable start intents, sessions, stuck-session auto-close after the CPO timeout (default 30 minutes) and manual close by customer or CPO staff, settlement (a charge above the wallet hold is debited in full; the wallet may go negative), live sessions, chargeability, charger operations with durable dispatch recovery, charging trace, invoices | `integrations/cpo-hal-operational-capability-manual.md`, `integrations/charger-operation-recovery.md`, `contracts/realtime/operational-events.md` |
 | Customer app | CPO-scoped signup/login, profile, vehicles, discovery, favourites, price display, wallet and Razorpay recharge, charging, history, invoices, ratings, support with the owning CPO | `contracts/api/administrative-http-api.md`, `guides/workflows/app-user-authentication.md`, `guides/workflows/customer-cpo-support.md` |
 | CoW foundation | Module grant and permissions, saved service addresses, vehicle compatibility, commercial add-on records | `contracts/api/cow-module-entitlement.md`, `cow-customer-service-addresses.md`, `cow-customer-vehicle-compatibility.md`, `cow-commercial-addon-foundation.md` |
-| CoW Drivers | Driver login and password recovery; CPO staff create Drivers, keep details and labelled documents, set active/inactive; roster and duty (worker `cow-duty-limit`) | `contracts/api/cow-driver-authentication.md`, `cow-driver-duty.md` |
+| CoW Drivers | Driver login and password recovery; CPO staff create Drivers, keep details and labelled documents, set active/inactive; roster and duty (worker `cow-duty-limit`); a Driver on duty switches their own Unit between FIXED and ROAMING unless the office turned that Driver's toggle off | `contracts/api/cow-driver-authentication.md`, `cow-driver-duty.md` |
 | CoW fleet | Zones, vans, Units, Unit GPS/battery readings, Driver-to-Unit assignment, Zone pricing and Roaming policy, charger usage scope | `contracts/api/cow-fleet-zones.md`, `cow-unit-telemetry.md`, `cow-unit-driver-assignment.md`, `cow-zone-pricing.md`, `charger-usage-scope.md` |
 | CoW charging | Customer CoW availability; FIXED-mode charging through the normal start route; FIXED spot set by the Driver (CPO staff as backup), nearby FIXED vans for customers, CPO "Units on FIXED duty" view | `contracts/api/cow-customer-availability.md`, `cow-fixed-charging.md` |
 | Delivery | CI on every push to `main`, `anubhab-work` and the CPO API branch (build, vet, docs, migrations, PG19/PG17 tests); VPS2 deploys only CI-green `main`; migrations rehearsed on a copy of the VPS2 database | `.github/workflows/ci.yml`, `guides/operations/dev-hosting.md` |
@@ -87,11 +87,7 @@ Order rule (owner, 2026-12-07): changes to live behaviour (regression-bearing)
 first, then what the next code depends on, then new features. Each step is
 the smallest change that keeps existing behaviour working.
 
-1. **Driver mode switch** (ADR 0018 rule 3, migration `000097`): machinery,
-   the Driver route `PUT /api/v1/driver/unit/operating-mode`, and the CPO
-   toggle route `POST /api/v1/cpo/cow/drivers/{driver_id}/mode-switch` are in
-   the main line.
-2. **CoW ROAMING** per ADR 0018 (revised 2026-12-09): road-km van list and
+1. **CoW ROAMING** per ADR 0018 (revised 2026-12-09): road-km van list and
    quote; the customer picks a van, which gets a 2-minute offer (rules 5 to 9,
    25 to 30); wallet hold per picked van; Roaming charging, restarts and
    single-debit settlement. An open booking must also make its Unit busy
@@ -101,13 +97,13 @@ the smallest change that keeps existing behaviour working.
    decision).
    Scheduled arrival-window slots come in ROAMING v2; v1 must keep seams S1
    to S9 in `plans/roaming-slots.md`.
-3. **CoW outputs:** CPO fleet and live Driver boards, bookings and
+2. **CoW outputs:** CPO fleet and live Driver boards, bookings and
    reconciliation, Driver job view, schedules, mode policy, reports,
    notifications, incidents, Driver compensation reporting.
-4. Customer app remaining slices (`plans/customer-app-experience.md`):
+3. Customer app remaining slices (`plans/customer-app-experience.md`):
    customer access credentials (RFID/idTag) and group policy, customer inbox
    notifications.
-5. SuperAdmin control plane remaining slice (`plans/superadmin-control-plane.md`):
+4. SuperAdmin control plane remaining slice (`plans/superadmin-control-plane.md`):
    residue, recovery, concurrency and operational verification.
 
 Not authorized yet: CoW C2 commercial enforcement (needs owner sign-off on

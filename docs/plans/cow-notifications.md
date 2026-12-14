@@ -87,7 +87,6 @@ ROAMING slices, **L** = later.
 | D13 | Unit Zone or mode changed, MAINTENANCE, retired | Staff action | Push + SSE | P |
 | D14 | Mode switch turned on or off | Staff toggle | SSE | P |
 | D15 | FIXED spot set or cleared by the office | Staff action | SSE | P |
-| D16 | Application changes requested, approved, rejected, document rejected | Staff review | Push only | P |
 | D17 | Update your van charge | On duty, no battery reading from any source for 30 minutes; in ROAMING a warning at 25 minutes ("update within 5 minutes or you stop getting requests") | Push + SSE, every 30 minutes while stale | P |
 | D18 | Your location is missing | On duty, no position from any source for 30 minutes (ROAMING uses D7) | Push + SSE, every 30 minutes while stale | P |
 | D19 | Enter the van charge before charging | A ROAMING booking's session starts | Push + SSE, battery only | R |
@@ -164,23 +163,25 @@ A van with no battery reading for 30 minutes is hidden from the ROAMING list
 ## Slices
 
 1. **F1** van charge on FIXED listings (no migration, operations unchanged).
-2. **N1** event scope: migration `000098_operational_event_scope`
+2. **N1** event scope: migration `000099_operational_event_scope`
    (`driver_id`, `staff_only`); customer feeds and the chargeability watermark
    exclude them. No visible change.
-3. **N2** notification core: migration `000099_notifications`
+3. **N2** notification core: migration `000100_notifications`
    (`notification_devices`, `notification_outbox`, last-reminder time on
    `cow_driver_duty_sessions`), `src/notify/` (`Publish`, `PushSender`,
    `LogSender`, worker), `PUT` and `DELETE /api/v1/driver/devices/push-token`,
    logout and revoke delete the device, config, `main.go` expected worker.
 4. **N3** Driver live updates: `GET /api/v1/driver/realtime/stream`; publish
-   D9 to D18, O5, O9 from `driverduty` and `cowfleet`;
+   D9 to D15, D17, D18, O5, O9 from `driverduty` and `cowfleet`;
    stale-reading sweep in the duty-limit worker.
 5. **N4** `FCMSender` (`golang.org/x/oauth2`), VPS2 key and env, real
    Android test. After the Firebase decision.
 6. **ROAMING**: D1 to D8, D19, D20, C1 to C8, O1 to O4, O6 to O8, customer
    push-token routes.
 
-N1 to N3 add 3 operations (378 to 381, plus any CPO route merged first).
+N1 to N3 add 3 operations (364 to 367, plus any CPO route merged first).
+The order and contents of these slices are re-checked when the
+notification core is built (2026-12-14).
 
 ## Regression risks
 
@@ -208,7 +209,8 @@ log shows the push line for a staff end-duty.
 
 Q1 CoW only now (C9 later). Q2 build N1 to N3 before Firebase with
 `LogSender`. Q3 one TransEV Firebase project. Q4 wire existing Driver events
-before ROAMING. Q5 D16 push only. Q6 title and one line, English, no money,
+before ROAMING. Q5 D16 push only (D16 dropped 2026-12-11: Driver
+applications were removed, ADR 0019). Q6 title and one line, English, no money,
 address or phone. Q7 customer pushes with ROAMING. Q8 office via staff stream
 only. Q9 missed offers logged only. Q10 15-minute shift-end warning. Q11 no
 stored inbox for Drivers. Q12 contract and client guide for the app
