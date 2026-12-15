@@ -303,7 +303,17 @@ func (service *Service) applyCommandFact(tx *gorm.DB, p models.JSONB) error {
 	if err := tx.Model(&command).Updates(map[string]any{"state": state, "updated_at": service.now()}).Error; err != nil {
 		return err
 	}
-	if command.Kind == "STOP" && state == "OCPP_REJECTED" && command.ChargingSessionID != nil {
+	if command.Kind != "STOP" || command.ChargingSessionID == nil {
+		return nil
+	}
+	accepted, err := service.applyStopAcceptanceFact(tx, command, state, p)
+	if err != nil {
+		return err
+	}
+	// A rejection after the charger had accepted the stop means it no longer
+	// knows the transaction: the session stays STOP_PENDING (flagged above)
+	// instead of reopening, since another stop cannot help.
+	if state == "OCPP_REJECTED" && !accepted {
 		return service.reopenSessionAfterRejectedStop(tx, command)
 	}
 	return nil
@@ -536,7 +546,12 @@ func (service *Service) applyMeterFact(tx *gorm.DB, p models.JSONB) error {
 		return nil
 	}
 	now := service.now()
-	return tx.Model(&session).Updates(map[string]any{"latest_meter_wh": meter, "meter_observed_at": observed, "meter_sequence": sequence, "last_hal_fact_at": now, "updated_at": now}).Error
+	updates := map[string]any{"latest_meter_wh": meter, "meter_observed_at": observed, "meter_sequence": sequence, "last_hal_fact_at": now, "updated_at": now}
+	if session.LatestMeterWh == nil || meter > *session.LatestMeterWh {
+		// Only a rising reading moves the clock a flat-meter close reads.
+		updates["meter_changed_at"] = now
+	}
+	return tx.Model(&session).Updates(updates).Error
 }
 
 // applySoCFact deliberately has no energy requirements. The new immutable
@@ -753,11 +768,15 @@ func (service *Service) finalizeAuthoritativeCompletion(tx *gorm.DB, session *mo
 	if meterStop < session.MeterStartWh || ocppTransactionID != session.TransactionID || stopped.IsZero() {
 		return invalidFact()
 	}
+	// The charger's reading stays the latest meter; the bill ends at the
+	// accepted stop when the charger ignored it (rule 23).
+	chargerMeter, chargerStopped := meterStop, stopped
+	meterStop, stopped = billableStop(*session, meterStop, stopped)
 	amount, err := chargingAmount(session.TariffSnapshot, session.TaxSnapshot, meterStop-session.MeterStartWh, session.StartTime, stopped)
 	if err != nil {
 		return err
 	}
-	updates := map[string]any{"meter_stop_wh": meterStop, "latest_meter_wh": meterStop, "meter_observed_at": stopped, "end_time": stopped, "total_kwh": decimal.NewFromInt(meterStop - session.MeterStartWh).Div(decimal.NewFromInt(1000)), "total_amount": amount, "status": constants.SessionStatusReconciliationRequired, "settlement_status": "RECONCILIATION_REQUIRED", "updated_at": service.now()}
+	updates := map[string]any{"meter_stop_wh": meterStop, "latest_meter_wh": chargerMeter, "meter_observed_at": chargerStopped, "end_time": stopped, "total_kwh": decimal.NewFromInt(meterStop - session.MeterStartWh).Div(decimal.NewFromInt(1000)), "total_amount": amount, "status": constants.SessionStatusReconciliationRequired, "settlement_status": "RECONCILIATION_REQUIRED", "updated_at": service.now()}
 	for key, value := range metadataUpdates {
 		updates[key] = value
 	}
@@ -772,7 +791,7 @@ func (service *Service) finalizeAuthoritativeCompletion(tx *gorm.DB, session *mo
 	if session.TraceID != nil {
 		_ = service.recordChargingTraceWithRoot(tx, *session.TraceID, session.CPOID, chargingTraceRoot{StartIntentID: session.StartIntentID, SessionID: &session.ID}, "CMS", "CMS", "COMMERCIAL", "POSTGRES", "POST_STOP", "Final charge calculated from frozen commercial snapshot", "", models.JSONB{"amount": amount.String(), "currency": session.Currency, "meter_wh": meterStop, "stop_reason": updates["stop_reason"], "requested_stop_initiator": updates["requested_stop_initiator"], "requested_stop_reason": updates["requested_stop_reason"], "ocpp_stop_reason": updates["ocpp_stop_reason"], "status": string(constants.SessionStatusReconciliationRequired), "settlement_status": "RECONCILIATION_REQUIRED"})
 	}
-	session.MeterStopWh, session.LatestMeterWh, session.MeterObservedAt, session.EndTime, session.TotalAmount = &meterStop, &meterStop, &stopped, &stopped, amount
+	session.MeterStopWh, session.LatestMeterWh, session.MeterObservedAt, session.EndTime, session.TotalAmount = &meterStop, &chargerMeter, &chargerStopped, &stopped, amount
 	if stop.OCPPStopReason != nil {
 		session.StopReason = stop.OCPPStopReason
 	}

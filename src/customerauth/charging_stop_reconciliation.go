@@ -32,7 +32,9 @@ func (service *Service) ReconcileStopCommand(ctx context.Context, commandID uuid
 			return nil
 		}
 		state := constants.SessionStatusStopPending
-		if command.State == "OCPP_REJECTED" {
+		// A rejection after an accepted stop keeps the session stopping
+		// (rule 23); the command fact flags it for the office.
+		if command.State == "OCPP_REJECTED" && session.StopAcceptedAt == nil {
 			state = constants.SessionStatusActive
 		}
 		if session.Status == state {

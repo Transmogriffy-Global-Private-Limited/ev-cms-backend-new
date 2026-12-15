@@ -305,7 +305,16 @@ tap on a session still `STOP_PENDING` whose stop HAL reports rejected, sends a
 new STOP command, and a CMS close whose existing stop HAL reports rejected
 sends a new one before closing. HAL re-arms its stop workflow for that new
 command and sends the same OCPP transaction ID again; the rejected command
-keeps `OCPP_REJECTED` (pinned by `TestRejectedStopWithPostgreSQL`). `COMPLETED`
+keeps `OCPP_REJECTED` (pinned by `TestRejectedStopWithPostgreSQL`). Once the
+charger has accepted a stop, HAL's STOP `command.updated` facts carry
+`stop_accepted_at` and `stop_accepted_meter_wh` (the first acceptance; an
+`OCPP_ACCEPTED` fact without them counts at its `occurred_at` with the
+session's latest meter). CMS stores them once on the session. A fact whose
+`last_error_category` is `stop_ignored` (HAL re-sent the stop while the meter
+kept rising and gave up), or an `OCPP_REJECTED` after a recorded acceptance,
+keeps the session `STOP_PENDING`, sets `stop_ignored_at` and limits billing to
+the accepted meter and time; a rejection after an acceptance never reopens the
+session (pinned by `TestStopIgnoredWithPostgreSQL`). `COMPLETED`
 without a timestamp, any unknown state without a timestamp, or a timestamp
 paired with a non-`COMPLETED` state is malformed terminal evidence. A completed
 snapshot also requires final meter evidence at or above the start meter and a

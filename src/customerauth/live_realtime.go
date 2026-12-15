@@ -130,6 +130,12 @@ func customerChargingSessionProjectedAmount(view ChargingSessionView, source mod
 	} else if source.LatestMeterWh != nil && *source.LatestMeterWh >= source.MeterStartWh {
 		consumedWh = *source.LatestMeterWh - source.MeterStartWh
 	}
+	// An accepted stop the charger ignored ends the bill there (rule 23).
+	billedMeter, billedAt := billableStop(source, source.MeterStartWh+consumedWh, asOf)
+	consumedWh, asOf = billedMeter-source.MeterStartWh, billedAt
+	if asOf.Before(source.StartTime) {
+		asOf = source.StartTime
+	}
 	amount, err := commercial.SessionAmountFromSnapshots(source.TariffSnapshot, source.TaxSnapshot, consumedWh, source.StartTime, asOf)
 	if err != nil {
 		return "", err

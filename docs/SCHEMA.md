@@ -603,3 +603,7 @@ CPO staff create Drivers; Driver self-signup and the application flow are retire
 ## CoW Driver notice marks (migration 000100)
 
 `cow_driver_duty_sessions` gains three nullable `timestamptz` columns written only by the duty-limit worker: `end_warning_sent_at` (the 15-minute shift-end warning, once per shift), `charge_reminded_at` and `location_reminded_at` (last stale van charge or location reminder, so a reminder repeats at most every 30 minutes). NULL means never sent. DOWN drops them.
+
+## Charging stop acceptance (migration 000101)
+
+`charging_sessions` gains `stop_accepted_at` and `stop_accepted_meter_wh` (the first time the charger accepted a stop and the meter then; set once, both or neither, meter at or above `meter_start_wh`), `stop_ignored_at` (the charger kept charging after accepting, or later no longer knew the charge; needs an acceptance) and `meter_changed_at` (CMS clock of the last rising meter reading; open rows backfilled from `meter_observed_at`). When `stop_ignored_at` is set, billing ends at the accepted meter and time; `meter_stop_wh` and `end_time` are the billed values and `latest_meter_wh` keeps the charger's last reading (ADR 0018 rule 23). DOWN drops the columns and their CHECKs.

@@ -22,15 +22,16 @@ accessing another CPO's data.
   command delivery and protocol recovery.
 - The services integrate through authenticated, idempotent APIs
   (`src/halclient` outbound, `POST /v1/hal-facts` inbound). They never share a
-  database. CoW is built inside the CMS; its two approved HAL changes, both
+  database. CoW is built inside the CMS; its three approved HAL changes, all
   under ADR 0018 rule 23, are the re-arm of an `AMBIGUOUS` stop on charger
-  reconnect and the re-send of a stop the charger rejected (follow-up 1.3b).
+  reconnect, the re-send of a stop the charger rejected (follow-up 1.3b), and
+  the re-send of a stop the charger accepted but kept charging through.
 
 ## Architectural Direction
 
 - Go modular monolith on Gin, GORM and PostgreSQL (durable source of truth).
 - Explicit, immutable, versioned SQL migrations (`db/migrations/`, through
-  `000098`).
+  `000101`).
 - Source-controlled CPO permission catalog with role defaults and auditable
   per-membership `ALLOW`/`DENY` overrides; `DENY` wins.
 - Loopback-only listener by default.
@@ -119,8 +120,10 @@ payment and waiver evidence, trials, grace, proration and legacy customers).
   real-charger checks for stuck-session close and for the stop re-send after
   a rejection are not yet reported.
 - A stop the charger accepts (`OCPP_ACCEPTED`) but never follows with
-  `StopTransaction` is not sent again by HAL. The owner will discuss this gap
-  before ROAMING.
+  `StopTransaction`: the fix (HAL re-send while the meter rises, office flag,
+  billing capped at the acceptance, close of finished chargers; ADR 0018 rule
+  23, `work/active/WI-20261215-stop-accepted-charger-keeps-charging.md`) is
+  built on `anubhab-claude`, not yet live; real-charger checks pending.
 - The VPS2 migration rehearsal has not yet run against a real pending
   migration; whether the app user can reach the rehearsal database copy on
   VPS2 is unverified (a refusal is safe).

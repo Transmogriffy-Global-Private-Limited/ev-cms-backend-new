@@ -14846,6 +14846,7 @@ components:
         stop_reason: {type: string, description: Legacy compatibility projection of the charger-reported OCPP stop reason when available.}
         stop: {$ref: "#/components/schemas/ChargingSessionStop"}
         close: {$ref: "#/components/schemas/ChargingSessionClose"}
+        stop_ignored: {$ref: "#/components/schemas/ChargingSessionStopIgnored"}
         charger: {$ref: "#/components/schemas/ChargingSessionCharger"}
         connector: {$ref: "#/components/schemas/ChargingSessionConnector"}
         pricing: {$ref: "#/components/schemas/ChargingSessionPricing"}
@@ -14920,6 +14921,7 @@ components:
         settlement_status: {type: string}
         stop: {$ref: "#/components/schemas/ChargingSessionStop"}
         close: {$ref: "#/components/schemas/ChargingSessionClose"}
+        stop_ignored: {$ref: "#/components/schemas/ChargingSessionStopIgnored"}
         initial_soc_percent: {type: string, pattern: "^[0-9]+(?:\\.[0-9]{1,3})?$", description: First actual SoC observed during the session; absent if no SoC was reported.}
         final_soc_percent: {type: string, pattern: "^[0-9]+(?:\\.[0-9]{1,3})?$", description: "Last observed SoC, not necessarily a stop-time observation."}
         soc_observed_at: {type: string, format: date-time, description: Timestamp of final_soc_percent.}
@@ -15012,6 +15014,16 @@ components:
         late_meter_stop_wh: {type: integer, format: int64, nullable: true}
         late_completed_at: {type: string, format: date-time, nullable: true}
         late_amount: {type: string, pattern: "^[0-9]+\\.[0-9]{2}$", nullable: true, description: Extra amount after the close; debited only when late_status is BILLED.}
+
+    ChargingSessionStopIgnored:
+      type: object
+      additionalProperties: false
+      required: [ignored_at, billed_until, billed_until_meter_wh]
+      description: "Present only when the charger accepted the stop but kept charging, or later no longer knew the charge (ADR 0018 rule 23). The bill ends at billed_until with the meter at billed_until_meter_wh, the moment the charger accepted the stop; energy after that is not charged. The session stays STOP_PENDING until the charger ends it or the session is closed."
+      properties:
+        ignored_at: {type: string, format: date-time}
+        billed_until: {type: string, format: date-time}
+        billed_until_meter_wh: {type: integer, format: int64}
 
     CPOChargingSessionClose:
       type: object

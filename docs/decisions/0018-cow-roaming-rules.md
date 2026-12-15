@@ -223,6 +223,20 @@ routes since 2026-12-09). See `contracts/api/cow-fixed-charging.md`.
     60 s and under 5 attempts. CMS returns the session to `ACTIVE` on the
     rejection, and a stop tap or close after a rejection sends a new stop.
     Built and live on VPS2 (HAL and CMS) since 2026-12-10.
+    A charger that accepts the stop but keeps charging (owner 2026-12-15, all
+    chargers): HAL re-sends the stop while the meter keeps rising (20 Wh or
+    more since the latest acceptance, 90 s after the first acceptance, 60 s
+    between re-sends, at most 3 times) and then reports `stop_ignored`. CMS
+    records the first acceptance and its meter; on `stop_ignored`, or on a
+    rejection after an acceptance (the charger no longer knows the charge),
+    the session stays `STOP_PENDING`, is flagged for the office
+    (`stop_ignored`) and is billed only up to the accepted meter and time;
+    energy after that is the CPO's loss. A charger that accepted the stop,
+    whose meter has not risen and whose connector no longer shows a charge,
+    may be closed although it is online: by the customer after 10 minutes, and
+    automatically after the CPO's stuck-session timeout (close reason
+    `stop_accepted_charger_finished`), billed on the last reading.
+    Built on `anubhab-claude` 2026-12-15; not yet live.
 24. **One open session per customer account (owner, 2026-12-07), all
     chargers:** a customer with an open start or session (including one
     awaiting reconciliation) cannot start another on any connector
