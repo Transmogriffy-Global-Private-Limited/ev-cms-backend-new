@@ -72,7 +72,7 @@ All of the following is on `main` and live on the VPS2 development server.
 | CoW foundation | Module grant and permissions, saved service addresses, vehicle compatibility, commercial add-on records | `contracts/api/cow-module-entitlement.md`, `cow-customer-service-addresses.md`, `cow-customer-vehicle-compatibility.md`, `cow-commercial-addon-foundation.md` |
 | CoW Drivers | Driver login and password recovery; CPO staff create Drivers, keep details and labelled documents, set active/inactive; roster and duty (worker `cow-duty-limit`, which also sends the 15-minute shift-end warning and the 30-minute stale van charge and location reminders); a Driver on duty switches their own Unit between FIXED and ROAMING unless the office turned that Driver's toggle off; Driver live stream of the Driver's own messages (push copies travel on it until phone push exists); office actions on Drivers and Units publish `driver.*` / `cow.*` messages (`src/notify`) | `contracts/api/cow-driver-authentication.md`, `cow-driver-duty.md`, `contracts/realtime/operational-events.md` |
 | CoW fleet | Zones, vans, Units, Unit GPS/battery readings, Driver-to-Unit assignment, Zone pricing and Roaming policy, charger usage scope | `contracts/api/cow-fleet-zones.md`, `cow-unit-telemetry.md`, `cow-unit-driver-assignment.md`, `cow-zone-pricing.md`, `charger-usage-scope.md` |
-| CoW charging | Customer CoW availability; FIXED-mode charging through the normal start route; FIXED spot set by the Driver (CPO staff as backup), nearby FIXED vans for customers, CPO "Units on FIXED duty" view | `contracts/api/cow-customer-availability.md`, `cow-fixed-charging.md` |
+| CoW charging | Customer CoW availability; FIXED-mode charging through the normal start route; FIXED spot set by the Driver (CPO staff as backup), nearby FIXED vans for customers with each van's charge (vans without a battery reading from the last 30 minutes are not listed), CPO "Units on FIXED duty" view | `contracts/api/cow-customer-availability.md`, `cow-fixed-charging.md` |
 | Delivery | CI on every push to `main`, `anubhab-work` and the CPO API branch (build, vet, docs, migrations, PG19/PG17 tests); VPS2 deploys only CI-green `main`; migrations rehearsed on a copy of the VPS2 database | `.github/workflows/ci.yml`, `guides/operations/dev-hosting.md` |
 
 Split of work: CPO-actor HTTP routes (`/api/v1/cpo/...`) are written by the
@@ -94,8 +94,8 @@ the smallest change that keeps existing behaviour working.
    (`requireUnitIdle` in `src/cowfleet/unit_busy.go`, ADR 0018 rule 2).
    Prerequisites: maps provider pick, Driver notifications (rule 31;
    `plans/cow-notifications.md`: event scope, notification core, Driver live
-   stream and reminders are built; van charge on FIXED listings and phone
-   push remain, phone push after the Firebase decision).
+   stream, reminders and van charge on FIXED listings are built; phone push
+   remains, after the Firebase decision).
    Scheduled arrival-window slots come in ROAMING v2; v1 must keep seams S1
    to S9 in `plans/roaming-slots.md`.
 2. **CoW outputs:** CPO fleet and live Driver boards, bookings and

@@ -47,6 +47,26 @@ type CustomerCowLocationView struct {
 	Source    string  `json:"source"`
 }
 
+// CustomerCowChargeView is a van's latest battery reading as customers see
+// it: usable kWh after the charging loss (cowfleet.ChargeLossFactor), the
+// battery percent, and when it was read. A stale reading (older than
+// cowfleet.StaleAfter) carries stale true and no numbers.
+type CustomerCowChargeView struct {
+	UsableKWH  *float64  `json:"usable_kwh"`
+	Percent    *float64  `json:"percent"`
+	ObservedAt time.Time `json:"observed_at"`
+	Stale      bool      `json:"stale"`
+}
+
+func customerCowCharge(charge cowfleet.VanCharge) CustomerCowChargeView {
+	view := CustomerCowChargeView{ObservedAt: charge.ObservedAt, Stale: charge.Stale}
+	if !charge.Stale {
+		usable, percent := charge.UsableKWH, charge.Percent
+		view.UsableKWH, view.Percent = &usable, &percent
+	}
+	return view
+}
+
 // CustomerCowFixedChargerView is the charger of a nearby FIXED van with the
 // same availability and chargeability fields as the QR view.
 type CustomerCowFixedChargerView struct {
@@ -69,6 +89,7 @@ type CustomerCowFixedUnitView struct {
 	Spot       *CustomerCowSpotView        `json:"spot"`
 	LastSeenAt time.Time                   `json:"last_seen_at"`
 	DistanceKM float64                     `json:"distance_km"`
+	Charge     CustomerCowChargeView       `json:"charge"`
 	Price      CustomerPriceResponse       `json:"price"`
 	Charger    CustomerCowFixedChargerView `json:"charger"`
 }
@@ -94,8 +115,9 @@ func validCoordinate(value *float64, limit float64) bool {
 }
 
 // ListCustomerCowFixedUnits lists the CPO's FIXED vans near the customer that
-// can sell now: they pass the FIXED start gate and the Zone has a FIXED price
-// for the customer's group. CoW off for the customer answers 404
+// can sell now: they pass the FIXED start gate, have a battery reading at
+// most cowfleet.StaleAfter old, and the Zone has a FIXED price for the
+// customer's group. CoW off for the customer answers 404
 // cow_not_available, so CoW inventory is never shown to a customer who cannot
 // use it.
 func (service *Service) ListCustomerCowFixedUnits(ctx context.Context, principal Principal, query CustomerCowFixedUnitsQuery) (CustomerCowFixedUnitsResponse, error) {
@@ -208,6 +230,7 @@ func (service *Service) ListCustomerCowFixedUnits(ctx context.Context, principal
 			Spot:       customerCowSpot(unit.Spot),
 			LastSeenAt: unit.LastSeenAt,
 			DistanceKM: unit.DistanceKM,
+			Charge:     customerCowCharge(unit.Charge),
 			Price:      prices[*unit.Site.ZoneID],
 			Charger: CustomerCowFixedChargerView{ID: view.ID, ChargerID: view.ChargerID, ChargerName: view.ChargerName, MaxPowerKW: view.MaxPowerKW,
 				Availability: view.Availability, AvailabilityFreshness: view.AvailabilityFreshness, CanCharge: view.CanCharge,

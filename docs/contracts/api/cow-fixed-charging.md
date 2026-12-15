@@ -33,7 +33,7 @@ the reason in the message:
 | `NO_DRIVER_ASSIGNED` | A Driver is assigned to the Unit. |
 | `DRIVER_NOT_ON_DUTY` | The Driver's account and roster are ACTIVE and an open duty shift has not passed its maximum end. |
 | `UNIT_POSITION_MISSING` | The Unit has a GPS reading. |
-| `UNIT_POSITION_STALE` | The latest reading is under 30 minutes old. |
+| `UNIT_POSITION_STALE` | The latest reading is at most 30 minutes old. |
 | `UNIT_OUTSIDE_ZONE` | The latest reading is inside the Zone circle. |
 
 Then the usual hub rules apply in the usual order: charger ACTIVE, HAL mapping,
@@ -108,7 +108,7 @@ Rules (owner, 2026-12-08):
   ended never comes back, even if the van returns to the same Zone. One
   exception: a Zone edit that leaves the point outside the circle hides the
   spot, and an edit that brings the circle back shows it again.
-- **Away**: when the latest GPS reading is fresh (under 30 minutes) and more
+- **Away**: when the latest GPS reading is fresh (at most 30 minutes old) and more
   than 150 m from the spot, `away: true`. Lists then show the GPS point, not
   the spot.
 
@@ -149,21 +149,38 @@ CoW`) lists vans the customer can start on now.
   `radius_km` default 10, above 0 and at most 50 (`400 invalid_radius_km`).
   `limit` default 20, 1 to 50 (`400 invalid_limit`). CoW off for this customer
   answers `404 cow_not_available`.
-- Only sellable vans: the start gate says ready and the Zone has a FIXED price
-  for the customer's group. Vans whose charger cannot take a start (offline,
+- Only sellable vans: the start gate says ready, the van has a battery
+  reading at most 30 minutes old, and the Zone has a FIXED price for the
+  customer's group. Vans whose charger cannot take a start (offline,
   busy) are still listed with `can_charge: false` and the reason, so the app
   can show "busy" or "offline".
 - Each item: `unit` (code), `zone`, `location` (`latitude`, `longitude`,
   `source` SPOT or GPS), `spot` (null or `latitude`, `longitude`, `label`,
   `away`), `last_seen_at` (latest GPS), `distance_km` (straight line from
-  `lat`,`lng` to `location`), `price`, `charger` (with `availability`,
-  `can_charge`, `chargeability_reason` and `connectors`).
+  `lat`,`lng` to `location`), `charge` (below), `price`, `charger` (with
+  `availability`, `can_charge`, `chargeability_reason` and `connectors`).
 - `location` is the spot unless there is none or the van is away; then it is
   the latest GPS point. Sorted by distance, then Unit code. The response also
   echoes `radius_km`.
 
 The QR view `GET /api/v1/app/cow/chargers/{charger_id}` gains `spot` (same
 shape, null when there is none).
+
+## Van charge (customer)
+
+Both the nearby list and the QR view carry `charge`, the van's latest battery
+reading (any source: Driver app or office). Display only: no filter on the
+value, no sort, no effect on `can_charge` or starts.
+
+- `usable_kwh`: the battery kWh minus a fixed 10% charging loss, 2 decimals
+  (ADR 0018 "Spare"; the loss becomes a CPO setting with ROAMING).
+- `percent`, `observed_at`, `stale` (more than 30 minutes old).
+- A stale reading has `stale: true` and null `usable_kwh` and `percent`: show
+  "charge not updated".
+- Nearby list: a van with no battery reading, or a stale one, is not listed,
+  so `charge` there is always present and fresh.
+- QR view: `charge` is null when the van has no battery reading; a stale one
+  is shown as above. Starting by QR is never blocked by the battery reading.
 
 ## CPO "Units on FIXED duty" view (machinery, slice 11b)
 

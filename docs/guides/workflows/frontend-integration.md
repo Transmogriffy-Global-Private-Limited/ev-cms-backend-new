@@ -222,7 +222,10 @@ means no diagnostic evidence is retained, not a session error.
   map and the `spot` label when present; when `spot.away` is true say the van
   is away from its usual spot. A `404 cow_not_available` means hide the
   section. Items with `charger.can_charge: false` are busy or offline: show
-  them, but do not offer a start.
+  them, but do not offer a start. Show `charge.usable_kwh` and
+  `charge.percent` on each van (always present and fresh in this list).
+- CoW QR view `charge`: null means no reading (show nothing); `stale: true`
+  means show "charge not updated". It never blocks a start.
 - CoW Driver app sign-in: there is no signup and no application screen; CPO
   staff create the Driver. First sign-in (and every forgotten password):
   `POST /api/v1/driver/auth/password/forgot` `{email}` (always 202, no

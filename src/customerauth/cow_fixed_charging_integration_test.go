@@ -194,6 +194,15 @@ func (f *cowFixedFixture) position(t *testing.T, latitude, longitude float64, ob
 	}
 }
 
+// battery records a battery-only reading (percent of the Unit's capacity)
+// for the given Unit.
+func (f *cowFixedFixture) battery(t *testing.T, unitID uuid.UUID, percent float64, observedAt time.Time) {
+	t.Helper()
+	if _, err := f.fleet.RecordUnitTelemetry(context.Background(), f.owner, unitID, cowfleet.TelemetryRequest{ObservedAt: &observedAt, BatteryPercent: &percent}); err != nil {
+		t.Fatalf("record unit battery: %v", err)
+	}
+}
+
 func cowFixedHAL(t *testing.T) *httptest.Server {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
@@ -309,7 +318,7 @@ func TestCowFixedChargingWithPostgreSQL(t *testing.T) {
 	notReady(cowfleet.FixedReasonNoDriverAssigned)
 	view := lookup(cowfleet.FixedReasonNoDriverAssigned)
 	if view.Price.Status != customerPriceAvailable || view.Price.PricePerUnit != "10.0000" || view.Price.GST == nil || view.Price.GST.SGSTRate != "9.00" ||
-		view.Zone == nil || view.Zone.ID != f.zone.ID || view.Unit.Code != "COW-FX" || view.Position != nil || len(view.Connectors) != 1 {
+		view.Zone == nil || view.Zone.ID != f.zone.ID || view.Unit.Code != "COW-FX" || view.Position != nil || len(view.Connectors) != 1 || view.Charge != nil {
 		t.Fatalf("lookup view = %+v", view)
 	}
 	f.driverID = f.driver(t, false)
@@ -328,9 +337,15 @@ func TestCowFixedChargingWithPostgreSQL(t *testing.T) {
 		t.Fatalf("outside position view = %+v", view.Position)
 	}
 	f.position(t, cowZoneLatitude+0.005, cowZoneLongitude, time.Now().UTC()) // ~560 m from the center
+	// A stale battery reading shows "charge not updated" (no numbers) and
+	// does not block the start: the FIXED start gate ignores the battery.
+	f.battery(t, f.unit.ID, 50, time.Now().UTC().Add(-40*time.Minute))
 	view = lookup(chargeabilityAvailable)
 	if view.Position == nil || !view.Position.InsideZone || view.Connectors[0].ChargeabilityReason != chargeabilityAvailable {
 		t.Fatalf("ready view = %+v", view)
+	}
+	if view.Charge == nil || !view.Charge.Stale || view.Charge.UsableKWH != nil || view.Charge.Percent != nil || view.Charge.ObservedAt.IsZero() {
+		t.Fatalf("stale charge view = %+v", view.Charge)
 	}
 
 	// A ready Unit charges like a hub charger, priced and taxed by the Zone.
