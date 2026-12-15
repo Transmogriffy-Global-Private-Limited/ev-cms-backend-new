@@ -73,7 +73,9 @@ offline, or unknown parent connection makes customer/CPO live availability
   `chargers.operations` at heartbeat.
 - `GET /api/v1/cpo/operations/live-sessions/snapshot` is the explicit JSON
   recovery/pagination route. It has the same authority and payload, and accepts
-  the paired `after_started_at` and `after_id` cursor. It never calls HAL.
+  the paired `after_started_at` and `after_id` cursor. It never calls HAL. The
+  live list, snapshot, and stream also accept optional `stop_ignored=true|false`
+  to show only flagged or only unflagged sessions (`400` otherwise).
 - `GET /api/v1/platform/cpos/{cpo_id}/operations/fleet` and
   `GET /api/v1/platform/cpos/{cpo_id}/operations/chargers/{charger_id}` require
   a `PLATFORM` bearer and are observation-only. They do not expose RemoteStop
@@ -3925,6 +3927,10 @@ knew the charge (ADR 0018 rule 23): `ignored_at`, `billed_until` and
 `billed_until_meter_wh`. The bill, the live projected amount and any later
 settlement end at `billed_until`; the session stays `STOP_PENDING` until the
 charger ends it or it is closed.
+
+CPO session detail and the CPO live list carry the same optional `stop_ignored`
+object, and the live `projected_amount` ends at `billed_until` (while
+`consumed_wh` and `latest_meter_wh` continue showing the charger's real reading).
 
 ### 12.5 CPO charging diagnostic trace
 

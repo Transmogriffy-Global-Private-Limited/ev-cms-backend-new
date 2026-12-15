@@ -76,6 +76,9 @@ func (service *Service) ListLiveChargingSessionsWithFinancialProjection(
 			"start_time",
 			"meter_start_wh",
 			"latest_meter_wh",
+			"stop_accepted_at",
+			"stop_accepted_meter_wh",
+			"stop_ignored_at",
 		).
 		Where("cpo_id = ? AND id IN ?", *principal.CPOID, ids).
 		Find(&sources).Error; err != nil {
@@ -129,6 +132,8 @@ func projectLiveChargingSessionFinancial(
 		consumedWh = *source.LatestMeterWh - source.MeterStartWh
 	}
 
+	consumedWh, asOf = capStopIgnoredProjection(source, consumedWh, asOf)
+
 	amount, err := commercial.SessionAmountFromSnapshots(
 		source.TariffSnapshot,
 		source.TaxSnapshot,
@@ -145,4 +150,21 @@ func projectLiveChargingSessionFinancial(
 		ProjectedAmount:         amount,
 		Currency:                source.Currency,
 	}, nil
+}
+
+func capStopIgnoredProjection(source models.ChargingSession, consumedWh int64, asOf time.Time) (int64, time.Time) {
+	if source.StopIgnoredAt == nil || source.StopAcceptedAt == nil || source.StopAcceptedMeterWh == nil {
+		return consumedWh, asOf
+	}
+	if source.MeterStartWh+consumedWh > *source.StopAcceptedMeterWh {
+		consumedWh = max(0, *source.StopAcceptedMeterWh-source.MeterStartWh)
+	}
+	if asOf.After(*source.StopAcceptedAt) {
+		if source.StopAcceptedAt.Before(source.StartTime) {
+			asOf = source.StartTime
+		} else {
+			asOf = *source.StopAcceptedAt
+		}
+	}
+	return consumedWh, asOf
 }
