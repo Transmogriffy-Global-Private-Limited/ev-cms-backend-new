@@ -24,8 +24,10 @@ const (
 )
 
 // CloseChargingSession is the customer's manual close (ADR 0018 rule 21). It
-// is allowed only after the charger has sent nothing for the session for 10
-// minutes; before that the customer uses Stop. The close is billed like the
+// is allowed after the charger has sent nothing for the session for 10
+// minutes, or 10 minutes after the charger accepted the stop when its meter
+// stopped rising and its connector no longer shows a charge (ADR 0018 rule
+// 23); before that the customer uses Stop. The close is billed like the
 // automatic one. A session that already ended is returned as it is.
 func (service *Service) CloseChargingSession(ctx context.Context, principal Principal, sessionID uuid.UUID) (ChargingSessionView, error) {
 	var session models.ChargingSession
@@ -39,17 +41,29 @@ func (service *Service) CloseChargingSession(ctx context.Context, principal Prin
 		if service.hal == nil || !service.hal.Available() {
 			return ChargingSessionView{}, &APIError{http.StatusServiceUnavailable, "hal_unavailable", "Charging is temporarily unavailable."}
 		}
-		if service.now().Sub(sessionSilenceStart(session)) < customerCloseMinimumSilence {
+		finished, err := stopAcceptedChargerFinished(service.database.WithContext(ctx), session, service.now(), customerCloseMinimumSilence)
+		if err != nil {
+			return ChargingSessionView{}, err
+		}
+		if !finished && service.now().Sub(sessionSilenceStart(session)) < customerCloseMinimumSilence {
 			return ChargingSessionView{}, sessionNotClosable("The charger is still reporting this session. Use Stop instead.")
 		}
 		customerID := principal.CustomerID
-		err := service.closeChargingSession(ctx, sessionID, sessionCloseRequest{
+		err = service.closeChargingSession(ctx, sessionID, sessionCloseRequest{
 			closedBy:      SessionClosedByCustomer,
 			actorID:       &customerID,
 			reason:        customerCloseReason,
 			stopInitiator: "CUSTOMER",
-			eligible: func(_ *gorm.DB, current models.ChargingSession, now time.Time) (bool, error) {
-				return current.CustomerID == customerID && now.Sub(sessionSilenceStart(current)) >= customerCloseMinimumSilence, nil
+			eligible: func(tx *gorm.DB, current models.ChargingSession, now time.Time) (bool, error) {
+				if current.CustomerID != customerID {
+					return false, nil
+				}
+				if now.Sub(sessionSilenceStart(current)) >= customerCloseMinimumSilence {
+					return true, nil
+				}
+				// The charger accepted the stop and finished but never sent
+				// the end message (rule 23).
+				return stopAcceptedChargerFinished(tx, current, now, customerCloseMinimumSilence)
 			},
 		})
 		switch {

@@ -101,6 +101,11 @@ func (service *Service) CloseStuckSessions(ctx context.Context, limit int) error
 			failures = append(failures, fmt.Errorf("auto-close session %s: %w", item.ID, err))
 		}
 	}
+	// An online charger that accepted the stop and finished, but never sent
+	// the end message (rule 23).
+	if err := service.closeStopAcceptedFinishedSessions(ctx, limit); err != nil {
+		failures = append(failures, err)
+	}
 	return errors.Join(failures...)
 }
 
@@ -188,6 +193,7 @@ func (service *Service) closeChargingSession(ctx context.Context, sessionID uuid
 			return errSessionCloseNotEligible
 		}
 		meterStop, endTime := closedSessionMeterAndEnd(locked, now)
+		meterStop, endTime = billableStop(locked, meterStop, endTime)
 		amount, err := chargingAmount(locked.TariffSnapshot, locked.TaxSnapshot, meterStop-locked.MeterStartWh, locked.StartTime, endTime)
 		if err != nil {
 			return err
@@ -389,10 +395,13 @@ func (service *Service) applyLateCompletion(tx *gorm.DB, session *models.Chargin
 	closedMeter := *session.MeterStopWh
 	status, extra := lateStatusConfirmedNoExtra, decimal.Zero
 	var ledgerID *uuid.UUID
+	// Extra energy counts only up to an accepted stop the charger ignored.
+	billMeter, billStopped := billableStop(*session, meterStop, stopped)
 	switch {
 	case meterStop < closedMeter:
 		status = lateStatusLowerMeter
-	case meterStop > closedMeter:
+	case billMeter > closedMeter:
+		meterStop, stopped := billMeter, billStopped
 		endedAt := stopped
 		if endedAt.Before(session.StartTime) {
 			endedAt = session.StartTime

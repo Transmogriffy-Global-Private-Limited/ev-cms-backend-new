@@ -43,6 +43,9 @@ func (service *Service) GetChargingSessionWithFinancialProjection(
 			"end_time",
 			"meter_start_wh",
 			"latest_meter_wh",
+			"stop_accepted_at",
+			"stop_accepted_meter_wh",
+			"stop_ignored_at",
 		).
 		First(
 			&source,

@@ -105,6 +105,7 @@ type ChargingSessionView struct {
 	StopReason           *string                       `json:"stop_reason,omitempty"`
 	Stop                 *ChargingSessionStopView      `json:"stop,omitempty"`
 	Close                *ChargingSessionCloseView     `json:"close,omitempty"`
+	StopIgnored          *ChargingStopIgnoredView      `json:"stop_ignored,omitempty"`
 	Charger              ChargingSessionChargerView    `json:"charger"`
 	Connector            ChargingSessionConnectorView  `json:"connector"`
 	Pricing              ChargingSessionPricingView    `json:"pricing"`
@@ -133,6 +134,23 @@ type ChargingSessionCloseView struct {
 	LateMeterStopWh *int64     `json:"late_meter_stop_wh,omitempty"`
 	LateCompletedAt *time.Time `json:"late_completed_at,omitempty"`
 	LateAmount      *string    `json:"late_amount,omitempty"`
+}
+
+// ChargingStopIgnoredView is present only when the charger accepted
+// the stop but kept charging, or later no longer knew the transaction (ADR
+// 0018 rule 23). The bill ends at billed_until with the meter at
+// billed_until_meter_wh; energy after that is not charged.
+type ChargingStopIgnoredView struct {
+	IgnoredAt          time.Time `json:"ignored_at"`
+	BilledUntil        time.Time `json:"billed_until"`
+	BilledUntilMeterWh int64     `json:"billed_until_meter_wh"`
+}
+
+func customerChargingStopIgnoredView(session models.ChargingSession) *ChargingStopIgnoredView {
+	if session.StopIgnoredAt == nil || session.StopAcceptedAt == nil || session.StopAcceptedMeterWh == nil {
+		return nil
+	}
+	return &ChargingStopIgnoredView{IgnoredAt: *session.StopIgnoredAt, BilledUntil: *session.StopAcceptedAt, BilledUntilMeterWh: *session.StopAcceptedMeterWh}
 }
 
 func customerChargingSessionCloseView(session models.ChargingSession) *ChargingSessionCloseView {
@@ -174,6 +192,7 @@ type ChargingSessionHistoryView struct {
 	SettlementStatus  string                       `json:"settlement_status"`
 	Stop              *ChargingSessionStopView     `json:"stop,omitempty"`
 	Close             *ChargingSessionCloseView    `json:"close,omitempty"`
+	StopIgnored       *ChargingStopIgnoredView     `json:"stop_ignored,omitempty"`
 	InitialSoCPercent *string                      `json:"initial_soc_percent,omitempty"`
 	FinalSoCPercent   *string                      `json:"final_soc_percent,omitempty"`
 	SoCObservedAt     *time.Time                   `json:"soc_observed_at,omitempty"`
@@ -1301,6 +1320,7 @@ func customerChargingSessionHistoryView(session models.ChargingSession) Charging
 		SettlementStatus:  session.SettlementStatus,
 		Stop:              customerChargingSessionStopView(session),
 		Close:             customerChargingSessionCloseView(session),
+		StopIgnored:       customerChargingStopIgnoredView(session),
 		InitialSoCPercent: decimalPointerString(session.InitialSoCPercent),
 		FinalSoCPercent:   decimalPointerString(session.LatestSoCPercent),
 		SoCObservedAt:     session.SoCObservedAt,
@@ -1407,6 +1427,7 @@ func customerChargingSessionDetailView(session models.ChargingSession, intent mo
 		StopReason:           session.StopReason,
 		Stop:                 customerChargingSessionStopView(session),
 		Close:                customerChargingSessionCloseView(session),
+		StopIgnored:          customerChargingStopIgnoredView(session),
 		Charger:              customerChargingSessionChargerView(session.Charger),
 		Connector:            customerChargingSessionConnectorView(session.Connector),
 		Pricing:              customerChargingSessionPricingView(session),

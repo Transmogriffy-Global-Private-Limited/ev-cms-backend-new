@@ -406,6 +406,16 @@ type ChargingSession struct {
 	CloseReason         *string    `gorm:"type:varchar(200)" json:"close_reason,omitempty"`
 	ClosedByActorID     *uuid.UUID `gorm:"type:uuid" json:"closed_by_actor_id,omitempty"`
 	CloseTimeoutMinutes *int       `gorm:"type:integer" json:"close_timeout_minutes,omitempty"`
+	// StopAcceptedAt/StopAcceptedMeterWh: the first time the charger answered
+	// a stop with Accepted, and the meter it had reached then (rule 23).
+	StopAcceptedAt      *time.Time `gorm:"type:timestamptz" json:"stop_accepted_at,omitempty"`
+	StopAcceptedMeterWh *int64     `gorm:"type:bigint" json:"stop_accepted_meter_wh,omitempty"`
+	// StopIgnoredAt is set when the charger kept charging after accepting the
+	// stop, or later no longer knew the transaction. Billing then stops at
+	// the accepted meter and time.
+	StopIgnoredAt *time.Time `gorm:"type:timestamptz" json:"stop_ignored_at,omitempty"`
+	// MeterChangedAt is the CMS clock of the last meter reading that rose.
+	MeterChangedAt *time.Time `gorm:"type:timestamptz" json:"meter_changed_at,omitempty"`
 	// Late* record what the charger reported after a CMS close (rule 22).
 	LateMeterStopWh    *int64              `gorm:"type:bigint" json:"late_meter_stop_wh,omitempty"`
 	LateCompletedAt    *time.Time          `gorm:"type:timestamptz" json:"late_completed_at,omitempty"`
