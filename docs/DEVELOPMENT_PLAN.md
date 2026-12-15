@@ -122,8 +122,8 @@ payment and waiver evidence, trials, grace, proration and legacy customers).
 - A stop the charger accepts (`OCPP_ACCEPTED`) but never follows with
   `StopTransaction`: the fix (HAL re-send while the meter rises, office flag,
   billing capped at the acceptance, close of finished chargers; ADR 0018 rule
-  23, `work/active/WI-20261215-stop-accepted-charger-keeps-charging.md`) is
-  built on `anubhab-claude`, not yet live; real-charger checks pending.
+  23, `work/archive/WI-20261215-stop-accepted-charger-keeps-charging.md`) is
+  live on VPS2 since 2026-12-15; real-charger checks pending.
 - The VPS2 migration rehearsal has not yet run against a real pending
   migration; whether the app user can reach the rehearsal database copy on
   VPS2 is unverified (a refusal is safe).

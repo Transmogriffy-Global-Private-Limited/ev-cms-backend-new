@@ -236,7 +236,7 @@ routes since 2026-12-09). See `contracts/api/cow-fixed-charging.md`.
     may be closed although it is online: by the customer after 10 minutes, and
     automatically after the CPO's stuck-session timeout (close reason
     `stop_accepted_charger_finished`), billed on the last reading.
-    Built on `anubhab-claude` 2026-12-15; not yet live.
+    Built and live on VPS2 (HAL and CMS) since 2026-12-15.
 24. **One open session per customer account (owner, 2026-12-07), all
     chargers:** a customer with an open start or session (including one
     awaiting reconciliation) cannot start another on any connector
