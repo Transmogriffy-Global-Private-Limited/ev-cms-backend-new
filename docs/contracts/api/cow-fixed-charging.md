@@ -33,7 +33,7 @@ the reason in the message:
 | `NO_DRIVER_ASSIGNED` | A Driver is assigned to the Unit. |
 | `DRIVER_NOT_ON_DUTY` | The Driver's account and roster are ACTIVE and an open duty shift has not passed its maximum end. |
 | `UNIT_POSITION_MISSING` | The Unit has a GPS reading. |
-| `UNIT_POSITION_STALE` | The latest reading is under 30 minutes old. |
+| `UNIT_POSITION_STALE` | The latest reading is at most 30 minutes old. |
 | `UNIT_OUTSIDE_ZONE` | The latest reading is inside the Zone circle. |
 
 Then the usual hub rules apply in the usual order: charger ACTIVE, HAL mapping,
@@ -108,7 +108,7 @@ Rules (owner, 2026-12-08):
   ended never comes back, even if the van returns to the same Zone. One
   exception: a Zone edit that leaves the point outside the circle hides the
   spot, and an edit that brings the circle back shows it again.
-- **Away**: when the latest GPS reading is fresh (under 30 minutes) and more
+- **Away**: when the latest GPS reading is fresh (at most 30 minutes old) and more
   than 150 m from the spot, `away: true`. Lists then show the GPS point, not
   the spot.
 

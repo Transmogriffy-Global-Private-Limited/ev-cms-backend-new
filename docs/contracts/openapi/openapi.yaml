@@ -154,7 +154,7 @@ paths:
       tags: [App User CoW]
       operationId: getCoWCustomerCharger
       summary: Show a CoW Unit's charger after the customer scans its QR
-      description: "Use this when the normal charger lookup answers 404 for a scanned charger ID. Returns the charger and connectors with the same availability and chargeability fields as a hub charger, the CoW Unit code, the Zone it stands in for FIXED charging, the Unit's latest GPS position, its FIXED spot (`spot`, null when none) and the Zone FIXED price this customer would pay (customer-group price first, Zone GST). can_charge is true only when the Unit is ACTIVE in FIXED mode, its Zone is ACTIVE, an ACTIVE Driver is assigned and on an open duty shift, and the latest GPS reading is under 30 minutes old and inside the Zone; otherwise chargeability_reason names the first rule that fails (UNIT_NOT_ACTIVE, UNIT_NOT_IN_FIXED_MODE, ZONE_NOT_ACTIVE, NO_DRIVER_ASSIGNED, DRIVER_NOT_ON_DUTY, UNIT_POSITION_MISSING, UNIT_POSITION_STALE, UNIT_OUTSIDE_ZONE) before the usual live and wallet reasons. Start charging with the normal POST /api/v1/app/charging-sessions. 404 charger_not_found when the charger is not in a live CoW Unit of this CPO or CoW is not available to this customer, so CoW inventory is never revealed."
+      description: "Use this when the normal charger lookup answers 404 for a scanned charger ID. Returns the charger and connectors with the same availability and chargeability fields as a hub charger, the CoW Unit code, the Zone it stands in for FIXED charging, the Unit's latest GPS position, its FIXED spot (`spot`, null when none) and the Zone FIXED price this customer would pay (customer-group price first, Zone GST). can_charge is true only when the Unit is ACTIVE in FIXED mode, its Zone is ACTIVE, an ACTIVE Driver is assigned and on an open duty shift, and the latest GPS reading is at most 30 minutes old and inside the Zone; otherwise chargeability_reason names the first rule that fails (UNIT_NOT_ACTIVE, UNIT_NOT_IN_FIXED_MODE, ZONE_NOT_ACTIVE, NO_DRIVER_ASSIGNED, DRIVER_NOT_ON_DUTY, UNIT_POSITION_MISSING, UNIT_POSITION_STALE, UNIT_OUTSIDE_ZONE) before the usual live and wallet reasons. Start charging with the normal POST /api/v1/app/charging-sessions. 404 charger_not_found when the charger is not in a live CoW Unit of this CPO or CoW is not available to this customer, so CoW inventory is never revealed."
       security: [{BearerAuth: []}]
       parameters:
         - {$ref: "#/components/parameters/CPOAppIDHeader"}
@@ -171,7 +171,7 @@ paths:
       tags: [App User CoW]
       operationId: listCoWCustomerFixedUnits
       summary: List FIXED CoW vans near the customer that can sell now
-      description: "Lists this CPO's CoW vans in FIXED mode that pass the FIXED start gate now (same rules as can_charge on GET /api/v1/app/cow/chargers/{charger_id}: Unit ACTIVE in FIXED mode, Zone ACTIVE, Driver assigned and on duty, latest GPS under 30 minutes old and inside the Zone), that have a battery reading at most 30 minutes old, and whose Zone has a FIXED price for this customer's group. Each van is shown at its spot, or at its latest GPS reading when it has no spot or is more than 150 m from it, and is listed when that point is within radius_km of lat/lng, nearest first. Connector availability is shown, not filtered on: a listed van can still have can_charge false (for example its charger is offline). 404 cow_not_available when CoW is not available to this customer."
+      description: "Lists this CPO's CoW vans in FIXED mode that pass the FIXED start gate now (same rules as can_charge on GET /api/v1/app/cow/chargers/{charger_id}: Unit ACTIVE in FIXED mode, Zone ACTIVE, Driver assigned and on duty, latest GPS at most 30 minutes old and inside the Zone), that have a battery reading at most 30 minutes old, and whose Zone has a FIXED price for this customer's group. Each van is shown at its spot, or at its latest GPS reading when it has no spot or is more than 150 m from it, and is listed when that point is within radius_km of lat/lng, nearest first. Connector availability is shown, not filtered on: a listed van can still have can_charge false (for example its charger is offline). 404 cow_not_available when CoW is not available to this customer."
       security: [{BearerAuth: []}]
       parameters:
         - {$ref: "#/components/parameters/CPOAppIDHeader"}
@@ -10832,7 +10832,7 @@ components:
             latitude: {type: number}
             longitude: {type: number}
             observed_at: {type: string, format: date-time}
-            stale: {type: boolean, description: True when the reading is 30 minutes old or more.}
+            stale: {type: boolean, description: True when the reading is more than 30 minutes old.}
             inside_zone: {type: boolean}
         spot:
           allOf: [{$ref: "#/components/schemas/CoWCustomerSpot"}]
@@ -10855,7 +10855,7 @@ components:
     CoWCustomerSpot:
       type: object
       additionalProperties: false
-      description: Where the FIXED van's Driver (or the office) says it stands. Display only. `away` is true when the van's GPS reading (under 30 minutes old) is more than 150 m from the spot.
+      description: Where the FIXED van's Driver (or the office) says it stands. Display only. `away` is true when the van's GPS reading (at most 30 minutes old) is more than 150 m from the spot.
       required: [latitude, longitude, label, away]
       properties:
         latitude: {type: number}
@@ -16147,7 +16147,7 @@ components:
       additionalProperties: false
       description: |
         A FIXED van's current spot. `set_by` is DRIVER or OFFICE (an office spot can only be changed or cleared by
-        the office). `away` is true when the Unit's latest GPS reading is under 30 minutes old and more than 150 m
+        the office). `away` is true when the Unit's latest GPS reading is at most 30 minutes old and more than 150 m
         from the spot.
       required: [latitude, longitude, accuracy_meters, label, set_by, set_at, away]
       properties:

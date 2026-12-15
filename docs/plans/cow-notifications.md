@@ -185,7 +185,7 @@ A van with no battery reading for 30 minutes is hidden from the ROAMING list
 | R8 | Event table growth | Same retention as today |
 | R9 | Deploy without a push provider fails | Push copies travel on the Driver stream until phone push is built |
 | R10 | Database load from Driver SSE polling | Same as customer streams; 1 van at launch |
-| R11 | FIXED vans vanish from the customer list after F1 | Expected (owner decision): vans need a battery reading under 30 minutes old; tell Drivers before deploy |
+| R11 | FIXED vans vanish from the customer list after F1 | Expected (owner decision): vans need a battery reading at most 30 minutes old; tell Drivers before deploy |
 
 Manual checks after each slice: customer live session and chargeability
 screens still update on a Hub charger; CPO live sessions still update; a
