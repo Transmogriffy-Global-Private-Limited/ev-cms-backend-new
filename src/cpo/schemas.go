@@ -735,6 +735,7 @@ type LiveChargingSessionListQuery struct {
 	AfterStartedAt *time.Time
 	AfterID        *uuid.UUID
 	Limit          int
+	StopIgnored    *bool
 }
 
 // LiveChargingSessionView combines the canonical normal-session context that
@@ -761,19 +762,20 @@ type LiveChargingSessionView struct {
 	CreatedAt           time.Time                    `json:"created_at"`
 	// Deprecated compatibility display fields. New CPO consumers should use the
 	// nested customer, charger, and connector values above.
-	CustomerName    string           `json:"customer_name"`
-	ChargerID       string           `json:"charger_id"`
-	ChargerName     string           `json:"charger_name"`
-	HubName         *string          `json:"hub_name,omitempty"`
-	ConnectorID     uuid.UUID        `json:"connector_id"`
-	ConnectorNumber int              `json:"connector_number"`
-	LatestMeterWh   *int64           `json:"latest_meter_wh,omitempty"`
-	ConsumedWh      *int64           `json:"consumed_wh,omitempty"`
-	MeterObservedAt *time.Time       `json:"meter_observed_at,omitempty"`
-	MeterFreshness  string           `json:"meter_freshness"`
-	SoCPercent      *decimal.Decimal `json:"soc_percent,omitempty"`
-	SoCObservedAt   *time.Time       `json:"soc_observed_at,omitempty"`
-	SoCFreshness    string           `json:"soc_freshness"`
+	CustomerName    string                          `json:"customer_name"`
+	ChargerID       string                          `json:"charger_id"`
+	ChargerName     string                          `json:"charger_name"`
+	HubName         *string                         `json:"hub_name,omitempty"`
+	ConnectorID     uuid.UUID                       `json:"connector_id"`
+	ConnectorNumber int                             `json:"connector_number"`
+	LatestMeterWh   *int64                          `json:"latest_meter_wh,omitempty"`
+	ConsumedWh      *int64                          `json:"consumed_wh,omitempty"`
+	MeterObservedAt *time.Time                      `json:"meter_observed_at,omitempty"`
+	MeterFreshness  string                          `json:"meter_freshness"`
+	SoCPercent      *decimal.Decimal                `json:"soc_percent,omitempty"`
+	SoCObservedAt   *time.Time                      `json:"soc_observed_at,omitempty"`
+	SoCFreshness    string                          `json:"soc_freshness"`
+	StopIgnored     *ChargingSessionStopIgnoredView `json:"stop_ignored,omitempty"`
 }
 
 type LiveChargingSessionListResponse struct {
@@ -858,32 +860,39 @@ type ChargingSessionStopView struct {
 }
 
 type ChargingSessionView struct {
-	ID                  uuid.UUID                    `json:"id"`
-	TransactionID       int64                        `json:"transaction_id"`
-	Customer            ChargingSessionCustomerView  `json:"customer"`
-	Charger             ChargingSessionChargerView   `json:"charger"`
-	Connector           ChargingSessionConnectorView `json:"connector"`
-	StartTime           time.Time                    `json:"start_time"`
-	EndTime             *time.Time                   `json:"end_time,omitempty"`
-	TotalKWh            decimal.Decimal              `json:"total_kwh"`
-	TotalAmount         decimal.Decimal              `json:"total_amount"`
-	Currency            string                       `json:"currency"`
-	Status              constants.SessionStatus      `json:"status"`
-	StopReason          *string                      `json:"stop_reason,omitempty"`
-	Stop                *ChargingSessionStopView     `json:"stop,omitempty"`
-	InitialSoCPercent   *decimal.Decimal             `json:"initial_soc_percent,omitempty"`
-	FinalSoCPercent     *decimal.Decimal             `json:"final_soc_percent,omitempty"`
-	SoCObservedAt       *time.Time                   `json:"soc_observed_at,omitempty"`
-	PricePerUnit        decimal.Decimal              `json:"price_per_unit"`
-	Unit                *constants.Unit              `json:"unit,omitempty"`
-	StartCriteria       *constants.ChargingLimitType `json:"start_criteria,omitempty"`
-	RequestedLimitValue *decimal.Decimal             `json:"requested_limit_value,omitempty"`
-	SGSTPercent         decimal.Decimal              `json:"sgst_percent"`
-	CGSTPercent         decimal.Decimal              `json:"cgst_percent"`
-	IGSTPercent         decimal.Decimal              `json:"igst_percent"`
-	CreatedAt           time.Time                    `json:"created_at"`
-	Close               *ChargingSessionCloseView    `json:"close,omitempty"`
-	Invoice             invoice.CPOSummary           `json:"invoice"`
+	ID                  uuid.UUID                       `json:"id"`
+	TransactionID       int64                           `json:"transaction_id"`
+	Customer            ChargingSessionCustomerView     `json:"customer"`
+	Charger             ChargingSessionChargerView      `json:"charger"`
+	Connector           ChargingSessionConnectorView    `json:"connector"`
+	StartTime           time.Time                       `json:"start_time"`
+	EndTime             *time.Time                      `json:"end_time,omitempty"`
+	TotalKWh            decimal.Decimal                 `json:"total_kwh"`
+	TotalAmount         decimal.Decimal                 `json:"total_amount"`
+	Currency            string                          `json:"currency"`
+	Status              constants.SessionStatus         `json:"status"`
+	StopReason          *string                         `json:"stop_reason,omitempty"`
+	Stop                *ChargingSessionStopView        `json:"stop,omitempty"`
+	InitialSoCPercent   *decimal.Decimal                `json:"initial_soc_percent,omitempty"`
+	FinalSoCPercent     *decimal.Decimal                `json:"final_soc_percent,omitempty"`
+	SoCObservedAt       *time.Time                      `json:"soc_observed_at,omitempty"`
+	PricePerUnit        decimal.Decimal                 `json:"price_per_unit"`
+	Unit                *constants.Unit                 `json:"unit,omitempty"`
+	StartCriteria       *constants.ChargingLimitType    `json:"start_criteria,omitempty"`
+	RequestedLimitValue *decimal.Decimal                `json:"requested_limit_value,omitempty"`
+	SGSTPercent         decimal.Decimal                 `json:"sgst_percent"`
+	CGSTPercent         decimal.Decimal                 `json:"cgst_percent"`
+	IGSTPercent         decimal.Decimal                 `json:"igst_percent"`
+	CreatedAt           time.Time                       `json:"created_at"`
+	StopIgnored         *ChargingSessionStopIgnoredView `json:"stop_ignored,omitempty"`
+	Close               *ChargingSessionCloseView       `json:"close,omitempty"`
+	Invoice             invoice.CPOSummary              `json:"invoice"`
+}
+
+type ChargingSessionStopIgnoredView struct {
+	IgnoredAt          time.Time `json:"ignored_at"`
+	BilledUntil        time.Time `json:"billed_until"`
+	BilledUntilMeterWh int64     `json:"billed_until_meter_wh"`
 }
 
 type CloseChargingSessionRequest struct {

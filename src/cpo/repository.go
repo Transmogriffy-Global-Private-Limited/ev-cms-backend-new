@@ -394,6 +394,13 @@ func (r *repository) ListLiveChargingSessions(ctx context.Context, cpoID uuid.UU
 			constants.SessionStatusStopPending,
 			constants.SessionStatusReconciliationRequired,
 		})
+	if query.StopIgnored != nil {
+		if *query.StopIgnored {
+			db = db.Where("stop_ignored_at IS NOT NULL")
+		} else {
+			db = db.Where("stop_ignored_at IS NULL")
+		}
+	}
 	if query.AfterStartedAt != nil {
 		if query.AfterID != nil {
 			db = db.Where("(start_time, id) > (?, ?)", *query.AfterStartedAt, *query.AfterID)

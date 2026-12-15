@@ -1466,6 +1466,14 @@ func parseLiveChargingSessionListQuery(ctx *gin.Context) (LiveChargingSessionLis
 		writeError(ctx, invalid("after_started_at", "After started at is required when after ID is supplied."))
 		return LiveChargingSessionListQuery{}, false
 	}
+	if stopIgnoredText := strings.TrimSpace(ctx.Query("stop_ignored")); stopIgnoredText != "" {
+		stopIgnored, err := strconv.ParseBool(stopIgnoredText)
+		if err != nil {
+			writeError(ctx, invalid("stop_ignored", "Stop ignored must be true or false."))
+			return LiveChargingSessionListQuery{}, false
+		}
+		query.StopIgnored = &stopIgnored
+	}
 	return query, true
 }
 

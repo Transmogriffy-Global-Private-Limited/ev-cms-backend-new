@@ -690,6 +690,7 @@ func toChargingSessionView(session models.ChargingSession) ChargingSessionView {
 		Status:            session.Status,
 		StopReason:        session.StopReason,
 		Stop:              chargingSessionStopView(session),
+		StopIgnored:       chargingSessionStopIgnoredView(session),
 		Close:             chargingSessionCloseView(session),
 		InitialSoCPercent: session.InitialSoCPercent,
 		FinalSoCPercent:   session.LatestSoCPercent,
@@ -862,6 +863,7 @@ func toLiveChargingSessionView(session models.ChargingSession, live liveops.Sess
 		SoCPercent:          live.LatestSoCPercent,
 		SoCObservedAt:       live.SoCObservedAt,
 		SoCFreshness:        live.SoCFreshness,
+		StopIgnored:         static.StopIgnored,
 	}
 }
 
@@ -8556,6 +8558,17 @@ func chargingSessionCloseView(session models.ChargingSession) *ChargingSessionCl
 		view.LateAmount = &amount
 	}
 	return view
+}
+
+func chargingSessionStopIgnoredView(session models.ChargingSession) *ChargingSessionStopIgnoredView {
+	if session.StopIgnoredAt == nil || session.StopAcceptedAt == nil || session.StopAcceptedMeterWh == nil {
+		return nil
+	}
+	return &ChargingSessionStopIgnoredView{
+		IgnoredAt:          *session.StopIgnoredAt,
+		BilledUntil:        *session.StopAcceptedAt,
+		BilledUntilMeterWh: *session.StopAcceptedMeterWh,
+	}
 }
 
 // DownloadInvoiceLogo retrieves the invoice logo file for the authenticated CPO.
