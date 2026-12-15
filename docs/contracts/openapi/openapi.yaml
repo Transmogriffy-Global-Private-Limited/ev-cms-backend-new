@@ -10697,6 +10697,20 @@ components:
           schema:
             $ref: "#/components/schemas/ErrorEnvelope"
     MissingCPOAppID:
+      description: "`missing_cpo_app_id` — X-CPO-App-ID is absent or blank."
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    CPOIntegrationForbidden:
+      description: |
+        `forbidden`, `password_change_required`, or `cpo_app_id_mismatch`.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    CPOBusinessForbidden:
+      description: |
         `forbidden`, `password_change_required`, or `cpo_app_id_mismatch`.
         Dormant OWNER, OPERATOR, and VIEWER role values do not grant callable
         CPO authority in the current ADMIN-only release.
