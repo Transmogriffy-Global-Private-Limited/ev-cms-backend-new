@@ -206,7 +206,15 @@ means no diagnostic evidence is retained, not a session error.
   Stop; `503 hal_unavailable` means nothing was closed, try again later. A session with a `close` object ended before the charger
   confirmed; when `close.late_status` is `BILLED`, show `close.late_amount` as
   a separate charge for energy delivered after the close. Do not change the
-  invoice view for it.
+  invoice view for it. The server also allows "Close session" 10 minutes
+  after a stop the charger accepted when its meter stopped rising and its
+  connector no longer shows a charge.
+- Charger not stopping: a session with a `stop_ignored` object is one whose
+  charger accepted the stop but kept charging. Keep showing it as stopping,
+  tell the customer the charger is not responding and that they are not
+  charged after `billed_until` (the amount stays at that point), and suggest
+  unplugging. The session ends by itself when the charger reports its end or
+  the session is closed.
 - Charger operations (reset, unlock, availability, clear cache, trigger
   message, configuration) are typed CPO commands with an idempotency key.
   Store the returned operation ID and poll its detail; `PERSISTED`,

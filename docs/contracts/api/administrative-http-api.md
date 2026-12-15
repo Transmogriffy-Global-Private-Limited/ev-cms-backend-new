@@ -3874,9 +3874,12 @@ is not debited. The issued invoice is never changed.
 POST /api/v1/app/charging-sessions/{session_id}/close
 ```
 
-Customer bearer plus matching `X-CPO-App-ID`; no request body. Allowed only
-when the charger has sent nothing for the session for at least 10 minutes;
-before that the customer uses Stop and gets `409 session_not_closable`. The
+Customer bearer plus matching `X-CPO-App-ID`; no request body. Allowed when
+the charger has sent nothing for the session for at least 10 minutes, or when
+the charger accepted the stop, its meter has not risen for 10 minutes and its
+connector no longer shows a charge (not `Charging`, `SuspendedEV` or
+`SuspendedEVSE`); otherwise the customer uses Stop and gets `409
+session_not_closable`. The
 stop is sent as requester `CUSTOMER`, reason `customer_close`. Responses: `200`
 with the full customer session view (also for a session that already ended,
 returned unchanged), `404` for a session that is not the caller's, `409
@@ -3911,7 +3914,17 @@ object only when CMS ended the session before the charger confirmed:
 charger reports its end `late_status`, `late_meter_stop_wh`,
 `late_completed_at`, `late_amount` (with CPO session views also exposing
 `close_reason`, `closed_by_actor_id`, and `close_timeout_minutes`). The CPO
-diagnostic trace shows the close and late events.
+diagnostic trace shows the close and late events. The automatic close also
+ends a stopping session whose charger accepted the stop, whose meter has not
+risen for the CPO timeout and whose connector no longer shows a charge, even
+while the charger is online (`close_reason` `stop_accepted_charger_finished`).
+
+Customer session detail and history carry an optional `stop_ignored` object
+only when the charger accepted the stop but kept charging, or later no longer
+knew the charge (ADR 0018 rule 23): `ignored_at`, `billed_until` and
+`billed_until_meter_wh`. The bill, the live projected amount and any later
+settlement end at `billed_until`; the session stays `STOP_PENDING` until the
+charger ends it or it is closed.
 
 ### 12.5 CPO charging diagnostic trace
 
