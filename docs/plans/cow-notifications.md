@@ -21,7 +21,9 @@ change. Firebase (FCM) is not decided yet; only phone push waits for it.
   stream a second time as a `push` frame (title and one line). Phone push
   (device tokens, push outbox, Firebase sender) is not built; when it is,
   push copies go to phones instead of the stream.
-- Not built: van charge on FIXED listings (F1), phone push, and the ROAMING
+- Van charge on FIXED listings (F1) is built: see
+  `contracts/api/cow-fixed-charging.md` "Van charge (customer)".
+- Not built: phone push, and the ROAMING
   messages (built with the ROAMING slices; their catalogue rows exist and
   write nothing until van booking exists).
 - Van battery is typed by the Driver or staff (`cow_unit_telemetry`); there is
@@ -125,7 +127,7 @@ They stop when the shift ends. Thresholds stay the fixed 30 minutes of
 | O11 | 3 missed offers in a row: log only, no alert (rule 9) | R |
 | O12 | Session auto-closed as stuck | L |
 
-## Van charge on FIXED listings (slice F1)
+## Van charge on FIXED listings (slice F1, built)
 
 - The nearby FIXED list adds `charge` (`usable_kwh` = latest kWh x (1 minus
   the 10% loss factor), `percent`, `observed_at`, `stale`). Display only: no
@@ -159,7 +161,7 @@ A van with no battery reading for 30 minutes is hidden from the ROAMING list
 
 ## Slices
 
-1. **F1** van charge on FIXED listings (no migration, operations unchanged).
+1. **F1** van charge on FIXED listings (built, no migration, operations unchanged).
 2. **N1** event scope (built, migration `000099`).
 3. **N2 + N3** notification core, Driver live stream with push copies,
    existing Driver and office messages, shift-end warning and stale

@@ -1,6 +1,6 @@
 # WI-20261214 CoW Driver notifications (notification core, Driver live stream, reminders)
 
-- Status: Built on `anubhab-claude` (slices 1 to 3); awaiting merge and VPS2 deploy. Owner: Anubhab (built by a Claude thread). Started 2026-12-14, last update 2026-12-14.
+- Status: Done. Live on VPS2 since 2026-12-14 (`main` `5bd9322`). Migration `000100`. OpenAPI 365 operations. Owner: Anubhab (built by a Claude thread). Started 2026-12-14, last update 2026-12-15.
 - Development-plan reference: Active Work item 1 (Driver notifications). Detailed plan: `plans/cow-notifications.md`.
 - Outcome: Driver and office actions publish catalogue messages through `notify.Publish` in the same transaction; the Driver app gets its own live stream with a push copy of each push message; the duty-limit worker warns before a shift's time limit and reminds Drivers (and the office) when the van's charge or location is 30 minutes old.
 - Owner decisions (2026-12-14): push copies are a second SSE frame of the same event (nothing extra stored); a Driver stream opened with no cursor starts from now; reminders count from the later of the last reading and the shift start, only while a Unit is assigned; staff-typed reasons and notes stay out of messages; Unit messages go to the Unit's current Driver; the office stream sees every CoW record.
