@@ -68,11 +68,42 @@ func TestCowFixedUnitsNearbyWithPostgreSQL(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.position(t, cowZoneLatitude+0.005, cowZoneLongitude, time.Now().UTC()) // ~556 m north of the centre
+	// Ready, but no battery reading yet: not listed; the QR view has no
+	// charge and can still charge.
+	if got := near(here); len(got.Items) != 0 {
+		t.Fatalf("van without a battery reading listed: %+v", got)
+	}
+	if view, err := service.GetCustomerCowCharger(ctx, customer, f.cow.charger.ChargerID); err != nil || view.Charge != nil || !view.CanCharge {
+		t.Fatalf("QR view without battery = %+v, %v", view, err)
+	}
+	// A battery reading 31 minutes old is stale: still not listed.
+	f.battery(t, f.unit.ID, 80, time.Now().UTC().Add(-31*time.Minute))
+	if got := near(here); len(got.Items) != 0 {
+		t.Fatalf("van with a stale battery reading listed: %+v", got)
+	}
+	// 25 minutes old: listed, with usable kWh after the 10% loss
+	// (50% of 60 kWh = 30 kWh, usable 27 kWh). The newest reading wins.
+	f.battery(t, f.unit.ID, 50, time.Now().UTC().Add(-25*time.Minute))
 	got := near(here)
 	if len(got.Items) != 1 {
 		t.Fatalf("ready unit not listed: %+v", got)
 	}
 	item := got.Items[0]
+	if item.Charge.Stale || item.Charge.UsableKWH == nil || *item.Charge.UsableKWH != 27 || item.Charge.Percent == nil || *item.Charge.Percent != 50 ||
+		item.Charge.ObservedAt.IsZero() || time.Since(item.Charge.ObservedAt) < 24*time.Minute {
+		t.Fatalf("list charge = %+v", item.Charge)
+	}
+	if view, err := service.GetCustomerCowCharger(ctx, customer, f.cow.charger.ChargerID); err != nil || view.Charge == nil || view.Charge.Stale ||
+		view.Charge.UsableKWH == nil || *view.Charge.UsableKWH != 27 || view.Charge.Percent == nil || *view.Charge.Percent != 50 || !view.Charge.ObservedAt.Equal(item.Charge.ObservedAt) {
+		t.Fatalf("QR view charge = %+v, %v", view.Charge, err)
+	}
+	// A newer position-only reading does not hide the battery reading.
+	f.position(t, cowZoneLatitude+0.005, cowZoneLongitude, time.Now().UTC())
+	got = near(here)
+	if len(got.Items) != 1 || got.Items[0].Charge.UsableKWH == nil || *got.Items[0].Charge.UsableKWH != 27 {
+		t.Fatalf("after position-only reading: %+v", got)
+	}
+	item = got.Items[0]
 	if item.Unit.Code != "COW-FX" || item.Zone.ID != f.zone.ID || item.Location.Source != "GPS" || item.Spot != nil ||
 		item.DistanceKM < 0.5 || item.DistanceKM > 0.6 || item.Price.Status != customerPriceAvailable || item.Price.PricePerUnit != "10.0000" ||
 		item.Charger.ChargerID != f.cow.charger.ChargerID || len(item.Charger.Connectors) != 1 || !item.Charger.CanCharge ||
@@ -171,13 +202,14 @@ func TestCowFixedUnitsNearbyWithPostgreSQL(t *testing.T) {
 	}
 	r := call("lat=22.5726&lng=88.3639&radius_km=5&limit=5")
 	if r.Code != http.StatusOK || !strings.Contains(r.Body.String(), `"code":"COW-FX"`) || !strings.Contains(r.Body.String(), `"spot":null`) ||
-		!strings.Contains(r.Body.String(), `"radius_km":5`) {
+		!strings.Contains(r.Body.String(), `"radius_km":5`) || !strings.Contains(r.Body.String(), `"charge":{"usable_kwh":27,"percent":50,"observed_at":"`) ||
+		!strings.Contains(r.Body.String(), `"stale":false}`) {
 		t.Fatalf("route = %d %s", r.Code, r.Body.String())
 	}
 }
 
 // secondFixedUnit adds a ready FIXED Unit "COW-FX2" in the fixture Zone with
-// an on-duty Driver and a fresh GPS reading at the point. Its charger stays
+// an on-duty Driver and a fresh GPS and battery reading at the point. Its charger stays
 // INACTIVE with no HAL mapping. It returns the Driver id.
 func (f *cowFixedFixture) secondFixedUnit(t *testing.T, latitude, longitude float64) uuid.UUID {
 	t.Helper()
@@ -207,7 +239,8 @@ func (f *cowFixedFixture) secondFixedUnit(t *testing.T, latitude, longitude floa
 	if _, err := f.fleet.AssignUnitDriver(ctx, f.owner, unit.ID, cowfleet.AssignDriverRequest{DriverID: &driverID}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.fleet.RecordUnitTelemetry(ctx, f.owner, unit.ID, cowfleet.TelemetryRequest{Latitude: &latitude, Longitude: &longitude}); err != nil {
+	percent := 40.0
+	if _, err := f.fleet.RecordUnitTelemetry(ctx, f.owner, unit.ID, cowfleet.TelemetryRequest{Latitude: &latitude, Longitude: &longitude, BatteryPercent: &percent}); err != nil {
 		t.Fatal(err)
 	}
 	return driverID

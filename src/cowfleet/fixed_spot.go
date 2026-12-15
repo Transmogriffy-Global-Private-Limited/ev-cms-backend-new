@@ -706,13 +706,17 @@ type NearbyFixedUnit struct {
 	FromSpot   bool
 	LastSeenAt time.Time
 	DistanceKM float64
+	// Charge is the van's latest battery reading, never stale here.
+	Charge VanCharge
 }
 
 // FixedUnitsNear lists the CPO's FIXED Units whose shown point is within
 // radiusKM of the given point and that pass the FIXED start gate
 // (FixedChargingSiteForCharger, no locks), nearest first, then by Unit code.
 // Pricing is the caller's check. Units are pre-filtered by their latest GPS
-// reading before the gate runs.
+// reading and their latest battery reading before the gate runs: a Unit with
+// no battery reading, or one older than StaleAfter, is not listed (owner,
+// 2026-12-10).
 func FixedUnitsNear(database *gorm.DB, cpoID uuid.UUID, latitude, longitude, radiusKM float64, now time.Time) ([]NearbyFixedUnit, error) {
 	var units []unitRow
 	if err := database.Raw(`SELECT u.* FROM cow_units u JOIN cow_zones z ON z.cpo_id = u.cpo_id AND z.id = u.zone_id
@@ -735,13 +739,21 @@ func FixedUnitsNear(database *gorm.DB, cpoID uuid.UUID, latitude, longitude, rad
 	if err != nil {
 		return nil, err
 	}
+	charges, err := LatestVanCharges(database, cpoID, ids, now)
+	if err != nil {
+		return nil, err
+	}
 	result := []NearbyFixedUnit{}
 	for _, unit := range units {
 		position, ok := positions[unit.ID]
 		if !ok || position.Latitude == nil || position.Longitude == nil || isStale(position.ObservedAt, now) {
 			continue
 		}
-		item := NearbyFixedUnit{Latitude: *position.Latitude, Longitude: *position.Longitude, LastSeenAt: position.ObservedAt.UTC()}
+		charge, ok := charges[unit.ID]
+		if !ok || charge.Stale {
+			continue
+		}
+		item := NearbyFixedUnit{Latitude: *position.Latitude, Longitude: *position.Longitude, LastSeenAt: position.ObservedAt.UTC(), Charge: charge}
 		if spot, ok := spots[unit.ID]; ok {
 			spotCopy := spot
 			item.Spot = &spotCopy

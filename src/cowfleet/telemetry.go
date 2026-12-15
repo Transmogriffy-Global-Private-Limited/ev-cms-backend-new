@@ -451,29 +451,35 @@ func isStale(observed, now time.Time) bool { return now.Sub(observed) > StaleAft
 // the newest reading with a battery level (either may be missing). It does
 // no authorization of its own.
 func latestTelemetry(database *gorm.DB, cpoID uuid.UUID, unitIDs []uuid.UUID) (map[uuid.UUID]telemetryRow, map[uuid.UUID]telemetryRow, error) {
-	positions, batteries := map[uuid.UUID]telemetryRow{}, map[uuid.UUID]telemetryRow{}
-	if len(unitIDs) == 0 {
-		return positions, batteries, nil
-	}
-	load := func(column string, into map[uuid.UUID]telemetryRow) error {
-		var rows []telemetryRow
-		if err := database.Raw(`SELECT DISTINCT ON (unit_id) * FROM cow_unit_telemetry
-            WHERE cpo_id = ? AND unit_id IN ? AND `+column+` IS NOT NULL
-            ORDER BY unit_id, observed_at DESC, id DESC`, cpoID, unitIDs).Scan(&rows).Error; err != nil {
-			return fmt.Errorf("load latest unit telemetry: %w", err)
-		}
-		for _, row := range rows {
-			into[row.UnitID] = row
-		}
-		return nil
-	}
-	if err := load("latitude", positions); err != nil {
+	positions, err := latestReadingsWith(database, cpoID, unitIDs, "latitude")
+	if err != nil {
 		return nil, nil, err
 	}
-	if err := load("battery_percent", batteries); err != nil {
+	batteries, err := latestReadingsWith(database, cpoID, unitIDs, "battery_percent")
+	if err != nil {
 		return nil, nil, err
 	}
 	return positions, batteries, nil
+}
+
+// latestReadingsWith returns, per Unit, the newest reading whose column (a
+// fixed column name, never caller input) is set. It does no authorization of
+// its own.
+func latestReadingsWith(database *gorm.DB, cpoID uuid.UUID, unitIDs []uuid.UUID, column string) (map[uuid.UUID]telemetryRow, error) {
+	result := map[uuid.UUID]telemetryRow{}
+	if len(unitIDs) == 0 {
+		return result, nil
+	}
+	var rows []telemetryRow
+	if err := database.Raw(`SELECT DISTINCT ON (unit_id) * FROM cow_unit_telemetry
+        WHERE cpo_id = ? AND unit_id IN ? AND `+column+` IS NOT NULL
+        ORDER BY unit_id, observed_at DESC, id DESC`, cpoID, unitIDs).Scan(&rows).Error; err != nil {
+		return nil, fmt.Errorf("load latest unit telemetry: %w", err)
+	}
+	for _, row := range rows {
+		result[row.UnitID] = row
+	}
+	return result, nil
 }
 
 // unitTelemetryViews builds the latest view of each Unit, in the given order.

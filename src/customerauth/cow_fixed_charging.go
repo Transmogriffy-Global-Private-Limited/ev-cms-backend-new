@@ -62,8 +62,11 @@ type CustomerCowChargerView struct {
 	Zone                  *CustomerCowZoneView     `json:"zone"`
 	Position              *CustomerCowPositionView `json:"position"`
 	// Spot is the van's current FIXED spot (slice 11b), null when none.
-	Spot  *CustomerCowSpotView  `json:"spot"`
-	Price CustomerPriceResponse `json:"price"`
+	Spot *CustomerCowSpotView `json:"spot"`
+	// Charge is the van's latest battery reading, null when it has none;
+	// a stale one has no numbers.
+	Charge *CustomerCowChargeView `json:"charge"`
+	Price  CustomerPriceResponse  `json:"price"`
 }
 
 // GetCustomerCowCharger answers 404 charger_not_found when the charger is not
@@ -114,6 +117,14 @@ func (service *Service) GetCustomerCowCharger(ctx context.Context, principal Pri
 	}
 	if spot, ok := spots[fixed.UnitID]; ok {
 		response.Spot = customerCowSpot(&spot)
+	}
+	charges, err := cowfleet.LatestVanCharges(service.database.WithContext(ctx), principal.CPOID, []uuid.UUID{fixed.UnitID}, now)
+	if err != nil {
+		return CustomerCowChargerView{}, err
+	}
+	if charge, ok := charges[fixed.UnitID]; ok {
+		view := customerCowCharge(charge)
+		response.Charge = &view
 	}
 	if fixed.Position != nil {
 		response.Position = &CustomerCowPositionView{Latitude: fixed.Position.Latitude, Longitude: fixed.Position.Longitude,
