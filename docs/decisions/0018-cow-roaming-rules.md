@@ -3,11 +3,16 @@
 Status: Accepted by the owner on 2026-12-07. Booking, matching and quote
 rules revised by the owner on 2026-12-09 (rules 3, 5 to 11, 13, 14, 17 and
 25 to 31). Rules 5 (slots note), 9 and 20 revised by the company admins on
-2026-12-14. The ROAMING booking flow is being built: the maps plug (`000102`)
-and the booking tables and ROAMING settings with their defaults (`000103`)
-exist, an open booking makes its Unit busy (rule 2), the van eligibility
-check exists (rule 6), the money paths know booking-owned charges (rules 18
-and 24); no route uses them yet. Values marked "CPO setting" are typed in by the CPO. Never invent slab,
+2026-12-14. Rule 8 revised by the owner on 2026-12-16 (one request may go to
+several vans at once). The ROAMING booking flow is being built: the maps plug
+(`000102`), the booking tables and ROAMING settings (`000103`, `000104`), the
+Unit-busy and eligibility checks (rules 2 and 6) and the booking money paths
+(rules 18 and 24) exist, and so do the van list with prices, the booking
+request to one or several vans, the Driver's accept, decline and give-back,
+the free customer cancel, the 2-minute offer timeout and the 10-minute idle
+close (`contracts/api/cow-roaming-booking.md`). Setting off, arrival, the
+code check at the van, charging under a booking, paid cancels and no-show,
+the close and the office tools are not built yet. Values marked "CPO setting" are typed in by the CPO. Never invent slab,
 fee or tax values.
 
 ## Terms
@@ -103,10 +108,18 @@ routes since 2026-12-09). See `contracts/api/cow-fixed-charging.md`.
    booking is made.
 8. Tapping a van locks it (it vanishes for other customers; a second tap
    shows "just taken"), places the wallet hold (rule 14) and sends that Driver
-   an offer for 2 minutes (CPO setting). A decline or timeout releases the
-   hold, returns the customer to the list with their filters kept, and hides
-   that van for this booking. The customer may pick again any number of
-   times, free.
+   an offer for 2 minutes (CPO setting). The customer may instead send one
+   request to several vans of the list at once (owner, 2026-12-16; at most 5,
+   CPO setting 1 to 10): each is offered at the same moment, every picked van
+   must pass the minimum-total wallet check, the hold is the largest of their
+   holds and shrinks to the winner's on accept, and each van keeps its own
+   frozen quote (the customer pays the winner's). The first Driver to accept
+   gets the booking; the other offers are withdrawn and count as neither a
+   decline nor a miss for their Drivers. When the last open offer is declined
+   or times out, the hold is released, the customer returns to the list with
+   their filters kept, and the vans tried are hidden for this booking. The
+   customer may pick again any number of times, free. A booking left at the
+   list for 10 minutes closes as abandoned (₹0, the office is told).
 9. CPO staff keep a manual assign and reassign override as an office
    fallback. A Driver who declines or ignores an offer gets no penalty.
    Declining takes one tap; a reason is optional (company admins,
@@ -270,8 +283,11 @@ routes since 2026-12-09). See `contracts/api/cow-fixed-charging.md`.
 
 ## ROAMING van list, card and operations (owner, 2026-12-09)
 
-25. The van list is paginated, 10 per page, from a 60-second snapshot per
-    search. The default sort is nearest road km. Other sorts: soonest arrival,
+25. The van list is paginated, 10 per page. The backend reuses its last
+    answer for the same customer, car and pin for a short window (server
+    setting `COW_ROAMING_SEARCH_REUSE_SECONDS`, default 60 s) and the filters,
+    sort and page are applied to all of it; a list can be tapped for 2
+    minutes. The default sort is nearest road km. Other sorts: soonest arrival,
     most charge, fastest charger.
 26. Filters, list-only (not stored, no effect on the quote), each a free-typed
     range where an empty side is open-ended ("min 30, max empty" is 30 and
@@ -305,6 +321,10 @@ routes since 2026-12-09). See `contracts/api/cow-fixed-charging.md`.
     the Driver app is open. The backend has neither today; this is a ROAMING
     prerequisite, planned in `plans/cow-notifications.md` (owner, 2026-12-10).
     The customer gets the offer result over the existing customer SSE.
+    Built: the Driver stream carries the offers, the customer feed carries a
+    `COW_BOOKING` message on every booking change (plus the accepted van's
+    position after each Driver reading, until arrival) with push copies; the
+    apps read the booking again on each message. Phone push is not built.
 
 ## Not decided / outside code
 

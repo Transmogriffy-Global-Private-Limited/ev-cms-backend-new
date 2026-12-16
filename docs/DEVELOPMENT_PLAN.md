@@ -101,7 +101,14 @@ the smallest change that keeps existing behaviour working.
    booking-owned charges in the money paths (booking holds count in the
    money a start may use, no Hub or FIXED start while a booking is open,
    booking charges never debited or invoiced on their own; ADR 0018 rules 18
-   and 24).
+   and 24); the van booking up to the Driver's accept (`src/roaming`,
+   migration `000104`, `contracts/api/cow-roaming-booking.md`): the van list
+   with prices, a request to one or several vans, the Driver's accept,
+   decline and give-back, free cancel, the 2-minute offer timeout and
+   10-minute idle close (worker `roaming-booking-due`), booking messages on
+   the customer feed and Driver stream and the accepted van's position.
+   Still to build: setting off, arrival, the code check at the van, charging
+   under a booking, paid cancels and no-show, the close and the office tools.
    Prerequisites: maps provider pick (the real adapter; the plug, caps,
    counters and alert exist), Driver notifications (rule 31;
    `plans/cow-notifications.md`: event scope, notification core, Driver live

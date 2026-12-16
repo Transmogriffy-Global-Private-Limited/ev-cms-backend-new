@@ -282,7 +282,7 @@ func (service *Service) offerVans(tx *gorm.DB, booking bookingRow, check tapChec
 		driverID := row.DriverID
 		if err := service.notifier.Publish(tx, notify.Notice{Type: notify.DriverRoamingOffer, CPOID: booking.CPOID, DriverID: &driverID,
 			ResourceID: booking.ID.String(), Data: models.JSONB{"booking_id": booking.ID.String(), "offer_id": row.ID.String(),
-				"expires_at": expires.UTC().Format(time.RFC3339)}}); err != nil {
+				"driver_id": driverID.String(), "unit_id": row.UnitID.String(), "expires_at": expires.UTC().Format(time.RFC3339)}}); err != nil {
 			return expires, err
 		}
 	}
@@ -326,7 +326,7 @@ func (service *Service) tellOffice(tx *gorm.DB, booking bookingRow, eventType st
 
 func (service *Service) tellDriver(tx *gorm.DB, booking bookingRow, driverID uuid.UUID, eventType string, offerID uuid.UUID) error {
 	return service.notifier.Publish(tx, notify.Notice{Type: eventType, CPOID: booking.CPOID, DriverID: &driverID, ResourceID: booking.ID.String(),
-		Data: models.JSONB{"booking_id": booking.ID.String(), "offer_id": offerID.String()}})
+		Data: models.JSONB{"booking_id": booking.ID.String(), "offer_id": offerID.String(), "driver_id": driverID.String()}})
 }
 
 // saveBooking writes the booking's changing columns and bumps its version.
@@ -385,6 +385,16 @@ func (service *Service) CreateBooking(ctx context.Context, principal customeraut
 	}
 	if search.bookingID != nil {
 		return BookingView{}, false, errSearchForOtherBooking
+	}
+	// Refuse a second booking before spending a maps lookup (checked again
+	// under the lock).
+	var open int64
+	if err := database.Raw(`SELECT count(*) FROM cow_roaming_bookings WHERE cpo_id = ? AND customer_id = ? AND closed_at IS NULL`,
+		principal.CPOID, principal.CustomerID).Scan(&open).Error; err != nil {
+		return BookingView{}, false, err
+	}
+	if open > 0 {
+		return BookingView{}, false, errBookingOpen
 	}
 	check, err := service.recheck(ctx, principal, search, unitIDs, nil, now)
 	if err != nil {

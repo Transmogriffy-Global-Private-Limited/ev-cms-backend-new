@@ -173,6 +173,7 @@ customer bearer, staff bearer, or a shared database connection. See
 |---|---|
 | `MAPS_REQUEST_TIMEOUT` | `5s`, positive, at most `1m`. HTTP timeout of every maps provider call. A timeout means no quote; a distance is never guessed. |
 | `MAPS_<PROVIDER>_API_KEY` | Secret, optional. One key slot per maps provider, named after the provider in upper case (provider `acme` reads `MAPS_ACME_API_KEY`). Several may be set; only the selected provider's key is used. The `dummy` provider needs none. |
+| `COW_ROAMING_SEARCH_REUSE_SECONDS` | `60`, whole seconds from `0` to `300`. How long the van booking list (`POST /api/v1/app/cow/roaming/searches`) reuses its last answer for the same customer, car and map pin instead of asking the maps provider again (the answer shows `reused: true`). `0` asks every time. Changing it needs a restart; a search can still be tapped for 2 minutes whatever the value. |
 
 Which provider is called is not an environment setting: it is the
 backend-only `maps_provider_setting` row, changed with

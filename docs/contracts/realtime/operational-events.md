@@ -126,21 +126,30 @@ Current event types:
 | `driver.unit_assigned`, `driver.unit_unassigned`, `driver.unit_changed`, `driver.fixed_spot_changed` | `COW_UNIT` | the Unit's Driver; staff changes only. `driver.unit_changed` carries `change` (`ZONE_ASSIGNED`, `ZONE_UNASSIGNED`, `STATUS_CHANGED`, `RETIRED`), `status`, `operating_mode`, `zone_id`; the spot message `action` (`SET`, `CLEAR`) and `by` (`OFFICE`) |
 | `cow.driver_duty_changed` | `COW_DRIVER_DUTY_SESSION` | one Driver, staff-only: the Driver started or ended a shift (`state`) |
 | `cow.driver_unit_mode_changed`, `cow.driver_fixed_spot_changed` | `COW_UNIT` | one Driver, staff-only: the Driver switched the Unit's mode or set or cleared its spot |
+| `driver.roaming_offer` | `COW_BOOKING` | one Driver: a van booking request to the Driver's van (`booking_id`, `offer_id`, `unit_id`, `expires_at`) |
+| `driver.roaming_offer_withdrawn`, `driver.booking_cancelled` | `COW_BOOKING` | one Driver: the request ended without this Driver (timed out, another van accepted, the customer cancelled), or the customer cancelled the accepted booking (`booking_id`, `offer_id`) |
+| `cow.booking_accepted`, `cow.booking_declined`, `cow.booking_driver_cancelled`, `cow.booking_changed` | `COW_BOOKING` | the booking's customer: a Driver accepted; every request ended (declined or timed out); the Driver gave the booking back or left shift; any other change (`booking_id`, `status`, `version`) |
+| `cow.booking_van_location` | `COW_BOOKING` | the booking's customer: the accepted van's position after each Driver reading, until arrival (`booking_id`, `latitude`, `longitude`, `observed_at`) |
+| `cow.booking_offer_changed`, `cow.booking_abandoned` | `COW_BOOKING` | staff-only: a booking's requests changed; a booking left at the van list for 10 minutes closed (`booking_id`, `status`) |
 
 On the Driver stream, a Driver message meant as a push message
 (`driver.duty_ended`, `driver.duty_ending_soon`, `driver.account_*`,
 `driver.unit_assigned`, `driver.unit_unassigned`, `driver.unit_changed`,
-`driver.charge_reminder`, `driver.location_reminder`) is followed by a second
-frame `event: push` with the same `id`; its data is
+`driver.charge_reminder`, `driver.location_reminder`, `driver.roaming_offer`,
+`driver.roaming_offer_withdrawn`, `driver.booking_cancelled`) is followed by a
+second frame `event: push` with the same `id`; its data is
 `{event_id, type, title, body, resource_type, resource_id, data}` with a
 short English title and line. Nothing extra is stored: replay from
-`Last-Event-ID` repeats both frames. Office and customer streams never carry
-`push` frames.
+`Last-Event-ID` repeats both frames. The User App general feed does the same
+for `cow.booking_accepted`, `cow.booking_declined` and
+`cow.booking_driver_cancelled`. Office streams never carry `push` frames.
 
-Every CoW record's `data` carries `driver_id` (and `unit_id` for Unit
-records), because the Driver scope itself is not serialized. Records never
-carry text typed by staff (reasons, notes), money, addresses or phone
-numbers; the REST resources stay the truth. They are written in the same
+Every Driver-scoped CoW record's `data` carries `driver_id` (and `unit_id`
+for Unit records), because the Driver scope itself is not serialized.
+Records never carry text typed by staff or Drivers (reasons, notes), money,
+addresses, phone numbers or the customer's booking code; the only position is
+the accepted van's, sent to that booking's customer. The REST resources stay
+the truth. They are written in the same
 transaction as the change they describe.
 
 `charging.telemetry_changed` is

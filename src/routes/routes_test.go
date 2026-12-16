@@ -27,6 +27,7 @@ import (
 	cmsmail "github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/mail"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/operationalrealtime"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/platformops"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/roaming"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/security"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/subscriptions"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/superadmin"
@@ -476,6 +477,7 @@ func newCredentialRouteTestRouterWithLog(
 	RegisterCPOFleetRoutes(router, authService, fleetService)
 	RegisterCPOPricingRoutes(router, authService, cowpricing.NewService(nil))
 	RegisterDriverFleetRoutes(router, driverAuthService, fleetService)
+	RegisterRoamingRoutes(router, customerAuthService, driverAuthService, roaming.NewService(nil, nil, customerAuthService, config.Roaming{}))
 	return router
 }
 

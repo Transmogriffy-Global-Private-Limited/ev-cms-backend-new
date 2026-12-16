@@ -240,6 +240,29 @@ means no diagnostic evidence is retained, not a session error.
   `charge.percent` on each van (always present and fresh in this list).
 - CoW QR view `charge`: null means no reading (show nothing); `stale: true`
   means show "charge not updated". It never blocks a start.
+- CoW van booking (customer app; `docs/contracts/api/cow-roaming-booking.md`):
+  list vans with `POST /api/v1/app/cow/roaming/searches` (car + address, or
+  `booking_id` to pick again); call it again for every sort, filter or page
+  change (the server reuses its recent answer). Send the request with
+  `POST /api/v1/app/cow/roaming/bookings` `{search_id, unit_ids}` and a new
+  random `Idempotency-Key` per tap (reuse it only to retry that tap); one van
+  or up to `max_vans_per_request` vans at once. Draw the booking screen only
+  from `GET /api/v1/app/cow/roaming/bookings/current` (on start, resume, feed
+  reconnect and every `COW_BOOKING` feed message except
+  `cow.booking_van_location`, which only moves the van on the map). Offer the
+  buttons in `allowed_actions`; send the booking `version` on pick again and
+  cancel; on `409 booking_changed` read the booking again. Show `code` to the
+  customer after accept ("read this code to your Driver"). On `409
+  quote_changed`, `van_just_taken` or `search_expired` search again; on `409
+  wallet_top_up_needed` offer a top-up. Show prices as "total (base + GST%)".
+- CoW Driver app van booking: on `driver.roaming_offer` (and on start, resume
+  and stream reconnect) read `GET /api/v1/driver/roaming/current` and show the
+  request with a 2-minute countdown to `expires_at`; accept or decline
+  (reason optional) by `offer_id`. `409 offer_expired` means the request is
+  gone (timed out, withdrawn or another van took it). After accepting, the
+  `job` shows the address, pin and customer phone; give it back with
+  `POST /api/v1/driver/roaming/bookings/{booking_id}/release` if the Driver
+  cannot come. Keep posting GPS: the customer sees the van move.
 - CoW Driver app sign-in: there is no signup and no application screen; CPO
   staff create the Driver. First sign-in (and every forgotten password):
   `POST /api/v1/driver/auth/password/forgot` `{email}` (always 202, no

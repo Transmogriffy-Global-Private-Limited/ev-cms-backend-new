@@ -82,7 +82,7 @@ from Gin. No generated SDK is currently committed.
   contracts.
 - `contracts/configuration.md` records environment configuration.
 - `contracts/openapi/` owns the embedded OpenAPI source and serving adapter
-  (365 operations); hosted Swagger reflects only the installed binary.
+  (375 operations); hosted Swagger reflects only the installed binary.
 
 ## Verification
 
@@ -121,3 +121,4 @@ in `work/archive/WI-2026120*`.
 | Charger usage scope (ANY / HUB_ONLY / COW_ONLY) | `contracts/api/charger-usage-scope.md` |
 | Customer CoW availability | `contracts/api/cow-customer-availability.md` |
 | CoW FIXED charging | `contracts/api/cow-fixed-charging.md` |
+| CoW ROAMING van booking (customer and Driver) | `contracts/api/cow-roaming-booking.md` |

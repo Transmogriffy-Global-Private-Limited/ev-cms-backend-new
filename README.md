@@ -163,6 +163,11 @@ on VPS2; `docs/README.md` maps each surface to its contract.
   approved onto the roster, and go on duty. Shifts end automatically at the
   CPO's max continuous duty (default 8 hours) through the required
   `cow-duty-limit` worker.
+- **Van booking (ROAMING, being built):** a customer lists the vans that can
+  come to their car with their prices and sends a request to one van or to
+  several at once; the first Driver to accept gets it (`src/roaming`, required
+  worker `roaming-booking-due`). Setting off, arrival, charging under a
+  booking and the close are not built yet.
 - **Fleet:** circle Zones with their own GST profile, vans and Units. A charger
   put in a Unit becomes `MOBILE` and hubless. Chargers carry a usage scope
   (`ANY`, `HUB_ONLY`, `COW_ONLY`).

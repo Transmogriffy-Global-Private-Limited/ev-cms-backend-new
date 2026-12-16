@@ -115,9 +115,7 @@ func TestOneVanBookingAcceptAndReleasePostgres(t *testing.T) {
 	wantAPIError(t, err, http.StatusConflict, "idempotency_key_reused")
 	list = search(t, service, customer, nil)
 	_, _, err = service.CreateBooking(bg, customer.principal, "k2", BookingRequest{SearchID: list.SearchID, UnitIDs: []uuid.UUID{near.unitID}})
-	if err == nil {
-		t.Fatal("second booking allowed")
-	}
+	wantAPIError(t, err, http.StatusConflict, "roaming_booking_open")
 	current, err := service.GetCurrentBooking(bg, customer.principal)
 	if err != nil || current.Booking == nil || current.Booking.ID != booking.ID {
 		t.Fatalf("current = %+v %v", current, err)

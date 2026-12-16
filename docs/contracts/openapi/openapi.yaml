@@ -76,10 +76,14 @@ tags:
     description: Whether the customer app should show its CoW section for this CPO and customer.
   - name: App User CoW Service Addresses
     description: Customer-owned CoW service addresses; requires the CPO CoW grant.
+  - name: App User CoW Van Booking
+    description: Book a CoW van to come to the customer's car (ROAMING) - van list with prices, booking requests to one or several vans, the booking screen and cancel; requires the CPO CoW grant.
   - name: CoW Driver Authentication
     description: CoW Driver login plane (CPO-scoped Driver accounts created by CPO staff; the first password is set through password recovery); requires the CPO CoW grant.
   - name: CoW Driver Duty
     description: The rostered Driver's own work status and duty shifts (start, end, history); requires the CPO CoW grant.
+  - name: CoW Driver Van Booking
+    description: Booking requests to the Driver's van (answer within 2 minutes) and the accepted booking.
   - name: CoW Driver Units
     description: The Driver's assigned CoW Unit and its position and battery readings, sent while on duty; requires the CPO CoW grant.
   - name: Health
@@ -123,11 +127,13 @@ x-tagGroups:
       - App Charging
       - App User CoW
       - App User CoW Service Addresses
+      - App User CoW Van Booking
   - name: Drivers
     tags:
       - CoW Driver Authentication
       - CoW Driver Duty
       - CoW Driver Units
+      - CoW Driver Van Booking
   - name: System
     tags:
       - Health
@@ -185,6 +191,132 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/CPOBusinessForbidden"}
         "404": {description: "`cow_not_available`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+  /api/v1/app/cow/roaming/searches:
+    post:
+      tags: [App User CoW Van Booking]
+      operationId: searchCoWRoamingVans
+      summary: List the vans that can come to the customer's car now, with their prices
+      description: |
+        The van list of a van booking (ROAMING). Send the car and the address either as saved ids or as one-off details (one-off details are not saved; to keep them, create them with the vehicle and address routes first), or send `booking_id` alone to pick again for an open booking (its own car, address and Zone; vans already tried in that booking are left out). The address needs a map pin (`address_pin_required`) and the car its battery capacity and connector types (`vehicle_details_required`).
+
+        Why it is needed: it is the only route that finds vans and prices them (road distance from the maps provider, Zone price slab, wallet check). Every booking tap must name the `search_id` it answers, so the customer is charged exactly the price they saw.
+
+        The backend reuses its own last answer for the same customer, car and pin for a short time (server setting, normally 60 seconds; `reused` is true) and otherwise asks the maps provider again (which counts against the customer's lookup limit, `lookup_limit_reached`). So the app may call this route freely to change the sort, filters or page: there is no separate "page" or "filter" route. `sort` is `nearest` (default), `soonest`, `most_charge` or `fastest_charger`; filters (each `{min, max}`, either side optional) run over all vans before the page is cut; pages hold 10 vans. A search can be tapped for 2 minutes (`expires_at`); after that, or after a newer search, booking answers `search_expired`.
+
+        `reason` explains an empty list: `outside_service_area` (no Zone sells van booking at the pin; `zone` is null) or `no_van_available`. `max_vans_per_request` is how many vans one booking request may name. `top_up_needed` on a van means the wallet cannot cover that van's minimum total, so it cannot be picked until the wallet is topped up. Prices show as "total (base + GST%)". No van position is shown in the list.
+      security: [{BearerAuth: []}]
+      parameters: [{$ref: "#/components/parameters/CPOAppIDHeader"}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/CoWRoamingSearchRequest"}}}}
+      responses:
+        "200": {description: The van list page, content: {application/json: {schema: {$ref: "#/components/schemas/CoWRoamingSearch"}}}}
+        "400": {description: "`invalid_request`, `invalid_sort`, `invalid_page`, `invalid_filter` or `invalid_service_context` (booking_id together with car or address), plus the car and address validation codes of the vehicle and address routes", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {description: "`cow_unavailable` or `cpo_app_id_mismatch`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "404": {description: "`booking_not_found`, or a saved car or address that is not the customer's", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "409": {description: "`booking_not_open`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "422": {description: "`address_pin_required` or `vehicle_details_required`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "429": {description: "`lookup_limit_reached`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {description: "`maps_unavailable`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+  /api/v1/app/cow/roaming/bookings:
+    post:
+      tags: [App User CoW Van Booking]
+      operationId: createCoWRoamingBooking
+      summary: Send a booking request to one van or to several vans at once
+      description: |
+        The first tap. `unit_ids` names one van ("send to this van") or several (up to `max_vans_per_request` of the search, "send to all of them"): every named van is offered to its Driver at the same moment for 2 minutes and the first Driver to accept gets the booking; the other requests are withdrawn. `Idempotency-Key` is required: repeating the same request with the same key answers 200 with the same booking instead of making a second one (201 when it is made now).
+
+        Why it is needed: it is the only route that opens a booking, holds the wallet money and alerts the Drivers.
+
+        Before writing, each picked van is priced again with one fresh maps lookup. Refusals: `van_just_taken` (a van is no longer available), `quote_changed` (a van's minimum total went up or its slab changed; search again), `wallet_top_up_needed` (the usable wallet balance cannot cover every picked van's minimum total), `roaming_booking_open` (one open booking per customer; read `GET .../bookings/current`), `charging_session_already_open` (no booking while a charge is open), `cpo_subscription_expired`. The wallet hold is the largest hold among the picked vans, capped at what the wallet can spend; when a Driver accepts it shrinks to that van's hold.
+      security: [{BearerAuth: []}]
+      parameters: [{$ref: "#/components/parameters/CPOAppIDHeader"}, {$ref: "#/components/parameters/CoWRoamingIdempotencyKey"}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/CoWRoamingBookingRequest"}}}}
+      responses:
+        "200": {description: A repeat of an earlier request with the same key, content: {application/json: {schema: {$ref: "#/components/schemas/CoWRoamingBooking"}}}}
+        "201": {description: "The new booking, waiting for the Drivers", content: {application/json: {schema: {$ref: "#/components/schemas/CoWRoamingBooking"}}}}
+        "400": {description: "`invalid_request`, `idempotency_key_required`, `invalid_unit_ids`, `van_not_in_search` or `too_many_vans`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {description: "`cow_unavailable`, `cpo_subscription_expired` or `cpo_app_id_mismatch`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "409": {description: "`search_expired`, `van_just_taken`, `quote_changed`, `wallet_top_up_needed`, `roaming_booking_open`, `charging_session_already_open` or `idempotency_key_reused`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "429": {description: "`lookup_limit_reached`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {description: "`maps_unavailable`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+  /api/v1/app/cow/roaming/bookings/current:
+    get:
+      tags: [App User CoW Van Booking]
+      operationId: getCurrentCoWRoamingBooking
+      summary: The customer's open van booking, or none
+      description: |
+        Answers `{"booking": null}` or the open booking (same body as `getCoWRoamingBooking`).
+
+        Why it is needed (and why the live feed does not replace it): the live feed only tells the app that something changed; it is not the source of truth and the app misses messages while closed or offline. The app calls this on start, on resume, after reconnecting the feed and after every `COW_BOOKING` message, and draws the booking screen from it. It needs no booking id, so it also answers "do I have an open booking?" after `roaming_booking_open`.
+      security: [{BearerAuth: []}]
+      parameters: [{$ref: "#/components/parameters/CPOAppIDHeader"}]
+      responses:
+        "200": {description: The open booking or null, content: {application/json: {schema: {$ref: "#/components/schemas/CoWRoamingCurrentBooking"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {description: "`cow_unavailable` or `cpo_app_id_mismatch`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+  /api/v1/app/cow/roaming/bookings/{booking_id}:
+    get:
+      tags: [App User CoW Van Booking]
+      operationId: getCoWRoamingBooking
+      summary: One of the customer's van bookings, open or closed
+      description: |
+        The whole booking screen: `status` (PICKING, OFFERED, ACCEPTED; closed ones CANCELLED or ABANDONED in this release), `version` (send it back on cancel and pick again), the offers still waiting (`offers`), the accepted van (`van`: Unit code, Driver first name and phone, its latest position, its frozen price), the 6-digit `code` the customer reads to the Driver at the van (only while ACCEPTED; only ever shown to this customer), the wallet `hold`, `last_outcome` (why the customer is back at the van list: DECLINED, EXPIRED, DRIVER_RELEASED, DRIVER_OFF_SHIFT), `pick_by` (when a booking left at the van list is closed as ABANDONED, 10 minutes) and `allowed_actions` (`pick`, `cancel`) with `cancel_fee`.
+
+        Why it is needed next to `.../bookings/current`: `current` has no id and shows only an open booking; this reads a known booking, also after it closed (for example to show the result of a cancel).
+      security: [{BearerAuth: []}]
+      parameters: [{$ref: "#/components/parameters/CPOAppIDHeader"}, {$ref: "#/components/parameters/CoWRoamingBookingID"}]
+      responses:
+        "200": {description: The booking, content: {application/json: {schema: {$ref: "#/components/schemas/CoWRoamingBooking"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {description: "`cow_unavailable` or `cpo_app_id_mismatch`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "404": {description: "`booking_not_found`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+  /api/v1/app/cow/roaming/bookings/{booking_id}/picks:
+    post:
+      tags: [App User CoW Van Booking]
+      operationId: pickCoWRoamingVansAgain
+      summary: Send the open booking to one or more new vans
+      description: |
+        Allowed while the booking is PICKING (back at the van list after every Driver declined, the 2 minutes ran out, or the Driver gave the booking back). First search with `booking_id`, then send that `search_id`, the vans and the booking's `version`. Same rules, refusals, hold and `Idempotency-Key` behaviour as the first tap; vans already tried in this booking cannot be picked again.
+
+        Why it is needed next to the first tap: the first tap opens a new booking (and is refused while one is open); this keeps the same booking, its Zone and its history.
+      security: [{BearerAuth: []}]
+      parameters: [{$ref: "#/components/parameters/CPOAppIDHeader"}, {$ref: "#/components/parameters/CoWRoamingBookingID"}, {$ref: "#/components/parameters/CoWRoamingIdempotencyKey"}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/CoWRoamingPickRequest"}}}}
+      responses:
+        "200": {description: "The booking, waiting for the new Drivers", content: {application/json: {schema: {$ref: "#/components/schemas/CoWRoamingBooking"}}}}
+        "400": {description: "`invalid_request`, `idempotency_key_required`, `version_required`, `invalid_unit_ids`, `van_not_in_search` or `too_many_vans`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {description: "`cow_unavailable`, `cpo_subscription_expired` or `cpo_app_id_mismatch`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "404": {description: "`booking_not_found`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "409": {description: "`booking_changed` (stale version; read the booking again), `booking_action_not_allowed`, `search_expired`, `van_just_taken`, `quote_changed`, `wallet_top_up_needed`, `charging_session_already_open` or `idempotency_key_reused`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "429": {description: "`lookup_limit_reached`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {description: "`maps_unavailable`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+  /api/v1/app/cow/roaming/bookings/{booking_id}/cancel:
+    post:
+      tags: [App User CoW Van Booking]
+      operationId: cancelCoWRoamingBooking
+      summary: Cancel the open booking (free before the van sets off)
+      description: |
+        Allowed while PICKING, OFFERED or ACCEPTED (`allowed_actions` contains `cancel`). Send the booking's `version`. Every waiting request is withdrawn, the accepted Driver (if any) is told, the wallet hold is released and the booking closes as CANCELLED. Free in this release (`cancel_fee` 0.00). Repeating the cancel of an already cancelled booking answers 200 with it.
+
+        Why it is needed: the only way for the customer to stop a booking and free the held money.
+      security: [{BearerAuth: []}]
+      parameters: [{$ref: "#/components/parameters/CPOAppIDHeader"}, {$ref: "#/components/parameters/CoWRoamingBookingID"}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/CoWRoamingCancelRequest"}}}}
+      responses:
+        "200": {description: The cancelled booking, content: {application/json: {schema: {$ref: "#/components/schemas/CoWRoamingBooking"}}}}
+        "400": {description: "`invalid_request` or `version_required`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {description: "`cow_unavailable` or `cpo_app_id_mismatch`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "404": {description: "`booking_not_found`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "409": {description: "`booking_changed` or `booking_action_not_allowed`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
         "500": {$ref: "#/components/responses/InternalError"}
   /api/v1/app/addresses:
     get:
@@ -10102,6 +10234,80 @@ paths:
           description: "`cow_driver_unavailable` — CoW disabled, CPO no longer ACTIVE or Driver account not ACTIVE; or `cpo_app_id_mismatch`."
           content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
         "500": {$ref: "#/components/responses/InternalError"}
+  /api/v1/driver/roaming/current:
+    get:
+      tags: [CoW Driver Van Booking]
+      operationId: getDriverRoamingCurrent
+      summary: The Driver's open booking request and accepted booking
+      description: |
+        `offer` is a request waiting for this Driver's answer (null when none): the area (locality and city only), road distance and minutes, the car's battery capacity and connectors, the price slab and minimum, and `expires_at` (2 minutes from the offer). `job` is the booking this Driver accepted (null when none), with the full address and map pin and the customer's first name and phone. The Driver never sees the customer's 6-digit code.
+
+        Why it is needed (it is not the live stream): the Driver live stream (`GET /api/v1/driver/realtime/stream`) only pushes changes as they happen, such as `driver.roaming_offer`; it is not the source of truth and a closed or offline app misses them. On start, on resume, after reconnecting the stream and after every booking message, the app calls this route and draws the request or job screen from it.
+      security: [{BearerAuth: []}]
+      parameters: [{$ref: "#/components/parameters/CPOAppIDHeader"}]
+      responses:
+        "200": {description: "The open request and accepted booking, each possibly null", content: {application/json: {schema: {$ref: "#/components/schemas/CoWDriverRoamingCurrent"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {description: "`cow_driver_unavailable` (CoW off, CPO or Driver not ACTIVE) or `cpo_app_id_mismatch`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+  /api/v1/driver/roaming/offers/{offer_id}/accept:
+    post:
+      tags: [CoW Driver Van Booking]
+      operationId: acceptDriverRoamingOffer
+      summary: Accept a booking request
+      description: |
+        The Driver must be on an open duty shift and still assigned to the van, and the 2 minutes must not have run out. When the customer sent the request to several vans, the first Driver to accept gets the booking; the others see `driver.roaming_offer_withdrawn` and their request is not counted against them. Accepting again answers 200 with the same view. Answers the `getDriverRoamingCurrent` body, now with `job`.
+
+        Why it is needed: the Driver's only way to take a booking.
+      security: [{BearerAuth: []}]
+      parameters: [{$ref: "#/components/parameters/CPOAppIDHeader"}, {$ref: "#/components/parameters/CoWRoamingOfferID"}]
+      responses:
+        "200": {description: The Driver's current request and job, content: {application/json: {schema: {$ref: "#/components/schemas/CoWDriverRoamingCurrent"}}}}
+        "400": {$ref: "#/components/responses/InvalidRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {description: "`cow_driver_unavailable` (CoW off, CPO or Driver not ACTIVE) or `cpo_app_id_mismatch`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "404": {description: "`offer_not_found`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "409": {description: "`offer_expired` (ran out, withdrawn, or another van accepted first) or `duty_not_active`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+  /api/v1/driver/roaming/offers/{offer_id}/decline:
+    post:
+      tags: [CoW Driver Van Booking]
+      operationId: declineDriverRoamingOffer
+      summary: Decline a booking request (reason optional)
+      description: |
+        `reason` is optional (1 to 500 characters when sent). When this was the last van still waiting, the customer is told and is back at the van list; otherwise the customer keeps waiting for the other vans. Declining again answers 200.
+
+        Why it is needed: lets the customer move on at once instead of waiting the full 2 minutes.
+      security: [{BearerAuth: []}]
+      parameters: [{$ref: "#/components/parameters/CPOAppIDHeader"}, {$ref: "#/components/parameters/CoWRoamingOfferID"}]
+      requestBody: {required: false, content: {application/json: {schema: {$ref: "#/components/schemas/CoWDriverRoamingDeclineRequest"}}}}
+      responses:
+        "200": {description: The Driver's current request and job, content: {application/json: {schema: {$ref: "#/components/schemas/CoWDriverRoamingCurrent"}}}}
+        "400": {description: "`invalid_request` or `invalid_reason`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {description: "`cow_driver_unavailable` (CoW off, CPO or Driver not ACTIVE) or `cpo_app_id_mismatch`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "404": {description: "`offer_not_found`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "409": {description: "`offer_expired`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+  /api/v1/driver/roaming/bookings/{booking_id}/release:
+    post:
+      tags: [CoW Driver Van Booking]
+      operationId: releaseDriverRoamingBooking
+      summary: Give an accepted booking back before setting off
+      description: |
+        Free for both sides. The customer is told (`cow.booking_driver_cancelled`), the 6-digit code is removed, the wallet hold is released and the customer is back at the van list to pick another van. Releasing again answers 200. A booking is also given back automatically when the accepted Driver's shift ends.
+
+        Why it is needed: a Driver who cannot come any more must not leave the customer waiting.
+      security: [{BearerAuth: []}]
+      parameters: [{$ref: "#/components/parameters/CPOAppIDHeader"}, {$ref: "#/components/parameters/CoWRoamingBookingID"}]
+      responses:
+        "200": {description: The Driver's current request and job, content: {application/json: {schema: {$ref: "#/components/schemas/CoWDriverRoamingCurrent"}}}}
+        "400": {$ref: "#/components/responses/InvalidRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {description: "`cow_driver_unavailable` (CoW off, CPO or Driver not ACTIVE) or `cpo_app_id_mismatch`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "404": {description: "`booking_not_found`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "409": {description: "`booking_action_not_allowed`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
   /api/v1/driver/unit:
     get:
       tags: [CoW Driver Units]
@@ -10307,6 +10513,24 @@ components:
         routing metadata, not an authentication secret or tenant selector.
 
   parameters:
+    CoWRoamingBookingID:
+      name: booking_id
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+      description: A van booking id.
+    CoWRoamingOfferID:
+      name: offer_id
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+      description: A booking request to this Driver's van (`offer.offer_id`).
+    CoWRoamingIdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: A new random value per booking tap; reuse it only to retry the same tap (the retry answers the same booking).
+      schema: {type: string, minLength: 1, maxLength: 120}
     CoWAddressID:
       name: address_id
       in: path
@@ -15406,6 +15630,287 @@ components:
           format: int64
           description: Number of distinct chargers used.
 
+    CoWRoamingRange:
+      type: object
+      additionalProperties: false
+      description: A filter range; either side may be left out.
+      properties:
+        min: {type: string, description: Decimal number}
+        max: {type: string, description: Decimal number}
+    CoWRoamingSearchRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        booking_id: {type: string, format: uuid, description: Pick again for this open booking; send nothing else of the car and address.}
+        saved_vehicle_id: {type: string, format: uuid}
+        temporary_vehicle: {$ref: "#/components/schemas/CreateCustomerVehicleRequest"}
+        saved_address_id: {type: string, format: uuid}
+        temporary_address: {$ref: "#/components/schemas/CoWAddressFields"}
+        sort: {type: string, enum: [nearest, soonest, most_charge, fastest_charger], default: nearest}
+        filters:
+          type: object
+          additionalProperties: false
+          properties:
+            km: {$ref: "#/components/schemas/CoWRoamingRange"}
+            total: {$ref: "#/components/schemas/CoWRoamingRange"}
+            spare_kwh: {$ref: "#/components/schemas/CoWRoamingRange"}
+            car_percent: {$ref: "#/components/schemas/CoWRoamingRange"}
+            power_kw: {$ref: "#/components/schemas/CoWRoamingRange"}
+        page: {type: integer, minimum: 1, maximum: 1000, default: 1}
+    CoWRoamingAmount:
+      type: object
+      description: Shown as "total (base + gst_percent% GST)".
+      required: [total, base, gst, gst_percent]
+      properties:
+        total: {type: string}
+        base: {type: string}
+        gst: {type: string}
+        gst_percent: {type: string}
+    CoWRoamingVanQuote:
+      type: object
+      required: [visit_fees, minimum_charge, price_per_kwh, gst_percent, group_price, minimum_total, minimum_buys, slab]
+      properties:
+        visit_fees: {type: string, description: Transport fee plus visit fee (paid once charging happens).}
+        minimum_charge: {type: string, description: Least energy charge of the distance slab.}
+        price_per_kwh: {type: string}
+        gst_percent: {type: string}
+        group_price: {type: boolean, description: The customer's group price applies.}
+        minimum_total: {$ref: "#/components/schemas/CoWRoamingAmount"}
+        minimum_buys:
+          type: object
+          required: [kwh, percent_of_battery]
+          properties:
+            kwh: {type: string, description: Energy the minimum charge buys.}
+            percent_of_battery: {type: string, nullable: true, description: That energy as a share of the car's battery.}
+        slab:
+          type: object
+          required: [ordinal, label, minimum_charge, from_km, to_km]
+          properties:
+            ordinal: {type: integer}
+            label: {type: string}
+            minimum_charge: {type: string}
+            from_km: {type: string}
+            to_km: {type: string, nullable: true}
+    CoWRoamingVanCard:
+      type: object
+      required: [unit_id, unit_code, road_km, minutes_away, spare_kwh, max_power_kw, car_percent, quote, top_up_needed]
+      properties:
+        unit_id: {type: string, format: uuid}
+        unit_code: {type: string}
+        road_km: {type: string}
+        minutes_away: {type: integer}
+        spare_kwh: {type: string, description: Energy the van can give.}
+        max_power_kw: {type: string}
+        car_percent: {type: string, description: Spare as a share of the car's battery (can pass 100).}
+        quote: {$ref: "#/components/schemas/CoWRoamingVanQuote"}
+        top_up_needed: {type: boolean, description: The wallet cannot cover this van's minimum total.}
+    CoWRoamingSearch:
+      type: object
+      required: [search_id, created_at, expires_at, reused, booking_id, zone, reason, sort, page, page_size, total_items, total_pages, max_vans_per_request, items]
+      properties:
+        search_id: {type: string, format: uuid}
+        created_at: {type: string, format: date-time}
+        expires_at: {type: string, format: date-time, description: The list can be tapped until then (2 minutes).}
+        reused: {type: boolean, description: The backend reused its recent answer instead of a new maps lookup.}
+        booking_id: {type: string, format: uuid, nullable: true}
+        zone:
+          type: object
+          nullable: true
+          required: [id, name]
+          properties:
+            id: {type: string, format: uuid}
+            name: {type: string}
+        reason: {type: string, nullable: true, enum: [outside_service_area, no_van_available, null]}
+        sort: {type: string}
+        page: {type: integer}
+        page_size: {type: integer}
+        total_items: {type: integer}
+        total_pages: {type: integer}
+        max_vans_per_request: {type: integer}
+        items: {type: array, items: {$ref: "#/components/schemas/CoWRoamingVanCard"}}
+    CoWRoamingBookingRequest:
+      type: object
+      additionalProperties: false
+      required: [search_id, unit_ids]
+      properties:
+        search_id: {type: string, format: uuid}
+        unit_ids: {type: array, minItems: 1, uniqueItems: true, items: {type: string, format: uuid}}
+    CoWRoamingPickRequest:
+      type: object
+      additionalProperties: false
+      required: [search_id, unit_ids, version]
+      properties:
+        search_id: {type: string, format: uuid}
+        unit_ids: {type: array, minItems: 1, uniqueItems: true, items: {type: string, format: uuid}}
+        version: {type: integer, format: int64, minimum: 1}
+    CoWRoamingCancelRequest:
+      type: object
+      additionalProperties: false
+      required: [version]
+      properties:
+        version: {type: integer, format: int64, minimum: 1}
+    CoWRoamingOfferQuote:
+      type: object
+      required: [slab_ordinal, visit_fees, minimum_charge, price_per_kwh, gst_percent, minimum_total, hold_amount]
+      properties:
+        slab_ordinal: {type: integer}
+        visit_fees: {type: string}
+        minimum_charge: {type: string}
+        price_per_kwh: {type: string}
+        gst_percent: {type: string}
+        minimum_total: {$ref: "#/components/schemas/CoWRoamingAmount"}
+        hold_amount: {type: string}
+    CoWRoamingPerson:
+      type: object
+      required: [first_name, phone]
+      properties:
+        first_name: {type: string}
+        phone: {type: string, nullable: true}
+    CoWRoamingPlace:
+      type: object
+      required: [label, line1, line2, locality, landmark, city, postal_code, latitude, longitude]
+      properties:
+        label: {type: string}
+        line1: {type: string}
+        line2: {type: string}
+        locality: {type: string}
+        landmark: {type: string}
+        city: {type: string}
+        postal_code: {type: string}
+        latitude: {type: number}
+        longitude: {type: number}
+    CoWRoamingBooking:
+      type: object
+      required: [id, status, version, created_at, status_changed_at, closed_at, close_reason, last_outcome, zone, car, place, offers, van, code, hold, pick_by, allowed_actions, cancel_fee]
+      properties:
+        id: {type: string, format: uuid}
+        status: {type: string, enum: [PICKING, OFFERED, ACCEPTED, EN_ROUTE, ARRIVED, CHARGING, COMPLETED, CANCELLED, NO_SHOW, ABANDONED, FAILED]}
+        version: {type: integer, format: int64}
+        created_at: {type: string, format: date-time}
+        status_changed_at: {type: string, format: date-time}
+        closed_at: {type: string, format: date-time, nullable: true}
+        close_reason: {type: string, nullable: true}
+        last_outcome: {type: string, nullable: true, enum: [DECLINED, EXPIRED, DRIVER_RELEASED, DRIVER_OFF_SHIFT, null]}
+        zone:
+          type: object
+          required: [id, name]
+          properties:
+            id: {type: string, format: uuid}
+            name: {type: string}
+        car:
+          type: object
+          required: [vehicle_number, battery_capacity_wh, connector_types]
+          properties:
+            vehicle_number: {type: string}
+            battery_capacity_wh: {type: integer, format: int64, nullable: true}
+            connector_types: {type: array, items: {type: string}}
+        place: {$ref: "#/components/schemas/CoWRoamingPlace"}
+        offers:
+          type: array
+          description: Requests still waiting for a Driver's answer.
+          items:
+            type: object
+            required: [offer_id, unit_id, unit_code, offered_at, expires_at, road_km, minutes_away, quote]
+            properties:
+              offer_id: {type: string, format: uuid}
+              unit_id: {type: string, format: uuid}
+              unit_code: {type: string}
+              offered_at: {type: string, format: date-time}
+              expires_at: {type: string, format: date-time}
+              road_km: {type: string, nullable: true}
+              minutes_away: {type: integer, nullable: true}
+              quote: {$ref: "#/components/schemas/CoWRoamingOfferQuote"}
+        van:
+          type: object
+          nullable: true
+          description: The van that accepted.
+          required: [offer_id, unit_id, unit_code, accepted_at, driver, road_km, minutes_away, quote, position]
+          properties:
+            offer_id: {type: string, format: uuid}
+            unit_id: {type: string, format: uuid}
+            unit_code: {type: string}
+            accepted_at: {type: string, format: date-time}
+            driver: {$ref: "#/components/schemas/CoWRoamingPerson"}
+            road_km: {type: string, nullable: true}
+            minutes_away: {type: integer, nullable: true}
+            quote: {$ref: "#/components/schemas/CoWRoamingOfferQuote"}
+            position:
+              type: object
+              nullable: true
+              required: [latitude, longitude, observed_at]
+              properties:
+                latitude: {type: number}
+                longitude: {type: number}
+                observed_at: {type: string, format: date-time}
+        code: {type: string, nullable: true, pattern: "^[0-9]{6}$", description: "The code the customer reads to the Driver at the van; only while ACCEPTED, only to this customer."}
+        hold:
+          type: object
+          required: [amount, status]
+          properties:
+            amount: {type: string}
+            status: {type: string, enum: [HELD, RELEASED, CAPTURED]}
+        pick_by: {type: string, format: date-time, nullable: true, description: "While PICKING: the booking closes as ABANDONED at this time unless a van is picked."}
+        allowed_actions: {type: array, items: {type: string, enum: [pick, cancel]}}
+        cancel_fee: {type: string}
+    CoWRoamingCurrentBooking:
+      type: object
+      required: [booking]
+      properties:
+        booking:
+          nullable: true
+          allOf: [{$ref: "#/components/schemas/CoWRoamingBooking"}]
+    CoWDriverRoamingQuote:
+      type: object
+      required: [slab_ordinal, visit_fees, minimum_charge, price_per_kwh]
+      properties:
+        slab_ordinal: {type: integer}
+        visit_fees: {type: string}
+        minimum_charge: {type: string}
+        price_per_kwh: {type: string}
+    CoWDriverRoamingCar:
+      type: object
+      required: [battery_capacity_wh, connector_types]
+      properties:
+        battery_capacity_wh: {type: integer, format: int64, nullable: true}
+        connector_types: {type: array, items: {type: string}}
+    CoWDriverRoamingCurrent:
+      type: object
+      required: [offer, job]
+      properties:
+        offer:
+          type: object
+          nullable: true
+          required: [offer_id, booking_id, offered_at, expires_at, area, road_km, minutes_away, car, quote]
+          properties:
+            offer_id: {type: string, format: uuid}
+            booking_id: {type: string, format: uuid}
+            offered_at: {type: string, format: date-time}
+            expires_at: {type: string, format: date-time}
+            area: {type: string, description: Locality and city only; the full address shows after accepting.}
+            road_km: {type: string, nullable: true}
+            minutes_away: {type: integer, nullable: true}
+            car: {$ref: "#/components/schemas/CoWDriverRoamingCar"}
+            quote: {$ref: "#/components/schemas/CoWDriverRoamingQuote"}
+        job:
+          type: object
+          nullable: true
+          required: [booking_id, offer_id, status, accepted_at, customer, place, car, road_km, minutes_away, quote]
+          properties:
+            booking_id: {type: string, format: uuid}
+            offer_id: {type: string, format: uuid}
+            status: {type: string}
+            accepted_at: {type: string, format: date-time}
+            customer: {$ref: "#/components/schemas/CoWRoamingPerson"}
+            place: {$ref: "#/components/schemas/CoWRoamingPlace"}
+            car: {$ref: "#/components/schemas/CoWDriverRoamingCar"}
+            road_km: {type: string, nullable: true}
+            minutes_away: {type: integer, nullable: true}
+            quote: {$ref: "#/components/schemas/CoWDriverRoamingQuote"}
+    CoWDriverRoamingDeclineRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        reason: {type: string, minLength: 1, maxLength: 500}
     ErrorEnvelope:
       type: object
       additionalProperties: false
