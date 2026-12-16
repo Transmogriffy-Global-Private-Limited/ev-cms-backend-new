@@ -286,6 +286,22 @@ func customerHasOpenCharging(query *gorm.DB, cpoID, customerID uuid.UUID) (bool,
 	return sessions > 0, nil
 }
 
+// customerHasOpenBooking reports whether the customer has a CoW ROAMING
+// booking that is not closed yet (ADR 0018 rule 24): from the first van tap
+// until it completes, is cancelled, is a no-show, is abandoned or fails.
+// While it is open, no hub or FIXED start is admitted.
+func customerHasOpenBooking(query *gorm.DB, cpoID, customerID uuid.UUID) (bool, error) {
+	var bookings int64
+	if err := query.Table("cow_roaming_bookings").Where("cpo_id = ? AND customer_id = ? AND closed_at IS NULL", cpoID, customerID).Limit(1).Count(&bookings).Error; err != nil {
+		return false, err
+	}
+	return bookings > 0, nil
+}
+
+func roamingBookingOpen() *APIError {
+	return &APIError{http.StatusConflict, "roaming_booking_open", "You have a van booking open. Finish or cancel it before starting another charge."}
+}
+
 func chargingSessionAlreadyOpen() *APIError {
 	return &APIError{http.StatusConflict, "charging_session_already_open", "This account already has a charging session open. Stop it or let it finish before starting another."}
 }
@@ -437,6 +453,14 @@ func (service *Service) admitChargingStart(ctx context.Context, principal Princi
 		}
 		return ChargingStartResponse{}, connectorNotAvailableForCharging()
 	}
+	// An open van booking is checked before the charger's own state, so the
+	// customer gets the same answer on any charger, online or not. The
+	// wallet-locked transaction below checks it again.
+	if open, err := customerHasOpenBooking(service.database.WithContext(ctx), principal.CPOID, principal.CustomerID); err != nil {
+		return ChargingStartResponse{}, fmt.Errorf("load open roaming booking: %w", err)
+	} else if open {
+		return ChargingStartResponse{}, roamingBookingOpen()
+	}
 	if err := service.requireCustomerCommercialAdmission(ctx, principal.CPOID, service.now()); err != nil {
 		return ChargingStartResponse{}, err
 	}
@@ -518,6 +542,13 @@ func (service *Service) admitChargingStart(ctx context.Context, principal Princi
 		var wallet models.Wallet
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&wallet, "id = ? AND cpo_id = ? AND customer_id = ?", principal.Wallet.ID, principal.CPOID, principal.CustomerID).Error; err != nil {
 			return err
+		}
+		// Rechecked under the wallet lock. Placing a booking must take the same
+		// wallet lock, so a start and a new booking cannot both win.
+		if open, err := customerHasOpenBooking(tx, principal.CPOID, principal.CustomerID); err != nil {
+			return err
+		} else if open {
+			return roamingBookingOpen()
 		}
 		settings := models.Settings{CPOID: principal.CPOID}
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&settings, "cpo_id = ?", principal.CPOID).Error; err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
@@ -655,11 +686,19 @@ func (service *Service) admitChargingStart(ctx context.Context, principal Princi
 
 // outstandingWalletHolds is called while the wallet is row-locked. HELD and
 // reconciliation holds are money already committed to an earlier start; only
-// captured/released holds are no longer an admission reservation.
+// captured/released holds are no longer an admission reservation. A HELD CoW
+// ROAMING booking hold is money committed to that booking and counts too
+// (zero when the customer has no booking).
 func outstandingWalletHolds(tx *gorm.DB, walletID uuid.UUID) (decimal.Decimal, error) {
 	var reserved decimal.Decimal
-	err := tx.Model(&models.WalletHold{}).Where("wallet_id = ? AND status IN ?", walletID, []constants.WalletHoldStatus{constants.WalletHoldStatusHeld, constants.WalletHoldStatusReconciling}).Select("COALESCE(SUM(amount), 0)").Scan(&reserved).Error
-	return reserved, err
+	if err := tx.Model(&models.WalletHold{}).Where("wallet_id = ? AND status IN ?", walletID, []constants.WalletHoldStatus{constants.WalletHoldStatusHeld, constants.WalletHoldStatusReconciling}).Select("COALESCE(SUM(amount), 0)").Scan(&reserved).Error; err != nil {
+		return decimal.Zero, err
+	}
+	var booked decimal.Decimal
+	if err := tx.Table("cow_roaming_booking_holds").Where("wallet_id = ? AND status = ?", walletID, "HELD").Select("COALESCE(SUM(amount), 0)").Scan(&booked).Error; err != nil {
+		return decimal.Zero, err
+	}
+	return reserved.Add(booked), nil
 }
 
 // usableWalletBalance applies the CPO admission policy once, inside the

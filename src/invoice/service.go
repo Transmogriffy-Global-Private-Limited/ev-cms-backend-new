@@ -218,6 +218,7 @@ func (service *Service) Reconcile(ctx context.Context, limit int) error {
 		SELECT s.id
 		  FROM charging_sessions s
 		 WHERE s.status = ? AND s.settlement_status = 'SETTLED'
+		   AND s.roaming_booking_id IS NULL
 		   AND NOT EXISTS (SELECT 1 FROM charging_session_invoices i WHERE i.session_id = s.id)
 		 ORDER BY s.end_time NULLS LAST, s.id
 		 LIMIT ?`, constants.SessionStatusCompleted, limit).Scan(&sessionIDs).Error; err != nil {

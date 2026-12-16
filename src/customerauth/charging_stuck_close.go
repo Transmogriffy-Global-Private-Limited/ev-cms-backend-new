@@ -415,9 +415,10 @@ func (service *Service) applyLateCompletion(tx *gorm.DB, session *models.Chargin
 			extra = decimal.Zero
 			break
 		}
-		if session.SettlementStatus != "SETTLED" {
-			// The closed bill itself still awaits reconciliation; the extra is
-			// recorded for the CPO and not debited on top of an unsettled bill.
+		if session.SettlementStatus != "SETTLED" || session.RoamingBookingID != nil {
+			// The closed bill itself still awaits reconciliation, or the charge
+			// belongs to a van booking (billed once at the booking close): the
+			// extra is recorded and not debited here.
 			status = lateStatusReconciliationRequired
 			break
 		}

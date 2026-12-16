@@ -512,6 +512,7 @@ func materializedChargingSession(intent models.ChargingStartIntent, ocppID int64
 		Currency:         stringValue(intent.TariffSnapshot, "currency", "INR"),
 		TariffSnapshot:   intent.TariffSnapshot,
 		TaxSnapshot:      intent.TaxSnapshot,
+		RoamingBookingID: intent.RoamingBookingID,
 		Status:           constants.SessionStatusActive,
 		LastHALFactAt:    &now,
 		CreatedAt:        now,
@@ -855,6 +856,9 @@ func (service *Service) settleCompletedSession(tx *gorm.DB, session *models.Char
 		return err
 	}
 	now := service.now()
+	if session.RoamingBookingID != nil {
+		return service.settleBookingOwnedSession(tx, session, &hold, now)
+	}
 	markReconciliation := func() error {
 		if err := tx.Model(&hold).Updates(map[string]any{"status": constants.WalletHoldStatusReconciling, "updated_at": now}).Error; err != nil {
 			return err
@@ -936,6 +940,34 @@ func (service *Service) settleCompletedSession(tx *gorm.DB, session *models.Char
 		if overshoot.IsPositive() {
 			_ = service.recordChargingTraceWithRoot(tx, *session.TraceID, session.CPOID, chargingTraceRoot{StartIntentID: session.StartIntentID, SessionID: &session.ID}, "CMS", "CMS", "COMMERCIAL", "POSTGRES", "POST_STOP", "Charge exceeded the wallet hold and was debited in full", "", models.JSONB{"amount": session.TotalAmount.String(), "hold_amount": hold.Amount.String(), "overshoot_amount": overshoot.String(), "currency": session.Currency, "wallet_hold_id": hold.ID.String(), "wallet_transaction_id": ledger.ID.String()})
 		}
+	}
+	return nil
+}
+
+// settlementStatusBooking marks a charge that belongs to a CoW ROAMING
+// booking: it is never debited or invoiced on its own; its booking is paid
+// once, with one invoice, when the booking closes (ADR 0018 rule 18).
+const settlementStatusBooking = "BOOKING"
+
+// settleBookingOwnedSession ends a booking-owned charge without touching the
+// wallet: no debit, no payment row, no overshoot or meter check of its own
+// (the booking close does those). Its own wallet hold (always zero for a
+// start under a booking) is captured so nothing stays reserved.
+func (service *Service) settleBookingOwnedSession(tx *gorm.DB, session *models.ChargingSession, hold *models.WalletHold, now time.Time) error {
+	if hold.Status != constants.WalletHoldStatusCaptured {
+		if err := tx.Model(hold).Updates(map[string]any{"status": constants.WalletHoldStatusCaptured, "captured_at": now, "updated_at": now}).Error; err != nil {
+			return err
+		}
+	}
+	if session.Status == constants.SessionStatusCompleted && session.SettlementStatus == settlementStatusBooking {
+		return nil
+	}
+	if err := tx.Model(&models.ChargingSession{}).Where("id = ?", session.ID).Updates(map[string]any{"status": constants.SessionStatusCompleted, "settlement_status": settlementStatusBooking, "updated_at": now}).Error; err != nil {
+		return err
+	}
+	session.Status, session.SettlementStatus = constants.SessionStatusCompleted, settlementStatusBooking
+	if session.TraceID != nil {
+		_ = service.recordChargingTraceWithRoot(tx, *session.TraceID, session.CPOID, chargingTraceRoot{StartIntentID: session.StartIntentID, SessionID: &session.ID}, "CMS", "CMS", "COMMERCIAL", "POSTGRES", "POST_STOP", "Charge belongs to a van booking; the booking is billed once when it closes", "", models.JSONB{"amount": session.TotalAmount.String(), "currency": session.Currency, "status": string(constants.SessionStatusCompleted), "settlement_status": settlementStatusBooking, "wallet_hold_id": hold.ID.String(), "roaming_booking_id": session.RoamingBookingID.String()})
 	}
 	return nil
 }

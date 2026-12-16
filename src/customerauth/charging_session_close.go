@@ -200,6 +200,11 @@ func (service *Service) resolveEndedReconciliationByCPO(ctx context.Context, ses
 		if session.EndTime == nil || session.Status != constants.SessionStatusReconciliationRequired || session.SettlementStatus != "RECONCILIATION_REQUIRED" {
 			return nil
 		}
+		if session.RoamingBookingID != nil {
+			// A van booking charge is billed with its booking, never capped at
+			// its own (zero) charge hold.
+			return nil
+		}
 		var hold models.WalletHold
 		if err := tx.First(&hold, "start_intent_id = ?", session.StartIntentID).Error; err != nil {
 			return err

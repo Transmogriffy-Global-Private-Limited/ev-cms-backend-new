@@ -45,6 +45,12 @@ const (
 	// session is then what stops a start (ADR 0018 rule 24). It outranks the
 	// wallet reasons, because that session's hold usually uses the balance.
 	chargeabilityCustomerSessionOpen = "CUSTOMER_SESSION_OPEN"
+	// chargeabilityCustomerBookingOpen is reported like
+	// chargeabilityCustomerSessionOpen when the account has an open CoW
+	// ROAMING booking instead: no hub or FIXED start while a booking is open
+	// (ADR 0018 rule 24). Never both: a booking cannot be placed while a
+	// session is open.
+	chargeabilityCustomerBookingOpen = "CUSTOMER_BOOKING_OPEN"
 )
 
 // CustomerChargeabilityResponse is the compact customer-facing projection for
@@ -243,6 +249,18 @@ func (service *Service) evaluateCustomerChargerChargeability(ctx context.Context
 	if err != nil {
 		return fmt.Errorf("load chargeability customer open charging: %w", err)
 	}
+	customerReason := ""
+	if customerOpen {
+		customerReason = chargeabilityCustomerSessionOpen
+	} else {
+		booked, err := customerHasOpenBooking(service.database.WithContext(ctx), principal.CPOID, principal.CustomerID)
+		if err != nil {
+			return fmt.Errorf("load chargeability customer open booking: %w", err)
+		}
+		if booked {
+			customerReason = chargeabilityCustomerBookingOpen
+		}
+	}
 
 	var wallet models.Wallet
 	if err := service.database.WithContext(ctx).First(&wallet, "id = ? AND cpo_id = ? AND customer_id = ?", principal.Wallet.ID, principal.CPOID, principal.CustomerID).Error; err != nil {
@@ -345,9 +363,10 @@ func (service *Service) evaluateCustomerChargerChargeability(ctx context.Context
 			}
 			pricing, gst = hubPricing, hubGST
 		}
-		// The account's own open session outranks wallet reasons: its hold
-		// usually consumes the usable balance, which would hide the real cause.
-		if walletErr != nil && !customerOpen {
+		// The account's own open session or booking outranks wallet reasons:
+		// its hold usually consumes the usable balance, which would hide the
+		// real cause.
+		if walletErr != nil && customerReason == "" {
 			reason := chargeabilityInsufficientWalletBalance
 			if errors.Is(walletErr, errWalletMinimumBalance) {
 				reason = chargeabilityWalletMinimumBalanceNotMet
@@ -379,8 +398,8 @@ func (service *Service) evaluateCustomerChargerChargeability(ctx context.Context
 				setConnectorChargeability(connector, chargeabilityLiveBlocker(live, found))
 				continue
 			}
-			if customerOpen {
-				setConnectorChargeability(connector, chargeabilityCustomerSessionOpen)
+			if customerReason != "" {
+				setConnectorChargeability(connector, customerReason)
 				continue
 			}
 			if _, err := deriveChargingLimit(usableBalance, pricing, gst, models.Connector{ID: connector.ID, ConnectorNumber: connector.ConnectorNumber, ConnectorTotalCapacity: connector.ConnectorTotalCapacity}, settings, chargingLimitSelection{Type: constants.ChargingLimitTypeAuto}); err != nil {
@@ -538,8 +557,8 @@ func aggregateChargerChargeability(view *CustomerChargerView) {
 		}
 	}
 	for _, connector := range view.Connectors {
-		if connector.ChargeabilityReason == chargeabilityCustomerSessionOpen {
-			view.CanCharge, view.ChargeabilityReason = false, chargeabilityCustomerSessionOpen
+		if connector.ChargeabilityReason == chargeabilityCustomerSessionOpen || connector.ChargeabilityReason == chargeabilityCustomerBookingOpen {
+			view.CanCharge, view.ChargeabilityReason = false, connector.ChargeabilityReason
 			return
 		}
 	}
