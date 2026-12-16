@@ -93,7 +93,10 @@ the smallest change that keeps existing behaviour working.
    25 to 30); wallet hold per picked van; Roaming charging, restarts and
    single-debit settlement. An open booking must also make its Unit busy
    (`requireUnitIdle` in `src/cowfleet/unit_busy.go`, ADR 0018 rule 2).
-   Prerequisites: maps provider pick, Driver notifications (rule 31;
+   Built so far: the maps plug with the dummy provider (`src/maps`,
+   `cmd/maps-provider`, migration `000102`).
+   Prerequisites: maps provider pick (the real adapter; the plug, caps,
+   counters and alert exist), Driver notifications (rule 31;
    `plans/cow-notifications.md`: event scope, notification core, Driver live
    stream, reminders and van charge on FIXED listings are built; phone push
    remains, after the Firebase decision).

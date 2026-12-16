@@ -286,7 +286,12 @@ routes since 2026-12-09). See `contracts/api/cow-fixed-charging.md`.
 
 - Real Aadhaar, PAN and DL uploads are a human policy (dummy files only until
   legal, consent and retention sign-off). No code gate.
-- Maps provider: picked by the seniors (Google is the tentative pick). Its
-  storage terms decide how rule 11 freezes the booked distance.
+- Maps provider: picked by the seniors (Google is the tentative pick). The
+  plug is built (`src/maps`, migration `000102`): the backend calls the
+  provider named in the backend-only provider setting, the `dummy` provider
+  (straight line x 1.4 at 20 km/h) until the pick, and every answer names its
+  provider. Each adapter says whether its terms allow storing a distance; a
+  booking always freezes the slab and price and freezes the km only when
+  allowed (rule 11). Reused answers (rule 28) stay in server memory only.
 - The privacy policy must say that the customer's pin and van locations are
   sent to the maps provider (owner writes it before ROAMING goes live).

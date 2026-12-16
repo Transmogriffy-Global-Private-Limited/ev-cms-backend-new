@@ -167,6 +167,21 @@ Changing any HAL setting requires restart. Never substitute a legacy HAL token,
 customer bearer, staff bearer, or a shared database connection. See
 `integrations/ocpp-hal-boundary.md` for ownership and recovery rules.
 
+## Maps (ROAMING road distances)
+
+| Variable | Requirement / default |
+|---|---|
+| `MAPS_REQUEST_TIMEOUT` | `5s`, positive, at most `1m`. HTTP timeout of every maps provider call. A timeout means no quote; a distance is never guessed. |
+| `MAPS_<PROVIDER>_API_KEY` | Secret, optional. One key slot per maps provider, named after the provider in upper case (provider `acme` reads `MAPS_ACME_API_KEY`). Several may be set; only the selected provider's key is used. The `dummy` provider needs none. |
+
+Which provider is called is not an environment setting: it is the
+backend-only `maps_provider_setting` row, changed with
+`go run ./cmd/maps-provider set ...` (see
+`guides/operations/dev-hosting.md`). The server re-reads it every 30 seconds,
+so a provider change needs no restart; a key or timeout change does. A
+provider that is unknown to the build or has no key stops ROAMING quotes and
+is logged; it never stops the server.
+
 ## Mail and Hostinger
 
 | Variable | Requirement / current value |

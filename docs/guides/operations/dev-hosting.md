@@ -106,6 +106,28 @@ heartbeat so readiness does not oscillate between worker updates.
 frontend integration. This is not the intended permanent production CORS
 policy.
 
+## Maps Provider
+
+ROAMING road distances come from the maps provider in the backend-only
+`maps_provider_setting` row. It starts as `dummy` (straight line x 1.4 at
+20 km/h, no account, no key); the startup log and the command below warn while
+it is live. Show or change it on VPS2 from the checkout, with the service
+environment loaded (no secret is printed):
+
+```bash
+cd /root/ev-cms-backend-new
+set -a; . ./.env; set +a
+go run ./cmd/maps-provider show
+go run ./cmd/maps-provider set -provider NAME [-quota MONTHLY_FREE_LOOKUPS] -by "Your name" -reason "why"
+```
+
+`set` test-calls the new provider with one route and changes nothing if that
+fails. The running service switches within 30 seconds, without a restart;
+quotes already made keep their provider. A real provider also needs its key in
+`.env` as `MAPS_<PROVIDER>_API_KEY` and a rehost, before `set`. `show` lists
+this month's lookups; at 80% of the quota one `maps.usage_alert` platform event
+is written and quoting continues.
+
 ## Build and Activation
 
 Build without starting the service:

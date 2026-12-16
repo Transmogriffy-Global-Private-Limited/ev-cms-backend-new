@@ -51,6 +51,13 @@ Optional fields:
 - `actor_user_id`: authenticated platform actor when the fact was user-driven;
 - `resource_id`: affected resource identifier.
 
+Facts that are not caused by a SuperAdmin action also appear here. The maps
+plug writes `maps.usage_alert` (resource `MAPS_PROVIDER`, resource ID the
+provider name, no actor) once per provider and UTC month when the month's
+lookups reach 80% of the provider's monthly free quota. Its `data` is
+`provider`, `month` (`YYYY-MM`), `elements_used`, `monthly_free_quota` and
+`alert_percent` (80). Quoting continues past it.
+
 Events must never include OTPs, temporary passwords, tokens, mail plaintext,
 SMTP credentials, Razorpay secrets, cryptographic keys, or unnecessary tenant
 PII.
