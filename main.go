@@ -30,6 +30,7 @@ import (
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/notify"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/operationalrealtime"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/platformops"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/roaming"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/routes"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/security"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/subscriptions"
@@ -312,6 +313,10 @@ func run() error {
 	routes.RegisterCPOFleetRoutes(httpRouter, authService, fleetService)
 	routes.RegisterCPOPricingRoutes(httpRouter, authService, pricingService)
 	routes.RegisterDriverFleetRoutes(httpRouter, driverAuthService, fleetService)
+	roamingService := roaming.NewService(gormDB, mapsService, customerAuthService, cfg.Roaming).
+		WithNotifier(notifier).
+		WithCodeBox(credentialSecretBox)
+	routes.RegisterRoamingRoutes(httpRouter, customerAuthService, driverAuthService, roamingService)
 	server := &http.Server{
 		Addr:              cfg.HTTPAddress,
 		Handler:           httpRouter,

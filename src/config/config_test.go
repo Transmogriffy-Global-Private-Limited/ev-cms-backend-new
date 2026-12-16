@@ -186,6 +186,25 @@ func validTestConfig() Config {
 	}
 }
 
+func TestRoamingSearchReuseConfiguration(t *testing.T) {
+	t.Parallel()
+
+	for _, reuse := range []time.Duration{-time.Second, 301 * time.Second} {
+		cfg := validTestConfig()
+		cfg.Roaming.SearchReuse = reuse
+		if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "COW_ROAMING_SEARCH_REUSE_SECONDS") {
+			t.Fatalf("reuse %s: got %v, want COW_ROAMING_SEARCH_REUSE_SECONDS error", reuse, err)
+		}
+	}
+	for _, reuse := range []time.Duration{0, 60 * time.Second, 300 * time.Second} {
+		cfg := validTestConfig()
+		cfg.Roaming.SearchReuse = reuse
+		if err := cfg.Validate(); err != nil {
+			t.Fatalf("reuse %s: %v", reuse, err)
+		}
+	}
+}
+
 func TestMapsConfiguration(t *testing.T) {
 	t.Parallel()
 

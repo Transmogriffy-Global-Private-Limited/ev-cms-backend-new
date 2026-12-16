@@ -19,6 +19,7 @@ import (
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/integrations"
 	cmsmiddleware "github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/middleware"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/platformops"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/roaming"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/subscriptions"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/superadmin"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/support"
@@ -197,4 +198,16 @@ func RegisterDriverFleetRoutes(router *gin.Engine, driverAuthService *driverauth
 		return
 	}
 	cowfleet.RegisterDriverRoutes(router.Group("/api/v1/driver"), driverAuthService, fleetService)
+}
+
+// RegisterRoamingRoutes mounts the van booking routes: the customer ones
+// under /api/v1/app/cow/roaming and the Driver ones under
+// /api/v1/driver/roaming.
+func RegisterRoamingRoutes(router *gin.Engine, customerAuthService *customerauth.Service, driverAuthService *driverauth.Service, roamingService *roaming.Service) {
+	if router == nil || roamingService == nil {
+		return
+	}
+	if customerAuthService != nil {
+		roaming.RegisterCustomerRoutes(router.Group("/api/v1/app"), customerAuthService, roamingService)
+	}
 }

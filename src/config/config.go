@@ -39,6 +39,16 @@ type Config struct {
 	ChargerConnectionURL string
 	HAL                  HAL
 	Maps                 Maps
+	Roaming              Roaming
+}
+
+// Roaming holds the CoW ROAMING van booking settings that are server
+// settings, not CPO settings. SearchReuse is how long a customer's van search
+// result is reused for the same car and pin instead of a new maps lookup
+// (COW_ROAMING_SEARCH_REUSE_SECONDS, 0 to 300, default 60; 0 = always look
+// up again, still protected by the maps cache and the customer lookup limit).
+type Roaming struct {
+	SearchReuse time.Duration
 }
 
 // Maps configures the server-side maps calls used for ROAMING road
@@ -254,6 +264,7 @@ func Load() (Config, error) {
 		},
 	}
 	cfg.Maps = mapsFromEnvironment()
+	cfg.Roaming = Roaming{SearchReuse: time.Duration(intOrDefault("COW_ROAMING_SEARCH_REUSE_SECONDS", 60)) * time.Second}
 	locationName := envOrDefault("APP_DISPLAY_TIMEZONE", "Asia/Kolkata")
 	location, err := time.LoadLocation(locationName)
 	if err != nil {
@@ -338,6 +349,8 @@ func (cfg Config) Validate() error {
 		return errors.New("PLATFORM_WORKER_STALE_AFTER must be longer than PLATFORM_MAINTENANCE_INTERVAL")
 	case cfg.Maps.RequestTimeout <= 0 || cfg.Maps.RequestTimeout > time.Minute:
 		return errors.New("MAPS_REQUEST_TIMEOUT must be positive and at most 1m")
+	case cfg.Roaming.SearchReuse < 0 || cfg.Roaming.SearchReuse > 300*time.Second:
+		return errors.New("COW_ROAMING_SEARCH_REUSE_SECONDS must be a whole number from 0 to 300")
 	}
 	if err := cfg.Frontend.Validate(); err != nil {
 		return err

@@ -24,7 +24,7 @@ func TestRoamingSettingsDefaultsAndOverridesPostgres(t *testing.T) {
 	want := RoamingSettings{
 		LossPercent: decimal.NewFromInt(10), SpareFloorWh: 10000, MinimumChargeCheck: true, MinimumChargeMarginPercent: decimal.Zero,
 		OfferSeconds: 120, GPSIntervalSeconds: 60, GPSStaleSeconds: 300, ShiftStartBatteryPercent: 80,
-		SameAnswerSeconds: 60, CustomerLookups: 10, CustomerLookupWindowMinutes: 10,
+		SameAnswerSeconds: 60, CustomerLookups: 10, CustomerLookupWindowMinutes: 10, MultiOfferMaxVans: 5,
 	}
 	assertSettings(t, "defaults", got, want)
 	limits := got.MapsLimits()
@@ -53,7 +53,7 @@ func TestRoamingSettingsDefaultsAndOverridesPostgres(t *testing.T) {
 	}
 	// CPO-wide row sets some values; Zone A overrides two of them and one more.
 	insert(tn.cpo.ID, nil, "loss_percent, spare_floor_wh, offer_seconds, customer_lookups", "15.50", 12000, 90, 20)
-	insert(tn.cpo.ID, &zoneA.ID, "spare_floor_wh, minimum_charge_check, minimum_charge_margin_percent", 8000, false, "5")
+	insert(tn.cpo.ID, &zoneA.ID, "spare_floor_wh, minimum_charge_check, minimum_charge_margin_percent, multi_offer_max_vans", 8000, false, "5", 3)
 	// Another CPO's rows never apply.
 	insert(other.cpo.ID, nil, "offer_seconds", 600)
 	insert(other.cpo.ID, &otherZone.ID, "offer_seconds", 300)
@@ -64,7 +64,7 @@ func TestRoamingSettingsDefaultsAndOverridesPostgres(t *testing.T) {
 	}
 	wantA := want
 	wantA.LossPercent, wantA.SpareFloorWh, wantA.OfferSeconds, wantA.CustomerLookups = decimal.RequireFromString("15.5"), 8000, 90, 20
-	wantA.MinimumChargeCheck, wantA.MinimumChargeMarginPercent = false, decimal.NewFromInt(5)
+	wantA.MinimumChargeCheck, wantA.MinimumChargeMarginPercent, wantA.MultiOfferMaxVans = false, decimal.NewFromInt(5), 3
 	assertSettings(t, "zone A", got, wantA)
 	if got.CPOSettingsVersion == nil || *got.CPOSettingsVersion != 3 || got.ZoneSettingsVersion == nil {
 		t.Fatalf("zone A versions: %v %v", got.CPOSettingsVersion, got.ZoneSettingsVersion)
@@ -90,6 +90,7 @@ func TestRoamingSettingsDefaultsAndOverridesPostgres(t *testing.T) {
 	for _, bad := range []struct{ column, value string }{
 		{"loss_percent", "31"}, {"offer_seconds", "29"}, {"gps_stale_seconds", "30"}, {"customer_lookups", "0"},
 		{"same_answer_seconds", "301"}, {"shift_start_battery_percent", "101"}, {"spare_floor_wh", "-1"},
+		{"multi_offer_max_vans", "0"}, {"multi_offer_max_vans", "11"},
 	} {
 		zone := f.zone(tn, "Bad "+uuid.NewString()[:8], tn.gst)
 		now := time.Now().UTC()

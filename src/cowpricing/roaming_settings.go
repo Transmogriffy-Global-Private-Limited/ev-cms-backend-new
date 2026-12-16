@@ -32,6 +32,9 @@ const (
 	DefaultRoamingSameAnswerSeconds           = 60
 	DefaultRoamingCustomerLookups             = 10
 	DefaultRoamingCustomerLookupWindowMinutes = 10
+	// DefaultRoamingMultiOfferMaxVans: one booking request may name up to 5
+	// vans, all offered at once (owner, 2026-12-16).
+	DefaultRoamingMultiOfferMaxVans = 5
 )
 
 // Fixed ROAMING rules that are not CPO settings (owner decisions).
@@ -58,6 +61,7 @@ type RoamingSettings struct {
 	SameAnswerSeconds           int
 	CustomerLookups             int
 	CustomerLookupWindowMinutes int
+	MultiOfferMaxVans           int
 	// Versions of the rows used (nil = no row): pinned in a booking's quote.
 	CPOSettingsVersion  *int64
 	ZoneSettingsVersion *int64
@@ -77,6 +81,7 @@ func DefaultRoamingSettings() RoamingSettings {
 		SameAnswerSeconds:           DefaultRoamingSameAnswerSeconds,
 		CustomerLookups:             DefaultRoamingCustomerLookups,
 		CustomerLookupWindowMinutes: DefaultRoamingCustomerLookupWindowMinutes,
+		MultiOfferMaxVans:           DefaultRoamingMultiOfferMaxVans,
 	}
 }
 
@@ -105,6 +110,7 @@ type roamingSettingsRow struct {
 	SameAnswerSeconds           *int             `gorm:"column:same_answer_seconds"`
 	CustomerLookups             *int             `gorm:"column:customer_lookups"`
 	CustomerLookupWindowMinutes *int             `gorm:"column:customer_lookup_window_minutes"`
+	MultiOfferMaxVans           *int             `gorm:"column:multi_offer_max_vans"`
 	Version                     int64            `gorm:"column:version"`
 }
 
@@ -116,7 +122,7 @@ func LoadRoamingSettings(database *gorm.DB, cpoID, zoneID uuid.UUID) (RoamingSet
 	var rows []roamingSettingsRow
 	if err := database.Raw(`SELECT zone_id, loss_percent, spare_floor_wh, minimum_charge_check, minimum_charge_margin_percent,
             offer_seconds, gps_interval_seconds, gps_stale_seconds, shift_start_battery_percent,
-            same_answer_seconds, customer_lookups, customer_lookup_window_minutes, version
+            same_answer_seconds, customer_lookups, customer_lookup_window_minutes, multi_offer_max_vans, version
         FROM cow_roaming_settings WHERE cpo_id = ? AND (zone_id IS NULL OR zone_id = ?)
         ORDER BY zone_id NULLS FIRST`, cpoID, zoneID).Scan(&rows).Error; err != nil {
 		return RoamingSettings{}, fmt.Errorf("load roaming settings: %w", err)
@@ -140,6 +146,7 @@ func LoadRoamingSettings(database *gorm.DB, cpoID, zoneID uuid.UUID) (RoamingSet
 		overlay(&settings.SameAnswerSeconds, row.SameAnswerSeconds)
 		overlay(&settings.CustomerLookups, row.CustomerLookups)
 		overlay(&settings.CustomerLookupWindowMinutes, row.CustomerLookupWindowMinutes)
+		overlay(&settings.MultiOfferMaxVans, row.MultiOfferMaxVans)
 	}
 	return settings, nil
 }
