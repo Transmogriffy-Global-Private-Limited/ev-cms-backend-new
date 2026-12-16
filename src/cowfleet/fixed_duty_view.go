@@ -292,7 +292,7 @@ func fixedDutyDrivers(database *gorm.DB, cpoID uuid.UUID, units []unitRow, now t
         FROM cow_unit_driver_assignments a
         JOIN cow_driver_accounts d ON d.cpo_id = a.cpo_id AND d.id = a.driver_id
         LEFT JOIN cow_driver_workforce w ON w.cpo_id = a.cpo_id AND w.driver_id = a.driver_id
-        LEFT JOIN cow_driver_duty_sessions s ON s.cpo_id = a.cpo_id AND s.driver_id = a.driver_id AND s.ended_at IS NULL AND s.max_end_at > ?
+        LEFT JOIN cow_driver_duty_sessions s ON s.cpo_id = a.cpo_id AND s.driver_id = a.driver_id AND `+openShiftSQL("s.")+`
             AND d.status = ? AND w.status = ?
         WHERE a.cpo_id = ? AND a.unit_id IN ? AND a.ended_at IS NULL`,
 		now, fixedChargingDriverStatusLive, fixedChargingDriverStatusLive, cpoID, ids).Scan(&rows).Error; err != nil {

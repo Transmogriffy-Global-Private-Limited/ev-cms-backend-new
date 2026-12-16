@@ -151,25 +151,12 @@ func FixedChargingSiteForCharger(tx *gorm.DB, cpoID, chargerID uuid.UUID, now ti
 	return site, true, nil
 }
 
+// fixedChargingDriverOnDuty is the on-shift rule (on_shift.go); share is ""
+// or " FOR SHARE", like the rest of the FIXED gate.
 func fixedChargingDriverOnDuty(tx *gorm.DB, cpoID, driverID uuid.UUID, now time.Time, share string) (bool, error) {
-	var accounts []string
-	if err := tx.Raw(`SELECT status FROM cow_driver_accounts WHERE cpo_id = ? AND id = ?`+share, cpoID, driverID).Scan(&accounts).Error; err != nil {
-		return false, fmt.Errorf("load driver account: %w", err)
+	duty, err := loadDriverDuty(tx, cpoID, driverID, now, share != "")
+	if err != nil {
+		return false, err
 	}
-	if len(accounts) != 1 || accounts[0] != fixedChargingDriverStatusLive {
-		return false, nil
-	}
-	var roster []string
-	if err := tx.Raw(`SELECT status FROM cow_driver_workforce WHERE cpo_id = ? AND driver_id = ?`+share, cpoID, driverID).Scan(&roster).Error; err != nil {
-		return false, fmt.Errorf("load driver roster: %w", err)
-	}
-	if len(roster) != 1 || roster[0] != fixedChargingDriverStatusLive {
-		return false, nil
-	}
-	var shifts []uuid.UUID
-	if err := tx.Raw(`SELECT id FROM cow_driver_duty_sessions WHERE cpo_id = ? AND driver_id = ? AND ended_at IS NULL AND max_end_at > ?`+share,
-		cpoID, driverID, now).Scan(&shifts).Error; err != nil {
-		return false, fmt.Errorf("load driver duty session: %w", err)
-	}
-	return len(shifts) == 1, nil
+	return duty.onShift(), nil
 }

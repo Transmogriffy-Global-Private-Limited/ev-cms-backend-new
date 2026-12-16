@@ -165,26 +165,13 @@ func lockDriverOnDuty(tx *gorm.DB, cpoID, driverID uuid.UUID, now time.Time) err
 	if !ok {
 		return errDriverTelemetryUnavailable
 	}
-	var accounts []string
-	if err := tx.Raw(`SELECT status FROM cow_driver_accounts WHERE cpo_id = ? AND id = ? FOR SHARE`, cpoID, driverID).Scan(&accounts).Error; err != nil {
-		return fmt.Errorf("lock driver account: %w", err)
-	}
-	if len(accounts) != 1 || accounts[0] != StatusActive {
+	duty, err := loadDriverDuty(tx, cpoID, driverID, now, true)
+	switch {
+	case err != nil:
+		return err
+	case !duty.accountActive:
 		return errDriverTelemetryUnavailable
-	}
-	var roster []string
-	if err := tx.Raw(`SELECT status FROM cow_driver_workforce WHERE cpo_id = ? AND driver_id = ? FOR SHARE`, cpoID, driverID).Scan(&roster).Error; err != nil {
-		return fmt.Errorf("lock driver roster: %w", err)
-	}
-	if len(roster) != 1 || roster[0] != StatusActive {
-		return errDriverNotOnDuty
-	}
-	var sessions []uuid.UUID
-	if err := tx.Raw(`SELECT id FROM cow_driver_duty_sessions WHERE cpo_id = ? AND driver_id = ? AND ended_at IS NULL AND max_end_at > ? FOR SHARE`,
-		cpoID, driverID, now).Scan(&sessions).Error; err != nil {
-		return fmt.Errorf("lock duty session: %w", err)
-	}
-	if len(sessions) != 1 {
+	case !duty.onShift():
 		return errDriverNotOnDuty
 	}
 	return nil

@@ -585,7 +585,7 @@ func (service *Service) unitViews(database *gorm.DB, cpoID uuid.UUID, rows []uni
 	if err != nil {
 		return nil, err
 	}
-	busyChargers, err := busyChargerIDs(database, cpoID, chargerIDs)
+	busyUnits, err := busyUnitIDs(database, cpoID, rows)
 	if err != nil {
 		return nil, err
 	}
@@ -601,7 +601,7 @@ func (service *Service) unitViews(database *gorm.DB, cpoID uuid.UUID, rows []uni
 	}
 	for _, row := range rows {
 		vehicle := vehicleByID[row.VehicleID]
-		busy := row.Status != StatusRetired && busyChargers[row.ChargerID]
+		busy := row.Status != StatusRetired && busyUnits[row.ID]
 		view := UnitView{
 			ID: row.ID, Code: row.Code, Status: row.Status, StatusReason: row.StatusReason, BatteryCapacityKWH: row.BatteryCapacityKWH,
 			Vehicle:       unitVehicle(vehicle, now),

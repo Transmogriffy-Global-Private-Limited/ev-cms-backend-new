@@ -162,7 +162,7 @@ func (fixedSpotRow) TableName() string { return "cow_unit_fixed_spots" }
 // it is a SET that is still valid, with the Zone circle for the last check
 // (done in Go with DistanceKM, the same distance the start gate uses).
 // Arguments: cpo_id, unit ids, now.
-const validFixedSpotsSQL = `WITH latest AS (
+var validFixedSpotsSQL = `WITH latest AS (
         SELECT DISTINCT ON (s.unit_id) s.* FROM cow_unit_fixed_spots s
         WHERE s.cpo_id = ? AND s.unit_id IN ?
         ORDER BY s.unit_id, s.created_at DESC, s.id DESC
@@ -170,7 +170,7 @@ const validFixedSpotsSQL = `WITH latest AS (
     SELECT l.*, z.center_latitude AS zone_center_latitude, z.center_longitude AS zone_center_longitude,
         z.radius_meters AS zone_radius_meters
     FROM latest l
-    JOIN cow_driver_duty_sessions d ON d.id = l.duty_session_id AND d.ended_at IS NULL AND d.max_end_at > ?
+    JOIN cow_driver_duty_sessions d ON d.id = l.duty_session_id AND ` + openShiftSQL("d.") + `
     JOIN cow_unit_driver_assignments a ON a.id = l.assignment_id AND a.ended_at IS NULL AND a.driver_id = d.driver_id
     JOIN cow_units u ON u.cpo_id = l.cpo_id AND u.id = l.unit_id AND u.status = 'ACTIVE'
         AND u.zone_id = l.zone_id AND u.operating_mode = 'FIXED'
@@ -339,15 +339,7 @@ func insideZone(zone zoneRow, latitude, longitude float64) bool {
 
 // openShiftID returns the Driver's open, unexpired duty shift.
 func openShiftID(tx *gorm.DB, cpoID, driverID uuid.UUID, now time.Time) (uuid.UUID, bool, error) {
-	var ids []uuid.UUID
-	if err := tx.Raw(`SELECT id FROM cow_driver_duty_sessions WHERE cpo_id = ? AND driver_id = ? AND ended_at IS NULL AND max_end_at > ?`,
-		cpoID, driverID, now).Scan(&ids).Error; err != nil {
-		return uuid.Nil, false, fmt.Errorf("load duty session: %w", err)
-	}
-	if len(ids) != 1 {
-		return uuid.Nil, false, nil
-	}
-	return ids[0], true, nil
+	return loadOpenShift(tx, cpoID, driverID, now, false)
 }
 
 // spotCreatedAt keeps a Unit's spot rows strictly ordered: a row is never

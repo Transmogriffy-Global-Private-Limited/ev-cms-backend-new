@@ -166,7 +166,7 @@ func driverModeSwitch(database *gorm.DB, cpoID, driverID uuid.UUID, unit unitRow
 	var onDuty int64
 	if err := database.Raw(`SELECT count(*) FROM cow_driver_duty_sessions s
         JOIN cow_driver_workforce w ON w.cpo_id = s.cpo_id AND w.driver_id = s.driver_id AND w.status = ?
-        WHERE s.cpo_id = ? AND s.driver_id = ? AND s.ended_at IS NULL AND s.max_end_at > ?`,
+        WHERE s.cpo_id = ? AND s.driver_id = ? AND `+openShiftSQL("s."),
 		StatusActive, cpoID, driverID, now).Scan(&onDuty).Error; err != nil {
 		return nil, fmt.Errorf("check duty: %w", err)
 	}
@@ -191,11 +191,11 @@ func driverModeSwitch(database *gorm.DB, cpoID, driverID uuid.UUID, unit unitRow
 	if len(zoneStatus) != 1 || zoneStatus[0] != StatusActive {
 		return block("zone_not_active")
 	}
-	busy, err := busyChargerIDs(database, cpoID, []uuid.UUID{unit.ChargerID})
+	busy, err := busyUnitIDs(database, cpoID, []unitRow{unit})
 	if err != nil {
 		return nil, err
 	}
-	if busy[unit.ChargerID] {
+	if busy[unit.ID] {
 		return block(ErrCodeUnitBusy)
 	}
 	view.CanSwitchNow = true

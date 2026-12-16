@@ -15,8 +15,32 @@ import (
 // change, Zone unassignment, the move into MAINTENANCE and retire.
 const ErrCodeUnitBusy = "unit_busy"
 
-var errUnitBusy = apiError(http.StatusConflict, ErrCodeUnitBusy,
-	"The unit's charger has an unfinished charging session; wait until it has finished, then retry.")
+var (
+	errUnitBusy = apiError(http.StatusConflict, ErrCodeUnitBusy,
+		"The unit's charger has an unfinished charging session; wait until it has finished, then retry.")
+	// errUnitBooked is the same refusal when the Unit is in an open ROAMING
+	// booking (its charger idle). Only its message differs.
+	errUnitBooked = apiError(http.StatusConflict, ErrCodeUnitBusy,
+		"The unit is in an open ROAMING booking; wait until the booking has ended, then retry.")
+)
+
+// LiveBookingVanStates are the cow_roaming_booking_vans states that hold a
+// van for a booking: offered to its Driver, or accepted until the booking
+// ends. A Unit is "in an open booking" (rule 2 here, rule 6 eligibility)
+// exactly while it has a row in one of these states; the partial unique
+// index uq_cow_roaming_booking_vans_live_unit uses the same list. Every
+// writer of van rows must hold the CPO row FOR UPDATE, like a charging start,
+// so a Unit change cannot pass this check while a pick commits.
+var LiveBookingVanStates = []string{"OFFERED", "ACCEPTED"}
+
+var (
+	unitBookedSQL = `SELECT EXISTS (
+        SELECT 1 FROM cow_roaming_booking_vans
+        WHERE cpo_id = ? AND unit_id = ? AND state IN (` + sqlList(LiveBookingVanStates) + `)
+    )`
+	unitsBookedSQL = `SELECT DISTINCT unit_id FROM cow_roaming_booking_vans
+        WHERE cpo_id = ? AND unit_id IN ? AND state IN (` + sqlList(LiveBookingVanStates) + `)`
+)
 
 // BusyStartIntentStatuses and BusySessionStatuses mirror the connector
 // occupancy rule of the customer charging start (customerauth
@@ -111,11 +135,53 @@ func busyChargerIDs(database *gorm.DB, cpoID uuid.UUID, chargerIDs []uuid.UUID) 
 	return busy, nil
 }
 
-// requireUnitIdle is the ADR 0018 rule 2 check for one Unit. It checks the
-// Unit's charger; an idle on-duty Driver never makes a Unit busy.
-//
-// Seam: when ROAMING bookings exist, an open booking on the Unit must also
-// return errUnitBusy here.
+// requireUnitIdle is the ADR 0018 rule 2 check for one Unit: its charger
+// has no unfinished session (checked first, so that message wins) and the
+// Unit is in no open ROAMING booking. An idle on-duty Driver never makes a
+// Unit busy.
 func requireUnitIdle(tx *gorm.DB, row unitRow) error {
-	return requireChargerIdle(tx, row.CPOID, row.ChargerID)
+	if err := requireChargerIdle(tx, row.CPOID, row.ChargerID); err != nil {
+		return err
+	}
+	var booked bool
+	if err := tx.Raw(unitBookedSQL, row.CPOID, row.ID).Scan(&booked).Error; err != nil {
+		return fmt.Errorf("check unit bookings: %w", err)
+	}
+	if booked {
+		return errUnitBooked
+	}
+	return nil
+}
+
+// busyUnitIDs is requireUnitIdle for many Units of one CPO in two queries,
+// for the Unit views (busy, allowed_actions, the mode-switch hint). It is a
+// snapshot; every Unit write still runs requireUnitIdle under the CPO lock.
+func busyUnitIDs(database *gorm.DB, cpoID uuid.UUID, units []unitRow) (map[uuid.UUID]bool, error) {
+	busy := map[uuid.UUID]bool{}
+	if len(units) == 0 {
+		return busy, nil
+	}
+	chargerIDs := make([]uuid.UUID, 0, len(units))
+	unitIDs := make([]uuid.UUID, 0, len(units))
+	for _, unit := range units {
+		chargerIDs = append(chargerIDs, unit.ChargerID)
+		unitIDs = append(unitIDs, unit.ID)
+	}
+	busyChargers, err := busyChargerIDs(database, cpoID, chargerIDs)
+	if err != nil {
+		return nil, err
+	}
+	var booked []uuid.UUID
+	if err := database.Raw(unitsBookedSQL, cpoID, unitIDs).Scan(&booked).Error; err != nil {
+		return nil, fmt.Errorf("check unit bookings: %w", err)
+	}
+	for _, unit := range units {
+		if busyChargers[unit.ChargerID] {
+			busy[unit.ID] = true
+		}
+	}
+	for _, id := range booked {
+		busy[id] = true
+	}
+	return busy, nil
 }
