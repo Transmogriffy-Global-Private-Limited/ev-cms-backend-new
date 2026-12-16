@@ -416,6 +416,9 @@ type ChargingSession struct {
 	StopIgnoredAt *time.Time `gorm:"type:timestamptz" json:"stop_ignored_at,omitempty"`
 	// MeterChangedAt is the CMS clock of the last meter reading that rose.
 	MeterChangedAt *time.Time `gorm:"type:timestamptz" json:"meter_changed_at,omitempty"`
+	// RoamingBookingID is the CoW ROAMING booking that owns the session
+	// (ADR 0018 rule 18); NULL for hub and FIXED sessions. Never serialized.
+	RoamingBookingID *uuid.UUID `gorm:"type:uuid" json:"-"`
 	// Late* record what the charger reported after a CMS close (rule 22).
 	LateMeterStopWh    *int64              `gorm:"type:bigint" json:"late_meter_stop_wh,omitempty"`
 	LateCompletedAt    *time.Time          `gorm:"type:timestamptz" json:"late_completed_at,omitempty"`
@@ -475,10 +478,13 @@ type ChargingStartIntent struct {
 	CowPriceSheetID         *uuid.UUID `gorm:"type:uuid" json:"cow_price_sheet_id,omitempty"`
 	CowPriceVersion         *int64     `gorm:"type:bigint" json:"cow_price_version,omitempty"`
 	ServiceLocationSnapshot *JSONB     `gorm:"type:jsonb" json:"service_location_snapshot,omitempty"`
-	MaterializedSessionID   *uuid.UUID `gorm:"type:uuid;uniqueIndex" json:"materialized_session_id,omitempty"`
-	HALCommandID            *uuid.UUID `gorm:"type:uuid" json:"hal_command_id,omitempty"`
-	CreatedAt               time.Time  `gorm:"not null" json:"created_at"`
-	UpdatedAt               time.Time  `gorm:"not null" json:"updated_at"`
+	// RoamingBookingID is the CoW ROAMING booking the start belongs to; NULL
+	// for hub and FIXED starts. Never serialized.
+	RoamingBookingID      *uuid.UUID `gorm:"type:uuid" json:"-"`
+	MaterializedSessionID *uuid.UUID `gorm:"type:uuid;uniqueIndex" json:"materialized_session_id,omitempty"`
+	HALCommandID          *uuid.UUID `gorm:"type:uuid" json:"hal_command_id,omitempty"`
+	CreatedAt             time.Time  `gorm:"not null" json:"created_at"`
+	UpdatedAt             time.Time  `gorm:"not null" json:"updated_at"`
 }
 
 type WalletHold struct {
