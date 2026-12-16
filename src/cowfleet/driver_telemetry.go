@@ -8,6 +8,8 @@ import (
 
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/constants"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/driverauth"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/models"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/notify"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -141,6 +143,9 @@ func (service *Service) RecordDriverUnitTelemetry(ctx context.Context, principal
 		if !found || live.ID != current[0].ID {
 			return errDriverNoUnit
 		}
+		if err := service.pushBookingVanLocation(tx, row); err != nil {
+			return err
+		}
 		names, err := zoneNames(tx, principal.CPOID, []telemetryRow{row})
 		if err != nil {
 			return err
@@ -268,4 +273,33 @@ func driverNoStore(ctx *gin.Context) {
 	ctx.Header("Cache-Control", "no-store")
 	ctx.Header("Pragma", "no-cache")
 	ctx.Next()
+}
+
+// pushBookingVanLocation sends a Driver reading with a position to the
+// customer whose ROAMING booking the van has accepted, until the van arrives
+// (ADR 0018, van location on the customer feed). Only that customer gets it.
+func (service *Service) pushBookingVanLocation(tx *gorm.DB, row telemetryRow) error {
+	if service.notifier == nil || row.Latitude == nil || row.Longitude == nil {
+		return nil
+	}
+	var bookings []struct {
+		ID         uuid.UUID `gorm:"column:id"`
+		CustomerID uuid.UUID `gorm:"column:customer_id"`
+	}
+	if err := tx.Raw(`SELECT b.id, b.customer_id FROM cow_roaming_booking_vans v
+        JOIN cow_roaming_bookings b ON b.cpo_id = v.cpo_id AND b.id = v.booking_id
+        WHERE v.cpo_id = ? AND v.unit_id = ? AND v.state = 'ACCEPTED' AND v.arrived_at IS NULL
+          AND b.status IN ('ACCEPTED', 'EN_ROUTE')`, row.CPOID, row.UnitID).Scan(&bookings).Error; err != nil {
+		return fmt.Errorf("load booking of van: %w", err)
+	}
+	for _, booking := range bookings {
+		customerID := booking.CustomerID
+		data := models.JSONB{"booking_id": booking.ID.String(), "latitude": *row.Latitude, "longitude": *row.Longitude,
+			"observed_at": row.ObservedAt.UTC().Format(time.RFC3339)}
+		if err := service.notifier.Publish(tx, notify.Notice{Type: notify.CustomerBookingVanLocation, CPOID: row.CPOID,
+			CustomerID: &customerID, ResourceID: booking.ID.String(), Data: data}); err != nil {
+			return err
+		}
+	}
+	return nil
 }

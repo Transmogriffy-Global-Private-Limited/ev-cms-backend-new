@@ -9,7 +9,9 @@
 package notify
 
 import (
+	"encoding/json"
 	"fmt"
+	"io"
 	"sort"
 
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/models"
@@ -44,6 +46,7 @@ var builtParts = map[Part]bool{
 	PartOfficeStream:   true,
 	PartCustomerStream: true,
 	PartStreamPush:     true,
+	PartVanBooking:     true,
 }
 
 // Audience says who a message is for.
@@ -173,4 +176,27 @@ func StreamPush(event models.OperationalEvent) (PushMessage, bool) {
 	}
 	return PushMessage{EventID: event.ID, Type: event.EventType, Title: title, Body: body,
 		ResourceType: event.ResourceType, ResourceID: event.ResourceID, Data: data}, true
+}
+
+// WriteSSEWithPush writes each event as an SSE frame and, for a catalogue
+// type with a phone-style text, a second "push" frame with the same id (the
+// customer feed; the Driver stream has its own copy of this loop).
+func WriteSSEWithPush(writer io.Writer, events []models.OperationalEvent) error {
+	for _, event := range events {
+		if err := operationalrealtime.WriteSSE(writer, []models.OperationalEvent{event}); err != nil {
+			return err
+		}
+		push, ok := StreamPush(event)
+		if !ok {
+			continue
+		}
+		payload, err := json.Marshal(push)
+		if err != nil {
+			return err
+		}
+		if _, err := fmt.Fprintf(writer, "id: %d\nevent: push\ndata: %s\n\n", event.ID, payload); err != nil {
+			return err
+		}
+	}
+	return nil
 }

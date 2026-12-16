@@ -115,3 +115,19 @@ func onShiftByDriver(database *gorm.DB, cpoID uuid.UUID, driverIDs []uuid.UUID, 
 	}
 	return result, nil
 }
+
+// DriverOnShift applies the full on-shift rule to one Driver (ROAMING
+// accept). lock adds FOR SHARE to each read.
+func DriverOnShift(tx *gorm.DB, cpoID, driverID uuid.UUID, now time.Time, lock bool) (bool, error) {
+	duty, err := loadDriverDuty(tx, cpoID, driverID, now, lock)
+	if err != nil {
+		return false, err
+	}
+	return duty.onShift(), nil
+}
+
+// DriversOnShift applies the full rule to many Drivers of one CPO in one
+// query, without locks (the ROAMING booking worker).
+func DriversOnShift(database *gorm.DB, cpoID uuid.UUID, driverIDs []uuid.UUID, now time.Time) (map[uuid.UUID]bool, error) {
+	return onShiftByDriver(database, cpoID, driverIDs, now)
+}

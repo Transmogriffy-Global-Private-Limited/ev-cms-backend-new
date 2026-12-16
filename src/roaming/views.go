@@ -1,0 +1,347 @@
+package roaming
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/customerauth"
+	"github.com/google/uuid"
+	"github.com/shopspring/decimal"
+	"gorm.io/gorm"
+)
+
+// Customer actions a booking allows now.
+const (
+	ActionPick   = "pick"
+	ActionCancel = "cancel"
+)
+
+// OfferQuote is a van's frozen price.
+type OfferQuote struct {
+	SlabOrdinal   int    `json:"slab_ordinal"`
+	VisitFees     string `json:"visit_fees"`
+	MinimumCharge string `json:"minimum_charge"`
+	PricePerKWh   string `json:"price_per_kwh"`
+	GSTPercent    string `json:"gst_percent"`
+	MinimumTotal  Amount `json:"minimum_total"`
+	HoldAmount    string `json:"hold_amount"`
+}
+
+// BookingOffer is one van the request is waiting on.
+type BookingOffer struct {
+	OfferID     uuid.UUID  `json:"offer_id"`
+	UnitID      uuid.UUID  `json:"unit_id"`
+	UnitCode    string     `json:"unit_code"`
+	OfferedAt   time.Time  `json:"offered_at"`
+	ExpiresAt   time.Time  `json:"expires_at"`
+	RoadKM      *string    `json:"road_km"`
+	MinutesAway *int       `json:"minutes_away"`
+	Quote       OfferQuote `json:"quote"`
+}
+
+// Position is a van's latest reported place.
+type Position struct {
+	Latitude   float64   `json:"latitude"`
+	Longitude  float64   `json:"longitude"`
+	ObservedAt time.Time `json:"observed_at"`
+}
+
+// PersonRef is a first name and phone shown to the other side of a booking.
+type PersonRef struct {
+	FirstName string  `json:"first_name"`
+	Phone     *string `json:"phone"`
+}
+
+// BookingVan is the van that accepted.
+type BookingVan struct {
+	OfferID     uuid.UUID  `json:"offer_id"`
+	UnitID      uuid.UUID  `json:"unit_id"`
+	UnitCode    string     `json:"unit_code"`
+	AcceptedAt  time.Time  `json:"accepted_at"`
+	Driver      PersonRef  `json:"driver"`
+	RoadKM      *string    `json:"road_km"`
+	MinutesAway *int       `json:"minutes_away"`
+	Quote       OfferQuote `json:"quote"`
+	Position    *Position  `json:"position"`
+}
+
+// CarRef is what the booking copied of the car.
+type CarRef struct {
+	VehicleNumber     string   `json:"vehicle_number"`
+	BatteryCapacityWh *int64   `json:"battery_capacity_wh"`
+	ConnectorTypes    []string `json:"connector_types"`
+}
+
+// PlaceRef is what the booking copied of the address.
+type PlaceRef struct {
+	Label      string  `json:"label"`
+	Line1      string  `json:"line1"`
+	Line2      string  `json:"line2"`
+	Locality   string  `json:"locality"`
+	Landmark   string  `json:"landmark"`
+	City       string  `json:"city"`
+	PostalCode string  `json:"postal_code"`
+	Latitude   float64 `json:"latitude"`
+	Longitude  float64 `json:"longitude"`
+}
+
+// HoldView is the booking's wallet hold.
+type HoldView struct {
+	Amount string `json:"amount"`
+	Status string `json:"status"`
+}
+
+// BookingView is the whole booking screen (A13: the app rebuilds from it).
+type BookingView struct {
+	ID              uuid.UUID      `json:"id"`
+	Status          string         `json:"status"`
+	Version         int64          `json:"version"`
+	CreatedAt       time.Time      `json:"created_at"`
+	StatusChangedAt time.Time      `json:"status_changed_at"`
+	ClosedAt        *time.Time     `json:"closed_at"`
+	CloseReason     *string        `json:"close_reason"`
+	LastOutcome     *string        `json:"last_outcome"`
+	Zone            ZoneRef        `json:"zone"`
+	Car             CarRef         `json:"car"`
+	Place           PlaceRef       `json:"place"`
+	Offers          []BookingOffer `json:"offers"`
+	Van             *BookingVan    `json:"van"`
+	Code            *string        `json:"code"`
+	Hold            HoldView       `json:"hold"`
+	PickBy          *time.Time     `json:"pick_by"`
+	AllowedActions  []string       `json:"allowed_actions"`
+	CancelFee       string         `json:"cancel_fee"`
+}
+
+// CurrentBookingView is GET .../bookings/current.
+type CurrentBookingView struct {
+	Booking *BookingView `json:"booking"`
+}
+
+func snapshotText(snapshot map[string]any, key string) string {
+	if value, ok := snapshot[key].(string); ok {
+		return value
+	}
+	return ""
+}
+
+func offerQuote(van vanRow) OfferQuote {
+	percent := decimal.Zero
+	if text := snapshotText(van.QuoteSnapshot, "gst_percent"); text != "" {
+		percent, _ = decimal.NewFromString(text)
+	}
+	base := van.VisitFees.Add(van.MinimumCharge)
+	return OfferQuote{SlabOrdinal: van.SlabOrdinal, VisitFees: fixed(van.VisitFees, 2), MinimumCharge: fixed(van.MinimumCharge, 2),
+		PricePerKWh: fixed(van.PricePerKWh, 2), GSTPercent: fixed(percent, 2), MinimumTotal: amountView(base, gstOf(base, percent), percent),
+		HoldAmount: fixed(van.HoldAmount, 2)}
+}
+
+func roadOf(van vanRow) (*string, *int) {
+	if van.RoadDistanceMeters == nil {
+		return nil, nil
+	}
+	km := kmText(*van.RoadDistanceMeters)
+	var mins *int
+	if van.RoadDurationSeconds != nil {
+		value := minutes(*van.RoadDurationSeconds)
+		mins = &value
+	}
+	return &km, mins
+}
+
+func firstName(full string) string {
+	fields := strings.Fields(full)
+	if len(fields) == 0 {
+		return ""
+	}
+	return fields[0]
+}
+
+func unitCodes(tx *gorm.DB, cpoID uuid.UUID, vans []vanRow) (map[uuid.UUID]string, error) {
+	codes := map[uuid.UUID]string{}
+	if len(vans) == 0 {
+		return codes, nil
+	}
+	ids := make([]uuid.UUID, 0, len(vans))
+	for _, van := range vans {
+		ids = append(ids, van.UnitID)
+	}
+	var rows []struct {
+		ID   uuid.UUID `gorm:"column:id"`
+		Code string    `gorm:"column:code"`
+	}
+	if err := tx.Raw(`SELECT id, code FROM cow_units WHERE cpo_id = ? AND id IN ?`, cpoID, ids).Scan(&rows).Error; err != nil {
+		return nil, fmt.Errorf("load unit codes: %w", err)
+	}
+	for _, row := range rows {
+		codes[row.ID] = row.Code
+	}
+	return codes, nil
+}
+
+func driverRef(tx *gorm.DB, cpoID, driverID uuid.UUID) (PersonRef, error) {
+	var rows []struct {
+		FullName string  `gorm:"column:full_name"`
+		Phone    *string `gorm:"column:phone"`
+	}
+	if err := tx.Raw(`SELECT a.full_name, COALESCE(NULLIF(btrim(a.phone), ''), app.phone) AS phone
+        FROM cow_driver_accounts a
+        LEFT JOIN LATERAL (SELECT phone FROM cow_driver_applications
+            WHERE cpo_id = a.cpo_id AND driver_id = a.id ORDER BY attempt_no DESC LIMIT 1) app ON true
+        WHERE a.cpo_id = ? AND a.id = ?`, cpoID, driverID).Scan(&rows).Error; err != nil {
+		return PersonRef{}, fmt.Errorf("load driver: %w", err)
+	}
+	if len(rows) != 1 {
+		return PersonRef{}, nil
+	}
+	return PersonRef{FirstName: firstName(rows[0].FullName), Phone: rows[0].Phone}, nil
+}
+
+func vanPosition(tx *gorm.DB, cpoID, unitID uuid.UUID) (*Position, error) {
+	var rows []struct {
+		Latitude   float64   `gorm:"column:latitude"`
+		Longitude  float64   `gorm:"column:longitude"`
+		ObservedAt time.Time `gorm:"column:observed_at"`
+	}
+	if err := tx.Raw(`SELECT latitude, longitude, observed_at FROM cow_unit_telemetry
+        WHERE cpo_id = ? AND unit_id = ? AND latitude IS NOT NULL ORDER BY observed_at DESC, id DESC LIMIT 1`, cpoID, unitID).Scan(&rows).Error; err != nil {
+		return nil, fmt.Errorf("load van position: %w", err)
+	}
+	if len(rows) != 1 {
+		return nil, nil
+	}
+	return &Position{Latitude: rows[0].Latitude, Longitude: rows[0].Longitude, ObservedAt: rows[0].ObservedAt.UTC()}, nil
+}
+
+// openCode opens the sealed 6-digit code (customer only).
+func (service *Service) openCode(booking bookingRow) (*string, error) {
+	if booking.CodeCiphertext == nil || booking.CodeKeyID == nil || service.codes == nil {
+		return nil, nil
+	}
+	if *booking.CodeKeyID != service.codes.KeyID() {
+		return nil, fmt.Errorf("booking code sealed with another key")
+	}
+	plain, err := service.codes.Open(booking.CodeCiphertext, codeAAD(booking))
+	if err != nil {
+		return nil, fmt.Errorf("open booking code: %w", err)
+	}
+	code := string(plain)
+	return &code, nil
+}
+
+func codeAAD(booking bookingRow) []byte {
+	return []byte("cow-roaming-booking-code:" + booking.CPOID.String() + ":" + booking.ID.String())
+}
+
+func (service *Service) bookingView(tx *gorm.DB, booking bookingRow) (BookingView, error) {
+	view := BookingView{ID: booking.ID, Status: booking.Status, Version: booking.Version, CreatedAt: booking.CreatedAt.UTC(),
+		StatusChangedAt: booking.StatusChangedAt.UTC(), ClosedAt: booking.ClosedAt, CloseReason: booking.CloseReason,
+		LastOutcome: booking.LastOutcome, Offers: []BookingOffer{}, AllowedActions: []string{}, CancelFee: "0.00"}
+	var names []string
+	if err := tx.Raw(`SELECT name FROM cow_zones WHERE cpo_id = ? AND id = ?`, booking.CPOID, booking.ZoneID).Scan(&names).Error; err != nil {
+		return view, err
+	}
+	view.Zone = ZoneRef{ID: booking.ZoneID}
+	if len(names) == 1 {
+		view.Zone.Name = names[0]
+	}
+	snapshot, err := booking.serviceContext()
+	if err != nil {
+		return view, err
+	}
+	view.Car = CarRef{VehicleNumber: snapshot.Vehicle.VehicleNumber, BatteryCapacityWh: snapshot.Vehicle.BatteryCapacityWh, ConnectorTypes: []string{}}
+	if snapshot.Vehicle.ConnectorTypes != nil {
+		view.Car.ConnectorTypes = *snapshot.Vehicle.ConnectorTypes
+	}
+	address := snapshot.Address
+	view.Place = PlaceRef{Label: address.Label, Line1: address.Line1, Line2: address.Line2, Locality: address.Locality, Landmark: address.Landmark,
+		City: address.City, PostalCode: address.PostalCode, Latitude: booking.ServiceLatitude, Longitude: booking.ServiceLongitude}
+
+	vans, err := loadVans(tx, booking.CPOID, booking.ID, []string{VanOffered, VanAccepted}, false)
+	if err != nil {
+		return view, err
+	}
+	codes, err := unitCodes(tx, booking.CPOID, vans)
+	if err != nil {
+		return view, err
+	}
+	for _, van := range vans {
+		km, mins := roadOf(van)
+		if van.State == VanOffered {
+			view.Offers = append(view.Offers, BookingOffer{OfferID: van.ID, UnitID: van.UnitID, UnitCode: codes[van.UnitID], OfferedAt: van.OfferedAt.UTC(),
+				ExpiresAt: van.OfferExpiresAt.UTC(), RoadKM: km, MinutesAway: mins, Quote: offerQuote(van)})
+			continue
+		}
+		accepted := BookingVan{OfferID: van.ID, UnitID: van.UnitID, UnitCode: codes[van.UnitID], RoadKM: km, MinutesAway: mins, Quote: offerQuote(van)}
+		if van.RespondedAt != nil {
+			accepted.AcceptedAt = van.RespondedAt.UTC()
+		}
+		if accepted.Driver, err = driverRef(tx, booking.CPOID, van.DriverID); err != nil {
+			return view, err
+		}
+		if accepted.Position, err = vanPosition(tx, booking.CPOID, van.UnitID); err != nil {
+			return view, err
+		}
+		view.Van = &accepted
+	}
+	if booking.open() && booking.Status == StatusAccepted {
+		if view.Code, err = service.openCode(booking); err != nil {
+			return view, err
+		}
+	}
+	hold, ok, err := loadHold(tx, booking.CPOID, booking.ID, false)
+	if err != nil {
+		return view, err
+	}
+	view.Hold = HoldView{Amount: "0.00", Status: HoldReleased}
+	if ok {
+		view.Hold = HoldView{Amount: fixed(hold.Amount, 2), Status: hold.Status}
+	}
+	if booking.open() {
+		if booking.Status == StatusPicking {
+			view.PickBy = booking.DueAt
+			view.AllowedActions = append(view.AllowedActions, ActionPick)
+		}
+		if cancellable(booking.Status) {
+			view.AllowedActions = append(view.AllowedActions, ActionCancel)
+		}
+	}
+	return view, nil
+}
+
+// GetBooking is one of the customer's bookings, open or closed.
+func (service *Service) GetBooking(ctx context.Context, principal customerauth.Principal, bookingID uuid.UUID) (BookingView, error) {
+	ctx = requireContext(ctx)
+	database := service.database.WithContext(ctx)
+	if err := service.customers.RequireCowCustomer(ctx, database, principal, false); err != nil {
+		return BookingView{}, err
+	}
+	booking, err := service.loadCustomerBooking(database, principal, bookingID, false)
+	if err != nil {
+		return BookingView{}, err
+	}
+	return service.bookingView(database, booking)
+}
+
+// GetCurrentBooking is the customer's open booking, or none.
+func (service *Service) GetCurrentBooking(ctx context.Context, principal customerauth.Principal) (CurrentBookingView, error) {
+	ctx = requireContext(ctx)
+	database := service.database.WithContext(ctx)
+	if err := service.customers.RequireCowCustomer(ctx, database, principal, false); err != nil {
+		return CurrentBookingView{}, err
+	}
+	var rows []bookingRow
+	if err := database.Where("cpo_id = ? AND customer_id = ? AND closed_at IS NULL", principal.CPOID, principal.CustomerID).Find(&rows).Error; err != nil {
+		return CurrentBookingView{}, fmt.Errorf("load open booking: %w", err)
+	}
+	if len(rows) == 0 {
+		return CurrentBookingView{}, nil
+	}
+	view, err := service.bookingView(database, rows[0])
+	if err != nil {
+		return CurrentBookingView{}, err
+	}
+	return CurrentBookingView{Booking: &view}, nil
+}

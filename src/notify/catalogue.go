@@ -11,8 +11,8 @@ const (
 )
 
 // Message types in use today. Driver types go to that Driver's live stream;
-// every CoW type also reaches the CPO staff stream. None reaches a customer
-// feed (its allow-list does not name them).
+// customer types (published with the customer's id) go to that customer's
+// feed; every CoW type also reaches the CPO staff stream.
 const (
 	DriverDutyEnded         = "driver.duty_ended"
 	DriverDutyEndingSoon    = "driver.duty_ending_soon"
@@ -30,6 +30,21 @@ const (
 	OfficeDriverDutyChanged     = "cow.driver_duty_changed"
 	OfficeDriverUnitModeChanged = "cow.driver_unit_mode_changed"
 	OfficeDriverFixedSpot       = "cow.driver_fixed_spot_changed"
+
+	// ROAMING van booking.
+	DriverRoamingOffer          = "driver.roaming_offer"
+	DriverRoamingOfferWithdrawn = "driver.roaming_offer_withdrawn"
+	DriverBookingCancelled      = "driver.booking_cancelled"
+	CustomerBookingAccepted     = "cow.booking_accepted"
+	CustomerBookingDeclined     = "cow.booking_declined"
+	CustomerBookingDriverCancel = "cow.booking_driver_cancelled"
+	// CustomerBookingChanged: any other change of the customer's booking
+	// (the app reads the booking again).
+	CustomerBookingChanged = "cow.booking_changed"
+	// CustomerBookingVanLocation: the accepted van's newest position.
+	CustomerBookingVanLocation = "cow.booking_van_location"
+	OfficeBookingOfferChanged  = "cow.booking_offer_changed"
+	OfficeBookingAbandoned     = "cow.booking_abandoned"
 )
 
 func fixed(title, body string) func(models.JSONB) (string, string) {
@@ -104,8 +119,7 @@ var catalogue = map[string]Kind{
 	OfficeDriverUnitModeChanged: {Type: OfficeDriverUnitModeChanged, ResourceType: ResourceUnit, Audience: AudienceOffice, Parts: officePath},
 	OfficeDriverFixedSpot:       {Type: OfficeDriverFixedSpot, ResourceType: ResourceUnit, Audience: AudienceOffice, Parts: officePath},
 
-	// ROAMING van booking, not built: every row needs PartVanBooking, so
-	// Publish writes nothing for them.
+	// ROAMING van booking: every row needs PartVanBooking.
 	"driver.roaming_offer":           {Type: "driver.roaming_offer", ResourceType: ResourceBooking, Audience: AudienceDriver, Push: true, Parts: roamingDrv, Text: fixed("New request", "A customer wants your van. Answer within 2 minutes.")},
 	"driver.roaming_offer_withdrawn": {Type: "driver.roaming_offer_withdrawn", ResourceType: ResourceBooking, Audience: AudienceDriver, Push: true, Parts: roamingDrv, Text: fixed("Request withdrawn", "The request is no longer open.")},
 	"driver.booking_cancelled":       {Type: "driver.booking_cancelled", ResourceType: ResourceBooking, Audience: AudienceDriver, Push: true, Parts: roamingDrv, Text: fixed("Booking cancelled", "The customer cancelled the booking.")},
@@ -124,6 +138,8 @@ var catalogue = map[string]Kind{
 	"cow.booking_charging_changed": {Type: "cow.booking_charging_changed", ResourceType: ResourceBooking, Audience: AudienceCustomer, Push: true, Parts: roamingCust, Text: fixed("Charging update", "Your charging status changed.")},
 	"cow.booking_closed":           {Type: "cow.booking_closed", ResourceType: ResourceBooking, Audience: AudienceCustomer, Push: true, Parts: roamingCust, Text: fixed("Booking closed", "Your invoice is ready.")},
 	"cow.booking_office_cancelled": {Type: "cow.booking_office_cancelled", ResourceType: ResourceBooking, Audience: AudienceCustomer, Push: true, Parts: roamingCust, Text: fixed("Booking cancelled", "The operator cancelled your booking.")},
+	CustomerBookingChanged:         {Type: CustomerBookingChanged, ResourceType: ResourceBooking, Audience: AudienceCustomer, Parts: roamingCust},
+	CustomerBookingVanLocation:     {Type: CustomerBookingVanLocation, ResourceType: ResourceBooking, Audience: AudienceCustomer, Parts: roamingCust},
 	"cow.booking_offer_changed":    {Type: "cow.booking_offer_changed", ResourceType: ResourceBooking, Audience: AudienceOffice, Parts: roamingOffic},
 	"cow.booking_abandoned":        {Type: "cow.booking_abandoned", ResourceType: ResourceBooking, Audience: AudienceOffice, Parts: roamingOffic},
 	"cow.booking_problem":          {Type: "cow.booking_problem", ResourceType: ResourceBooking, Audience: AudienceOffice, Parts: roamingOffic},

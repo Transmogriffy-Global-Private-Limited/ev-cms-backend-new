@@ -141,7 +141,8 @@ func TestRoamingBookingTablesPostgres(t *testing.T) {
 	_, err = f.insertBooking(w, w.customer, otherWallet, "PICKING")
 	mustFail(t, "another customer's wallet", err)
 
-	// A live van row locks the van: one per Unit and one per booking.
+	// A live van row locks the van: one per Unit. A booking may offer
+	// several vans at once (000104) but have only one accepted.
 	van, err := f.insertBookingVan(w, booking, w.unit.ID)
 	mustOK(t, "van row", err)
 	otherBooking, err := f.insertBooking(w, otherCustomer, otherWallet, "PICKING")
@@ -149,16 +150,16 @@ func TestRoamingBookingTablesPostgres(t *testing.T) {
 	_, err = f.insertBookingVan(w, otherBooking, w.unit.ID)
 	mustFail(t, "the same van in a second booking", err)
 	secondUnit, _ := f.unit(w.tn, "RB2-"+strings.ToUpper(uuid.NewString()[:6]))
-	_, err = f.insertBookingVan(w, booking, secondUnit.ID)
-	mustFail(t, "a second live van for the booking", err)
+	van2, err := f.insertBookingVan(w, booking, secondUnit.ID)
+	mustOK(t, "a second offered van for the booking", err)
+	mustOK(t, "first van accepted", f.database.Exec(`UPDATE cow_roaming_booking_vans SET state = 'ACCEPTED', responded_at = now() WHERE id = ?`, van).Error)
+	mustFail(t, "a second accepted van for the booking", f.database.Exec(`UPDATE cow_roaming_booking_vans SET state = 'ACCEPTED', responded_at = now() WHERE id = ?`, van2).Error)
 	f.setBookingVanState(van, "DECLINED")
 	_, err = f.insertBookingVan(w, otherBooking, w.unit.ID)
 	mustOK(t, "van free again after a decline", err)
 
 	// Van row rules: decline reason only on DECLINED, ended rows have a
 	// reason, office rows name the staff user, km only when storable.
-	van2, err := f.insertBookingVan(w, booking, secondUnit.ID)
-	mustOK(t, "van row on the second unit", err)
 	mustFail(t, "decline reason on an offer", f.database.Exec(`UPDATE cow_roaming_booking_vans SET decline_reason = 'busy' WHERE id = ?`, van2).Error)
 	mustFail(t, "ended without a reason", f.database.Exec(`UPDATE cow_roaming_booking_vans SET state = 'EXPIRED', ended_at = now() WHERE id = ?`, van2).Error)
 	mustFail(t, "office without a user", f.database.Exec(`UPDATE cow_roaming_booking_vans SET given_by = 'OFFICE' WHERE id = ?`, van2).Error)

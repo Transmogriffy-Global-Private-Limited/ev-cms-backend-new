@@ -37,10 +37,13 @@ func TestCatalogueRowsAreComplete(t *testing.T) {
 	}
 }
 
-// Every message of a part that is not built yet stays off: Publish writes
-// nothing (the nil event service would panic if it tried) and the Driver
-// stream does not list it.
+// Every message of a part that is switched off writes nothing (the nil
+// event service would panic if it tried) and the Driver stream does not list
+// it. Van booking is on since ROAMING step 3a; switching it off here proves
+// the guard still works.
 func TestSwitchedOffMessagesWriteNothing(t *testing.T) {
+	builtParts[PartVanBooking] = false
+	defer func() { builtParts[PartVanBooking] = true }()
 	publisher := &Publisher{on: PartOn}
 	driverID := uuid.New()
 	off := 0
@@ -63,16 +66,33 @@ func TestSwitchedOffMessagesWriteNothing(t *testing.T) {
 	if off == 0 {
 		t.Fatal("expected switched-off van booking rows")
 	}
+	if got := strings.Join(DriverTypes(), ","); got != "driver.account_reinstated,driver.account_suspended,driver.charge_reminder,driver.duty_ended,"+
+		"driver.duty_ending_soon,driver.fixed_spot_changed,driver.location_reminder,driver.mode_switch_changed,driver.unit_assigned,"+
+		"driver.unit_changed,driver.unit_unassigned" {
+		t.Fatalf("Driver types with van booking off = %s", got)
+	}
+}
+
+// With van booking on, the Driver stream also lists the ROAMING Driver types.
+func TestDriverTypesWithVanBooking(t *testing.T) {
+	publisher := &Publisher{on: PartOn}
 	for _, name := range DriverTypes() {
 		kind := catalogue[name]
 		if kind.Audience != AudienceDriver || !publisher.active(kind) {
 			t.Fatalf("Driver stream lists %s", name)
 		}
 	}
-	if got := strings.Join(DriverTypes(), ","); got != "driver.account_reinstated,driver.account_suspended,driver.charge_reminder,driver.duty_ended,"+
-		"driver.duty_ending_soon,driver.fixed_spot_changed,driver.location_reminder,driver.mode_switch_changed,driver.unit_assigned,"+
-		"driver.unit_changed,driver.unit_unassigned" {
-		t.Fatalf("Driver types = %s", got)
+	got := "," + strings.Join(DriverTypes(), ",") + ","
+	for _, name := range []string{DriverRoamingOffer, DriverRoamingOfferWithdrawn, DriverBookingCancelled, DriverDutyEnded} {
+		if !strings.Contains(got, ","+name+",") {
+			t.Fatalf("Driver types miss %s: %s", name, got)
+		}
+	}
+	for _, name := range []string{CustomerBookingChanged, CustomerBookingVanLocation} {
+		kind, ok := Lookup(name)
+		if !ok || kind.Audience != AudienceCustomer || kind.Push || !publisher.active(kind) {
+			t.Fatalf("%s = %+v %v", name, kind, ok)
+		}
 	}
 }
 
@@ -106,5 +126,26 @@ func TestStreamPushCopies(t *testing.T) {
 	defer delete(builtParts, PartPhonePush)
 	if _, ok := StreamPush(event); ok {
 		t.Fatal("stream copy sent while phone push is on")
+	}
+}
+
+func TestWriteSSEWithPushAddsPushFramesOnlyForPushTypes(t *testing.T) {
+	var out strings.Builder
+	events := []models.OperationalEvent{
+		{ID: 1, EventType: CustomerBookingAccepted, ResourceType: ResourceBooking, ResourceID: "b"},
+		{ID: 2, EventType: CustomerBookingChanged, ResourceType: ResourceBooking, ResourceID: "b"},
+		{ID: 3, EventType: "charging_session.updated", ResourceType: "CHARGING_SESSION", ResourceID: "s"},
+	}
+	if err := WriteSSEWithPush(&out, events); err != nil {
+		t.Fatal(err)
+	}
+	text := out.String()
+	if strings.Count(text, "event: push\n") != 1 || !strings.Contains(text, "id: 1\nevent: push\n") || !strings.Contains(text, "Driver on the way") {
+		t.Fatalf("frames = %s", text)
+	}
+	for _, frame := range []string{"id: 1\nevent: cow.booking_accepted\n", "id: 2\nevent: cow.booking_changed\n", "id: 3\nevent: charging_session.updated\n"} {
+		if !strings.Contains(text, frame) {
+			t.Fatalf("missing %q in %s", frame, text)
+		}
 	}
 }

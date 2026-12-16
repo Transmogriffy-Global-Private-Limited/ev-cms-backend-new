@@ -210,4 +210,7 @@ func RegisterRoamingRoutes(router *gin.Engine, customerAuthService *customerauth
 	if customerAuthService != nil {
 		roaming.RegisterCustomerRoutes(router.Group("/api/v1/app"), customerAuthService, roamingService)
 	}
+	if driverAuthService != nil {
+		roaming.RegisterDriverRoutes(router.Group("/api/v1/driver"), driverAuthService, roamingService)
+	}
 }

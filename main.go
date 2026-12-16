@@ -115,6 +115,7 @@ func run() error {
 	invoiceWorkerInstanceKey := processInstanceKey + ":invoice-worker"
 	subscriptionLifecycleInstanceKey := processInstanceKey + ":subscription-lifecycle"
 	dutyLimitInstanceKey := processInstanceKey + ":" + driverduty.WorkerName
+	roamingWorkerInstanceKey := processInstanceKey + ":" + roaming.WorkerName
 	platformService := platformops.NewService(gormDB, cfg.Platform)
 	invoiceService, err := invoice.NewService(gormDB, cfg.Invoice, cfg.Mail.DisplayLocation)
 	if err != nil {
@@ -136,6 +137,7 @@ func run() error {
 		{Name: "invoice-worker", InstanceKey: invoiceWorkerInstanceKey, Required: true, Enabled: true},
 		{Name: "subscription-lifecycle", InstanceKey: subscriptionLifecycleInstanceKey, Required: true, Enabled: true},
 		{Name: driverduty.WorkerName, InstanceKey: dutyLimitInstanceKey, Required: true, Enabled: true},
+		{Name: roaming.WorkerName, InstanceKey: roamingWorkerInstanceKey, Required: true, Enabled: true},
 	})
 	halOperations.WithWorkerObserver(platformService, "hal-reconciler", halReconcilerInstanceKey)
 	operationalEvents.WithWorkerObserver(platformService, "operational-retention", operationalRetentionInstanceKey)
@@ -317,6 +319,7 @@ func run() error {
 		WithNotifier(notifier).
 		WithCodeBox(credentialSecretBox)
 	routes.RegisterRoamingRoutes(httpRouter, customerAuthService, driverAuthService, roamingService)
+	go roamingService.RunWorker(ctx, roaming.WorkerEvery, platformService, roamingWorkerInstanceKey)
 	server := &http.Server{
 		Addr:              cfg.HTTPAddress,
 		Handler:           httpRouter,

@@ -7,8 +7,10 @@ import (
 	"strings"
 
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/customerauth"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/driverauth"
 	cmsmiddleware "github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/middleware"
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 )
 
 const maxRequestBytes = 32 << 10
@@ -32,6 +34,148 @@ func RegisterCustomerRoutes(group *gin.RouterGroup, customers *customerauth.Serv
 		view, err := service.Search(ctx.Request.Context(), principal, request)
 		respond(ctx, http.StatusOK, view, err)
 	})
+	roaming.POST("/bookings", func(ctx *gin.Context) {
+		principal, ok := customerauth.CurrentPrincipal(ctx)
+		if !ok {
+			writeError(ctx, errForbidden)
+			return
+		}
+		var request BookingRequest
+		if err := readBody(ctx, &request); err != nil {
+			writeError(ctx, err)
+			return
+		}
+		view, created, err := service.CreateBooking(ctx.Request.Context(), principal, ctx.GetHeader("Idempotency-Key"), request)
+		status := http.StatusOK
+		if created {
+			status = http.StatusCreated
+		}
+		respond(ctx, status, view, err)
+	})
+	roaming.GET("/bookings/current", func(ctx *gin.Context) {
+		principal, ok := customerauth.CurrentPrincipal(ctx)
+		if !ok {
+			writeError(ctx, errForbidden)
+			return
+		}
+		view, err := service.GetCurrentBooking(ctx.Request.Context(), principal)
+		respond(ctx, http.StatusOK, view, err)
+	})
+	roaming.GET("/bookings/:booking_id", func(ctx *gin.Context) {
+		principal, bookingID, ok := customerBooking(ctx)
+		if !ok {
+			return
+		}
+		view, err := service.GetBooking(ctx.Request.Context(), principal, bookingID)
+		respond(ctx, http.StatusOK, view, err)
+	})
+	roaming.POST("/bookings/:booking_id/picks", func(ctx *gin.Context) {
+		principal, bookingID, ok := customerBooking(ctx)
+		if !ok {
+			return
+		}
+		var request PickRequest
+		if err := readBody(ctx, &request); err != nil {
+			writeError(ctx, err)
+			return
+		}
+		view, err := service.PickAgain(ctx.Request.Context(), principal, bookingID, ctx.GetHeader("Idempotency-Key"), request)
+		respond(ctx, http.StatusOK, view, err)
+	})
+	roaming.POST("/bookings/:booking_id/cancel", func(ctx *gin.Context) {
+		principal, bookingID, ok := customerBooking(ctx)
+		if !ok {
+			return
+		}
+		var request CancelRequest
+		if err := readBody(ctx, &request); err != nil {
+			writeError(ctx, err)
+			return
+		}
+		view, err := service.CancelBooking(ctx.Request.Context(), principal, bookingID, request)
+		respond(ctx, http.StatusOK, view, err)
+	})
+}
+
+// RegisterDriverRoutes mounts the Driver van booking routes on the Driver
+// group (normally /api/v1/driver). Every route needs a strict Driver session
+// and the matching X-CPO-App-ID header.
+func RegisterDriverRoutes(group *gin.RouterGroup, drivers *driverauth.Service, service *Service) {
+	roaming := group.Group("/roaming", noStore, drivers.Authenticate(), driverauth.RequireAppID())
+	roaming.GET("/current", func(ctx *gin.Context) {
+		principal, ok := driverauth.CurrentPrincipal(ctx)
+		if !ok {
+			writeError(ctx, errForbidden)
+			return
+		}
+		view, err := service.GetDriverCurrent(ctx.Request.Context(), principal)
+		respond(ctx, http.StatusOK, view, err)
+	})
+	roaming.POST("/offers/:offer_id/accept", func(ctx *gin.Context) {
+		principal, offerID, ok := driverTarget(ctx, "offer_id", errOfferNotFound)
+		if !ok {
+			return
+		}
+		if err := readBody(ctx, &struct{}{}); err != nil {
+			writeError(ctx, err)
+			return
+		}
+		view, err := service.AcceptOffer(ctx.Request.Context(), principal, offerID)
+		respond(ctx, http.StatusOK, view, err)
+	})
+	roaming.POST("/offers/:offer_id/decline", func(ctx *gin.Context) {
+		principal, offerID, ok := driverTarget(ctx, "offer_id", errOfferNotFound)
+		if !ok {
+			return
+		}
+		var request DeclineRequest
+		if err := readBody(ctx, &request); err != nil {
+			writeError(ctx, err)
+			return
+		}
+		view, err := service.DeclineOffer(ctx.Request.Context(), principal, offerID, request)
+		respond(ctx, http.StatusOK, view, err)
+	})
+	roaming.POST("/bookings/:booking_id/release", func(ctx *gin.Context) {
+		principal, bookingID, ok := driverTarget(ctx, "booking_id", errJobNotFound)
+		if !ok {
+			return
+		}
+		if err := readBody(ctx, &struct{}{}); err != nil {
+			writeError(ctx, err)
+			return
+		}
+		view, err := service.ReleaseBooking(ctx.Request.Context(), principal, bookingID)
+		respond(ctx, http.StatusOK, view, err)
+	})
+}
+
+func customerBooking(ctx *gin.Context) (customerauth.Principal, uuid.UUID, bool) {
+	principal, ok := customerauth.CurrentPrincipal(ctx)
+	if !ok {
+		writeError(ctx, errForbidden)
+		return principal, uuid.Nil, false
+	}
+	id, err := uuid.Parse(ctx.Param("booking_id"))
+	if err != nil {
+		writeError(ctx, errBookingNotFound)
+		return principal, uuid.Nil, false
+	}
+	return principal, id, true
+}
+
+func driverTarget(ctx *gin.Context, param string, notFound error) (driverauth.Principal, uuid.UUID, bool) {
+	principal, ok := driverauth.CurrentPrincipal(ctx)
+	if !ok {
+		writeError(ctx, errForbidden)
+		return principal, uuid.Nil, false
+	}
+	id, err := uuid.Parse(ctx.Param(param))
+	if err != nil {
+		writeError(ctx, notFound)
+		return principal, uuid.Nil, false
+	}
+	return principal, id, true
 }
 
 var errForbidden = apiError(http.StatusForbidden, "forbidden", "This session cannot use van booking.")

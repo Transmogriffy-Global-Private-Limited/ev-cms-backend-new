@@ -16,6 +16,7 @@ import (
 
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/invoice"
 	cmsmiddleware "github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/middleware"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/notify"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/operationalrealtime"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -286,7 +287,7 @@ func (handler *Handler) operationalStream(ctx *gin.Context) {
 	ctx.Header("X-Accel-Buffering", "no")
 	_ = http.NewResponseController(ctx.Writer).SetWriteDeadline(time.Time{})
 	cursor := page.NextCursor
-	if err := operationalrealtime.WriteSSE(ctx.Writer, page.Events); err != nil {
+	if err := notify.WriteSSEWithPush(ctx.Writer, page.Events); err != nil {
 		return
 	}
 	ctx.Writer.Flush()
@@ -303,7 +304,7 @@ func (handler *Handler) operationalStream(ctx *gin.Context) {
 			if err != nil || len(page.Events) == 0 {
 				continue
 			}
-			if err := operationalrealtime.WriteSSE(ctx.Writer, page.Events); err != nil {
+			if err := notify.WriteSSEWithPush(ctx.Writer, page.Events); err != nil {
 				return
 			}
 			cursor = page.NextCursor
