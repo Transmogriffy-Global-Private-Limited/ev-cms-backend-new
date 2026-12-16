@@ -822,7 +822,10 @@ Before the wallet checks, under the same CPO and wallet locks, a customer
 that already owns an open start intent or occupying session on any other
 connector is refused with `409 charging_session_already_open` (one open
 session per account, ADR 0018 rule 24); a same-connector retry still replays
-the existing intent.
+the existing intent. A customer with an open CoW ROAMING booking is refused
+with `409 roaming_booking_open` (checked before the live connector state and
+again under the wallet lock), and a HELD booking hold is subtracted from the
+balance like a start hold.
 
 #### 33.7 Actual StartTransaction
 

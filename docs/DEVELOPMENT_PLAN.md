@@ -97,7 +97,11 @@ the smallest change that keeps existing behaviour working.
    settings tables with code defaults (migration `000103`,
    `src/cowpricing/roaming_settings.go`); an open booking makes its Unit busy
    (ADR 0018 rule 2); one on-duty check for every Driver path and one van
-   eligibility check (`src/cowfleet/on_shift.go`, `roaming_eligibility.go`).
+   eligibility check (`src/cowfleet/on_shift.go`, `roaming_eligibility.go`);
+   booking-owned charges in the money paths (booking holds count in the
+   money a start may use, no Hub or FIXED start while a booking is open,
+   booking charges never debited or invoiced on their own; ADR 0018 rules 18
+   and 24).
    Prerequisites: maps provider pick (the real adapter; the plug, caps,
    counters and alert exist), Driver notifications (rule 31;
    `plans/cow-notifications.md`: event scope, notification core, Driver live

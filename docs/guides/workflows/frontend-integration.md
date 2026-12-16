@@ -197,6 +197,12 @@ means no diagnostic evidence is retained, not a session error.
   `can_charge: false` with `CUSTOMER_SESSION_OPEN`, and a start there answers
   `409 charging_session_already_open`. Send the customer to their live session
   instead. A retry on the same connector still returns the existing start.
+- While the customer has an open van booking, every connector shows
+  `can_charge: false` with `CUSTOMER_BOOKING_OPEN` and a start answers
+  `409 roaming_booking_open` (on any charger, online or not). Send the
+  customer to their booking. A charge that belongs to a booking shows
+  `settlement_status: "BOOKING"` when it ends: it is paid once with the
+  booking, not on its own.
 - Stuck sessions: a session whose charger is offline and silent for the CPO's
   timeout (default 30 minutes) is closed by the server and settled on its last
   meter reading. The app may offer "Close session"

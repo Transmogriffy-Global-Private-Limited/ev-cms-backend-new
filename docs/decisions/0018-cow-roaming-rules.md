@@ -5,8 +5,9 @@ rules revised by the owner on 2026-12-09 (rules 3, 5 to 11, 13, 14, 17 and
 25 to 31). Rules 5 (slots note), 9 and 20 revised by the company admins on
 2026-12-14. The ROAMING booking flow is being built: the maps plug (`000102`)
 and the booking tables and ROAMING settings with their defaults (`000103`)
-exist, an open booking makes its Unit busy (rule 2) and the van eligibility
-check exists (rule 6); no route uses them yet. Values marked "CPO setting" are typed in by the CPO. Never invent slab,
+exist, an open booking makes its Unit busy (rule 2), the van eligibility
+check exists (rule 6), the money paths know booking-owned charges (rules 18
+and 24); no route uses them yet. Values marked "CPO setting" are typed in by the CPO. Never invent slab,
 fee or tax values.
 
 ## Terms
@@ -175,9 +176,17 @@ routes since 2026-12-09). See `contracts/api/cow-fixed-charging.md`.
     issues one invoice (F, energy or M, GST); sessions owned by a booking issue
     none of their own.
 18. Session settlement in CMS (`settleCompletedSession`) skips its own
-    per-session debit for sessions owned by a booking (`charging_owner` =
-    ROAMING_BOOKING), and the booking debits once. This is CMS billing code;
-    HAL and the HAL fact contract are unchanged.
+    per-session debit for sessions owned by a booking (`roaming_booking_id`
+    set, copied from the start), and the booking debits once. This is CMS
+    billing code; HAL and the HAL fact contract are unchanged. Built: a
+    booking-owned charge ends COMPLETED with `settlement_status` `BOOKING`,
+    no debit, payment or invoice of its own, no overshoot or meter check of
+    its own, and its own start hold (zero) captured; a late reading after a
+    close is recorded and not debited (`late_status`
+    `RECONCILIATION_REQUIRED`) until the booking close handles it; the CPO
+    "settle at no more than the hold" action leaves it alone; the invoice
+    worker skips it. The money a start may use counts a HELD booking hold
+    like a start hold.
 19. **Overshoot, for all charging (Hub, FIXED and ROAMING):** the actual metered
     amount is debited even past the hold, and the wallet may go negative. This
     replaces the old RECONCILIATION_REQUIRED outcome for over-hold settlement.
@@ -249,7 +258,15 @@ routes since 2026-12-09). See `contracts/api/cow-fixed-charging.md`.
     awaiting reconciliation) cannot start another on any connector
     (`409 charging_session_already_open`; chargeability shows
     `CUSTOMER_SESSION_OPEN`). A same-connector retry still returns the
-    existing start. Stuck rows are cleared by rule 21.
+    existing start. Stuck rows are cleared by rule 21. Extended for ROAMING
+    (owner, 2026-12-15): while the customer has an open booking (first van
+    tap until the booking closes) no Hub or FIXED start is admitted
+    (`409 roaming_booking_open`, checked before the charger's live state and
+    again under the wallet lock; chargeability shows `CUSTOMER_BOOKING_OPEN`);
+    a booking is not placed while a session is open; one open booking per
+    customer. Only a start under that booking (the Driver's start with the
+    customer's code) is admitted while it is open. Built (refusal and
+    chargeability).
 
 ## ROAMING van list, card and operations (owner, 2026-12-09)
 
