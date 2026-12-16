@@ -94,7 +94,9 @@ the smallest change that keeps existing behaviour working.
    single-debit settlement. An open booking must also make its Unit busy
    (`requireUnitIdle` in `src/cowfleet/unit_busy.go`, ADR 0018 rule 2).
    Built so far: the maps plug with the dummy provider (`src/maps`,
-   `cmd/maps-provider`, migration `000102`).
+   `cmd/maps-provider`, migration `000102`); booking, van, hold and ROAMING
+   settings tables with code defaults (migration `000103`,
+   `src/cowpricing/roaming_settings.go`).
    Prerequisites: maps provider pick (the real adapter; the plug, caps,
    counters and alert exist), Driver notifications (rule 31;
    `plans/cow-notifications.md`: event scope, notification core, Driver live

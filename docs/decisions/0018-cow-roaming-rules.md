@@ -3,8 +3,9 @@
 Status: Accepted by the owner on 2026-12-07. Booking, matching and quote
 rules revised by the owner on 2026-12-09 (rules 3, 5 to 11, 13, 14, 17 and
 25 to 31). Rules 5 (slots note), 9 and 20 revised by the company admins on
-2026-12-14. The ROAMING booking code is not built yet (the Driver mode
-switch it waited for is live). Values marked "CPO setting" are typed in by the CPO. Never invent slab,
+2026-12-14. The ROAMING booking flow is being built: the maps plug (`000102`)
+and the booking tables and ROAMING settings with their defaults (`000103`)
+exist; no route uses them yet. Values marked "CPO setting" are typed in by the CPO. Never invent slab,
 fee or tax values.
 
 ## Terms
