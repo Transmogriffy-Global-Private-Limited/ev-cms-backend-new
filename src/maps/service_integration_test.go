@@ -315,7 +315,7 @@ func TestMatrixFailuresAndValidation(t *testing.T) {
 		{CPOID: cpoID, CustomerID: uuid.New(), Destination: Point{Latitude: 100}, Vans: []Van{van}, Limits: limits},           // bad pin
 		{CPOID: cpoID, CustomerID: uuid.New(), Destination: pin, Limits: limits},                                              // no vans
 		{CPOID: cpoID, CustomerID: uuid.New(), Destination: pin, Vans: []Van{{Point: Point{Longitude: 200}}}, Limits: limits}, // bad van
-		{CPOID: cpoID, CustomerID: uuid.New(), Destination: pin, Vans: make([]Van, 6), Limits: limits},                        // > MaxOrigins
+		{CPOID: cpoID, CustomerID: uuid.New(), Destination: pin, Vans: make([]Van, MaxMatrixVans+1), Limits: limits},          // > MaxMatrixVans
 	}
 	for i, req := range bad {
 		if _, err := h.service.Matrix(ctx, req); !errors.Is(err, ErrInvalidRequest) {
@@ -496,5 +496,42 @@ func TestChangeProvider(t *testing.T) {
 	// The same provider and quota again is refused.
 	if _, err := ChangeProvider(ctx, h.database, h.registry, nil, nil, ChangeInput{Provider: h.provider.name, MonthlyFreeQuota: &quota, ChangedBy: "me", Reason: "again"}, now); !errors.Is(err, ErrInvalidRequest) {
 		t.Fatalf("no-op change: %v", err)
+	}
+}
+
+// TestMatrixSplitsCallsButCountsOneLookup: more vans than one provider call
+// may carry go out in several calls, but the customer spends one lookup.
+func TestMatrixSplitsCallsButCountsOneLookup(t *testing.T) {
+	h := newHarness(t, nil)
+	ctx := context.Background()
+	cpoID, customerID := uuid.New(), uuid.New()
+	pin := Point{Latitude: 22.5726, Longitude: 88.3639}
+	vans := make([]Van, 12)
+	for i := range vans {
+		vans[i] = Van{UnitID: uuid.New(), Point: Point{Latitude: 22.55 + float64(i)*0.001, Longitude: 88.35}}
+	}
+	limits := Limits{ReuseFor: 5 * time.Minute, MovedMeters: 200, SameResultFor: time.Minute, CustomerLookups: 1, CustomerWindow: 10 * time.Minute}
+	result, err := h.service.Matrix(ctx, MatrixRequest{CPOID: cpoID, CustomerID: customerID, Destination: pin, Vans: vans, Limits: limits})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h.provider.Calls() != 3 || len(result.Legs) != 12 {
+		t.Fatalf("calls %d legs %d, want 3 and 12", h.provider.Calls(), len(result.Legs))
+	}
+	for i, leg := range result.Legs {
+		if leg.UnitID != vans[i].UnitID || !leg.Found || leg.DistanceMeters != dummyLeg(vans[i].Point, pin).DistanceMeters+7 {
+			t.Fatalf("leg %d out of order or wrong: %+v", i, leg)
+		}
+	}
+	if elements, _, _, _ := h.usage(); elements != 12 {
+		t.Fatalf("elements = %d, want 12", elements)
+	}
+	// The one lookup allowed is spent; a fresh pin is refused, cached vans
+	// still answer.
+	if _, err := h.service.Matrix(ctx, MatrixRequest{CPOID: cpoID, CustomerID: customerID, Destination: Point{Latitude: 22.6, Longitude: 88.4}, Vans: vans[:1], Limits: limits}); !errors.Is(err, ErrLookupLimit) {
+		t.Fatalf("second lookup: %v, want ErrLookupLimit", err)
+	}
+	if _, err := h.service.Matrix(ctx, MatrixRequest{CPOID: cpoID, CustomerID: customerID, Destination: pin, Vans: vans, Limits: limits}); err != nil {
+		t.Fatalf("cached answer: %v", err)
 	}
 }

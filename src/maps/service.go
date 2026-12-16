@@ -27,6 +27,11 @@ const (
 	UsageAlertEvent   = "maps.usage_alert"
 )
 
+// MaxMatrixVans is the most vans one Matrix request may name. The plug
+// splits them into as many provider calls as the provider's MaxOrigins
+// needs; the request still counts as one customer lookup.
+const MaxMatrixVans = 200
+
 // cacheMaxEntries bounds the in-memory reuse cache (one entry per van).
 const cacheMaxEntries = 10000
 
@@ -268,8 +273,8 @@ func (service *Service) Matrix(ctx context.Context, request MatrixRequest) (Matr
 	if err != nil {
 		return MatrixResult{}, err
 	}
-	if len(request.Vans) > current.provider.MaxOrigins() {
-		return MatrixResult{}, invalidRequest("too many vans for one lookup (%d, at most %d)", len(request.Vans), current.provider.MaxOrigins())
+	if len(request.Vans) > MaxMatrixVans {
+		return MatrixResult{}, invalidRequest("too many vans for one lookup (%d, at most %d)", len(request.Vans), MaxMatrixVans)
 	}
 	name := current.provider.Name()
 	now := service.now()
@@ -300,19 +305,26 @@ func (service *Service) Matrix(ctx context.Context, request MatrixRequest) (Matr
 	}
 	service.mu.Unlock()
 
-	origins := make([]Point, len(missing))
-	for j, i := range missing {
-		origins[j] = request.Vans[i].Point
-	}
-	legs, callErr := current.provider.Matrix(ctx, origins, request.Destination)
-	if callErr == nil && len(legs) != len(origins) {
-		callErr = fmt.Errorf("%w: %d answers for %d vans", ErrUnavailable, len(legs), len(origins))
-	}
-	if err := service.recordUsage(ctx, current, len(origins), callErr); err != nil {
-		return MatrixResult{}, err
-	}
-	if callErr != nil {
-		return MatrixResult{}, callErr
+	// One customer lookup may need several provider calls when there are
+	// more vans than one call may carry; it still counts as one lookup.
+	legs := make([]Leg, 0, len(missing))
+	for start := 0; start < len(missing); start += current.provider.MaxOrigins() {
+		end := min(start+current.provider.MaxOrigins(), len(missing))
+		origins := make([]Point, 0, end-start)
+		for _, i := range missing[start:end] {
+			origins = append(origins, request.Vans[i].Point)
+		}
+		batch, callErr := current.provider.Matrix(ctx, origins, request.Destination)
+		if callErr == nil && len(batch) != len(origins) {
+			callErr = fmt.Errorf("%w: %d answers for %d vans", ErrUnavailable, len(batch), len(origins))
+		}
+		if err := service.recordUsage(ctx, current, len(origins), callErr); err != nil {
+			return MatrixResult{}, err
+		}
+		if callErr != nil {
+			return MatrixResult{}, callErr
+		}
+		legs = append(legs, batch...)
 	}
 	service.mu.Lock()
 	defer service.mu.Unlock()
