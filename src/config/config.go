@@ -38,6 +38,18 @@ type Config struct {
 	DriverDocuments      DriverDocuments
 	ChargerConnectionURL string
 	HAL                  HAL
+	Maps                 Maps
+}
+
+// Maps configures the server-side maps calls used for ROAMING road
+// distances. Which provider is called is not configured here: it is the
+// backend-only maps_provider_setting row (see src/maps). This holds only the
+// HTTP timeout and one API key slot per provider, read from
+// MAPS_<PROVIDER>_API_KEY (for example MAPS_ACME_API_KEY for provider "acme").
+// Keys are never logged and never leave the server.
+type Maps struct {
+	RequestTimeout time.Duration
+	APIKeys        map[string]string
 }
 
 // FrontendLinks is the explicit, validated browser handoff used by email. The
@@ -241,6 +253,7 @@ func Load() (Config, error) {
 			StartReconcileAfter:  durationOrDefault("HAL_V1_START_RECONCILE_AFTER", 2*time.Minute),
 		},
 	}
+	cfg.Maps = mapsFromEnvironment()
 	locationName := envOrDefault("APP_DISPLAY_TIMEZONE", "Asia/Kolkata")
 	location, err := time.LoadLocation(locationName)
 	if err != nil {
@@ -323,6 +336,8 @@ func (cfg Config) Validate() error {
 		return errors.New("PLATFORM_MAINTENANCE_INTERVAL must be positive")
 	case cfg.Platform.WorkerStaleAfter <= cfg.Platform.MaintenanceEvery:
 		return errors.New("PLATFORM_WORKER_STALE_AFTER must be longer than PLATFORM_MAINTENANCE_INTERVAL")
+	case cfg.Maps.RequestTimeout <= 0 || cfg.Maps.RequestTimeout > time.Minute:
+		return errors.New("MAPS_REQUEST_TIMEOUT must be positive and at most 1m")
 	}
 	if err := cfg.Frontend.Validate(); err != nil {
 		return err
@@ -351,6 +366,45 @@ func (cfg Config) Validate() error {
 		}
 	}
 	return nil
+}
+
+// LoadMaps reads only the maps settings (from .env, then the process
+// environment) for tools such as cmd/maps-provider that need no other
+// configuration.
+func LoadMaps() (Maps, error) {
+	if err := godotenv.Load(); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return Maps{}, fmt.Errorf("load .env: %w", err)
+	}
+	maps := mapsFromEnvironment()
+	if maps.RequestTimeout <= 0 || maps.RequestTimeout > time.Minute {
+		return Maps{}, errors.New("MAPS_REQUEST_TIMEOUT must be positive and at most 1m")
+	}
+	return maps, nil
+}
+
+func mapsFromEnvironment() Maps {
+	return Maps{
+		RequestTimeout: durationOrDefault("MAPS_REQUEST_TIMEOUT", 5*time.Second),
+		APIKeys:        mapsAPIKeys(os.Environ()),
+	}
+}
+
+// mapsAPIKeys collects MAPS_<PROVIDER>_API_KEY values (non-empty only),
+// keyed by the lower-case provider name.
+func mapsAPIKeys(environ []string) map[string]string {
+	keys := map[string]string{}
+	for _, entry := range environ {
+		name, value, ok := strings.Cut(entry, "=")
+		if !ok || !strings.HasPrefix(name, "MAPS_") || !strings.HasSuffix(name, "_API_KEY") {
+			continue
+		}
+		provider := strings.ToLower(strings.TrimSuffix(strings.TrimPrefix(name, "MAPS_"), "_API_KEY"))
+		if provider == "" || strings.TrimSpace(value) == "" {
+			continue
+		}
+		keys[provider] = strings.TrimSpace(value)
+	}
+	return keys
 }
 
 func validEmail(value string) bool {

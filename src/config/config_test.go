@@ -182,6 +182,38 @@ func validTestConfig() Config {
 		Credentials: Encryption{
 			KeyID: "v1", Key: []byte(strings.Repeat("c", 32)),
 		},
+		Maps: Maps{RequestTimeout: 5 * time.Second},
+	}
+}
+
+func TestMapsConfiguration(t *testing.T) {
+	t.Parallel()
+
+	for _, timeout := range []time.Duration{0, -1, 2 * time.Minute} {
+		cfg := validTestConfig()
+		cfg.Maps.RequestTimeout = timeout
+		if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "MAPS_REQUEST_TIMEOUT") {
+			t.Fatalf("timeout %s: got %v, want MAPS_REQUEST_TIMEOUT error", timeout, err)
+		}
+	}
+
+	keys := mapsAPIKeys([]string{
+		"MAPS_ACME_API_KEY= secret-1 ",
+		"MAPS_ROAD_CO_API_KEY=secret-2",
+		"MAPS_EMPTY_API_KEY=  ",
+		"MAPS__API_KEY=nameless",
+		"MAPS_REQUEST_TIMEOUT=5s",
+		"OTHER_API_KEY=ignored",
+		"MAPS_ACME_API_KEYS=ignored",
+	})
+	want := map[string]string{"acme": "secret-1", "road_co": "secret-2"}
+	if len(keys) != len(want) {
+		t.Fatalf("mapsAPIKeys = %v, want %v", keys, want)
+	}
+	for name, value := range want {
+		if keys[name] != value {
+			t.Fatalf("mapsAPIKeys[%s] = %q, want %q", name, keys[name], value)
+		}
 	}
 }
 

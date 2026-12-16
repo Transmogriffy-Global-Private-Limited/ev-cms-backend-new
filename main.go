@@ -26,6 +26,7 @@ import (
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/invoice"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/liveops"
 	cmsmail "github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/mail"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/maps"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/notify"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/operationalrealtime"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/platformops"
@@ -180,6 +181,14 @@ func run() error {
 			WebhookSecret: credentials.WebhookSecret,
 		}, nil
 	})
+	// Maps plug for ROAMING road distances: the provider is the backend-only
+	// maps_provider_setting row, re-read every 30 s. An unusable provider is
+	// logged and only stops quotes; it never stops the server.
+	mapsService := maps.NewService(gormDB, maps.DefaultRegistry(), cfg.Maps, platformService)
+	if err := mapsService.Refresh(ctx); err != nil {
+		return fmt.Errorf("load maps provider setting: %w", err)
+	}
+	go mapsService.RunRefresh(ctx, maps.RefreshEvery)
 	go platformService.RunMaintenance(ctx, platformMaintenanceInstanceKey)
 	if halOperations.Available() {
 		go halOperations.RunReconciler(ctx, time.Minute)
