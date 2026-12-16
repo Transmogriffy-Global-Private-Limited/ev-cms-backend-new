@@ -91,12 +91,13 @@ the smallest change that keeps existing behaviour working.
 1. **CoW ROAMING** per ADR 0018 (revised 2026-12-09): road-km van list and
    quote; the customer picks a van, which gets a 2-minute offer (rules 5 to 9,
    25 to 30); wallet hold per picked van; Roaming charging, restarts and
-   single-debit settlement. An open booking must also make its Unit busy
-   (`requireUnitIdle` in `src/cowfleet/unit_busy.go`, ADR 0018 rule 2).
+   single-debit settlement.
    Built so far: the maps plug with the dummy provider (`src/maps`,
    `cmd/maps-provider`, migration `000102`); booking, van, hold and ROAMING
    settings tables with code defaults (migration `000103`,
-   `src/cowpricing/roaming_settings.go`).
+   `src/cowpricing/roaming_settings.go`); an open booking makes its Unit busy
+   (ADR 0018 rule 2); one on-duty check for every Driver path and one van
+   eligibility check (`src/cowfleet/on_shift.go`, `roaming_eligibility.go`).
    Prerequisites: maps provider pick (the real adapter; the plug, caps,
    counters and alert exist), Driver notifications (rule 31;
    `plans/cow-notifications.md`: event scope, notification core, Driver live

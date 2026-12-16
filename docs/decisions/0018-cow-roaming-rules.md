@@ -5,7 +5,8 @@ rules revised by the owner on 2026-12-09 (rules 3, 5 to 11, 13, 14, 17 and
 25 to 31). Rules 5 (slots note), 9 and 20 revised by the company admins on
 2026-12-14. The ROAMING booking flow is being built: the maps plug (`000102`)
 and the booking tables and ROAMING settings with their defaults (`000103`)
-exist; no route uses them yet. Values marked "CPO setting" are typed in by the CPO. Never invent slab,
+exist, an open booking makes its Unit busy (rule 2) and the van eligibility
+check exists (rule 6); no route uses them yet. Values marked "CPO setting" are typed in by the CPO. Never invent slab,
 fee or tax values.
 
 ## Terms
@@ -43,8 +44,9 @@ fee or tax values.
 2. A Unit's Zone or mode changes, its Zone unassignment, charger swap,
    MAINTENANCE and retire are refused with `409 unit_busy` while its charger
    has an unfinished session or an open booking. An idle on-duty Driver does
-   not block. Built in the service layer (`src/cowfleet/unit_busy.go`); the
-   open-booking part joins it with ROAMING bookings.
+   not block. Built in the service layer (`src/cowfleet/unit_busy.go`): a
+   Unit is in a booking while it has a van row that is offered or accepted;
+   the code stays `unit_busy` and only the message says it is a booking.
 3. A Driver may switch their own assigned Unit's mode (never its Zone) only
    while on duty and only when the per-Driver toggle set by CPO staff is on.
    The toggle is ON by default (owner, 2026-12-08). The rule 2 check and the
@@ -92,6 +94,10 @@ routes since 2026-12-09). See `contracts/api/cow-fixed-charging.md`.
      M buys at the customer's price, plus a CPO margin (default 0%).
    A van whose road km is past the Zone's last slab is hidden (it has no
    price). Below G1 the Driver and the office get a low-battery alert.
+   One function makes the checks above except MC1 and the last-slab check,
+   which need the road km and are made by the quote (`RoamingVans` in
+   `src/cowfleet/roaming_eligibility.go`; "on duty" is the same shared
+   check every Driver path uses, `src/cowfleet/on_shift.go`).
 7. If no Unit is eligible, the customer sees "no van available now" and no
    booking is made.
 8. Tapping a van locks it (it vanishes for other customers; a second tap
