@@ -83,6 +83,11 @@ type DriverJob struct {
 	ArrivedAt      *time.Time `json:"arrived_at"`
 	WaitEndsAt     *time.Time `json:"wait_ends_at"`
 	AllowedActions []string   `json:"allowed_actions"`
+	// Charging (3b Stop B): at the door and after; after the close the job
+	// stays until "cable stowed" (ClosedAt set).
+	Charging    *DriverCharging `json:"charging"`
+	ClosedAt    *time.Time      `json:"closed_at"`
+	CloseReason *string         `json:"close_reason"`
 }
 
 // DriverCurrentView is GET /api/v1/driver/roaming/current.
@@ -124,7 +129,11 @@ func (service *Service) driverCurrent(tx *gorm.DB, principal driverauth.Principa
 		if err != nil {
 			return view, err
 		}
-		if !ok || !booking.open() {
+		if !ok {
+			continue
+		}
+		// After the close the job stays until "cable stowed" (rule 16).
+		if !booking.open() && van.State != VanAccepted {
 			continue
 		}
 		snapshot, err := booking.serviceContext()
@@ -152,7 +161,11 @@ func (service *Service) driverCurrent(tx *gorm.DB, principal driverauth.Principa
 			job.AcceptedAt = van.RespondedAt.UTC()
 		}
 		job.DispatchedAt, job.ArrivedAt = van.DispatchedAt, van.ArrivedAt
-		job.AllowedActions = driverActions(booking.Status)
+		if job.Charging, err = driverCharging(tx, booking, van, car.ConnectorTypes, now); err != nil {
+			return view, err
+		}
+		job.AllowedActions = driverJobActions(booking, job.Charging)
+		job.ClosedAt, job.CloseReason = booking.ClosedAt, booking.CloseReason
 		if booking.Status == StatusArrived && van.ArrivedAt != nil {
 			t, err := vanTerms(tx, booking, van)
 			if err != nil {

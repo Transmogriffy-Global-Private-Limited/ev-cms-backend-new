@@ -90,10 +90,17 @@ type bookingRow struct {
 	WaitingToldAt      *time.Time   `gorm:"column:waiting_told_at"`
 	StuckToldAt        *time.Time   `gorm:"column:stuck_told_at"`
 	CannotChargeReason *string      `gorm:"column:cannot_charge_reason"`
-	BookingBill        `gorm:"embedded"`
-	Version            int64     `gorm:"column:version"`
-	CreatedAt          time.Time `gorm:"column:created_at"`
-	UpdatedAt          time.Time `gorm:"column:updated_at"`
+	// Charging under the booking (3b Stop B): the restart window end, start
+	// tries that ended without a charge, who stopped and the Driver's reason.
+	RestartUntil *time.Time `gorm:"column:restart_until"`
+	FailedStarts int        `gorm:"column:failed_starts"`
+	StoppedBy    *string    `gorm:"column:stopped_by"`
+	StopReason   *string    `gorm:"column:stop_reason"`
+	StopNote     *string    `gorm:"column:stop_note"`
+	BookingBill  `gorm:"embedded"`
+	Version      int64     `gorm:"column:version"`
+	CreatedAt    time.Time `gorm:"column:created_at"`
+	UpdatedAt    time.Time `gorm:"column:updated_at"`
 }
 
 func (bookingRow) TableName() string { return "cow_roaming_bookings" }

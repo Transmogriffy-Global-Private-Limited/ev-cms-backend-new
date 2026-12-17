@@ -14,8 +14,8 @@ arrival and the no-show wait, every cancel with its fee, no-show, "cannot
 charge" and the money close for bookings that end without charging (rules 10
 to 13 and 17 to 20 for those endings: one debit, one invoice; `000105`;
 `contracts/api/cow-roaming-booking.md`). The code check at the van, charging
-under a booking, the close after charging and the office tools are not built
-yet. Values marked "CPO setting" are typed in by the CPO. Never invent slab,
+under a booking, restarts and the close after charging are built too (rules
+14 to 17; `000106`). The office tools are not built yet. Values marked "CPO setting" are typed in by the CPO. Never invent slab,
 fee or tax values.
 
 ## Terms
@@ -185,12 +185,40 @@ routes since 2026-12-09). See `contracts/api/cow-fixed-charging.md`.
 16. The van may move only after HAL reports the session ended and the Driver
     taps "cable stowed". Moving earlier is flagged, not blocked.
 
+Built for rules 14 to 16 (owner decisions, 2026-12-17): the Driver starts
+each charge in the Driver app with a van connector; the customer's 6-digit
+code is needed for the first start only, and 5 wrong codes lock it for 10
+minutes. The charge under a booking takes no wallet hold of its own and no
+subscription check (the booking already passed them). Who stopped decides
+the bill: the customer's stop (or the energy cap) bills like a normal close;
+the Driver's stop carries a reason (`CUSTOMER_ASKED` bills like the
+customer's stop; `CHARGER_FAULT`, `VAN_BATTERY_LOW`, `SAFETY`, `OTHER` with a
+note bill F + metered, M waived) and is sent to HAL as the operator's stop
+with the reason, HAL unchanged; an office close bills F + metered, M waived;
+the first stop counts; no restart after any stop. An unplug or a charger
+fault opens a 10-minute restart window (no code); when it ends the booking
+bills (an unplug like a normal close, a fault with M waived). A silent
+auto-close counts as a fault. The Driver may end the booking between charges
+(`DONE` like a normal close; `VAN_BATTERY_EMPTY`, `CHARGER_FAULT` with M
+waived). The customer cannot cancel while a charge runs; between charges a
+cancel bills like a normal close. A failed first start returns the booking to
+"at the door" (code needed again); the 3rd failed start closes it. The van
+stays busy after the close until "cable stowed"; without the tap it is freed
+15 minutes after the close and the office is told. A van seen outside the
+arrival geofence after arriving and before "cable stowed" is flagged to the
+office once.
+
 ## Money
 
 17. A normal close bills F + the larger of M and the metered energy, plus GST,
     debited once. Holds are released the moment a booking resolves. A booking
     issues one invoice (F, energy or M, GST); sessions owned by a booking issue
-    none of their own.
+    none of their own. Built: bill reasons `CHARGED` and `CHARGED_FAULT`; above
+    the hold, the rule 19 meter check caps the energy and the office is told.
+    A charger reading that arrives after the booking was billed is its own
+    wallet debit linked to the booking (owner, 2026-12-17), worked out with
+    the booking's own price and the rule 19 meter check; the invoice stays as
+    issued and a lower reading is not refunded.
 18. Session settlement in CMS (`settleCompletedSession`) skips its own
     per-session debit for sessions owned by a booking (`roaming_booking_id`
     set, copied from the start), and the booking debits once. This is CMS

@@ -118,6 +118,8 @@ func billDescription(reason string) string {
 		return "no-show"
 	case BillCannotCharge:
 		return "could not charge"
+	case BillCharged, BillChargedFault:
+		return "charging"
 	default:
 		return "charge"
 	}

@@ -78,7 +78,21 @@ func (service *Service) Sweep(ctx context.Context) (int, error) {
 		return changed + released, err
 	}
 	billed, err := service.sweepPendingBills(ctx, database, now)
-	return changed + released + billed, err
+	changed += released + billed
+	if err != nil {
+		return changed, err
+	}
+	// Charging under a booking (3b Stop B).
+	for _, sweep := range []func(*gorm.DB, time.Time) (int, error){
+		service.sweepCharging, service.sweepStowed, service.sweepMovedEarly, service.sweepLateExtras,
+	} {
+		done, err := sweep(database, now)
+		changed += done
+		if err != nil {
+			return changed, err
+		}
+	}
+	return changed, nil
 }
 
 func (service *Service) sweepDue(database *gorm.DB, row dueBooking, now time.Time) (bool, error) {

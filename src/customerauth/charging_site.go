@@ -38,6 +38,8 @@ type chargingSite struct {
 	// COW_ZONE only: the live Unit and its Zone when the site was resolved.
 	CowUnitID uuid.UUID
 	CowZoneID uuid.UUID
+	// ROAMING_BOOKING only: the booking start (charging_booking.go).
+	booking *BookingStart
 }
 
 // sitePrice is the commercial decision a site makes for one start.
@@ -164,6 +166,8 @@ func (site chargingSite) resolvePrice(ctx context.Context, service *Service, tx 
 			tariffSnapshot: pricing.snapshot(tariff), taxSnapshot: site.taxSnapshot(gst)}, nil
 	case chargingSiteCowZone:
 		return site.resolveCowZonePrice(ctx, service, tx, principal, at)
+	case chargingSiteRoamingBooking:
+		return site.resolveBookingPrice()
 	default:
 		return sitePrice{}, fmt.Errorf("unsupported charging site kind %q", site.Kind)
 	}

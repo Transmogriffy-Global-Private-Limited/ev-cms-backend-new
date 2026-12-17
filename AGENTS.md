@@ -93,7 +93,9 @@ protocol responsibilities.
   that is explicitly `EXPIRED` or has reached `current_period_ends_at` blocks
   only new customer charging starts and new customer wallet-recharge orders;
   keep stop, reconciliation, settlement, read, and pre-expiry payment
-  verification paths available. Do not add feature keys or entitlement
+  verification paths available. A charge under a CoW van booking admitted
+  while the subscription was active (the Driver's start or restart) is not
+  a new customer start and stays allowed until the booking closes. Do not add feature keys or entitlement
   overrides without an approved module catalog and enforcement design. Platform
   invoices, payments, checkout, and provider webhooks require a new explicit
   decision beyond ADR 0012.

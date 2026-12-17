@@ -33,7 +33,7 @@ func acceptedVan(tx *gorm.DB, booking bookingRow, lock bool) (vanRow, bool, erro
 // before set off, the most it can cost on the way (the bill may be lower),
 // the door fee after arrival.
 func cancelFee(tx *gorm.DB, booking bookingRow) (decimal.Decimal, error) {
-	if !booking.open() || (booking.Status != StatusEnRoute && booking.Status != StatusArrived) {
+	if !booking.open() || (booking.Status != StatusEnRoute && booking.Status != StatusArrived && booking.Status != StatusCharging) {
 		return decimal.Zero, nil
 	}
 	van, ok, err := acceptedVan(tx, booking, false)
@@ -43,6 +43,15 @@ func cancelFee(tx *gorm.DB, booking bookingRow) (decimal.Decimal, error) {
 	t, err := vanTerms(tx, booking, van)
 	if err != nil {
 		return decimal.Zero, err
+	}
+	if booking.Status == StatusCharging {
+		// Between charges (restart window): the normal close after charging
+		// (decision 7, owner 2026-12-17).
+		facts, err := loadChargeFacts(tx, booking)
+		if err != nil {
+			return decimal.Zero, err
+		}
+		return t.total(chargedBill(t, facts.deliveredWh, true).base), nil
 	}
 	if booking.Status == StatusEnRoute {
 		return t.total(t.enRouteMaxBase()), nil
@@ -98,6 +107,16 @@ func (service *Service) CancelBooking(ctx context.Context, principal customeraut
 		if !booking.open() || !cancellable(booking.Status) {
 			return errActionNotAllowed
 		}
+		if booking.Status == StatusCharging {
+			// Refused while a charge runs or starts: the customer uses Stop.
+			facts, err := loadChargeFacts(tx, booking)
+			if err != nil {
+				return err
+			}
+			if facts.busy() {
+				return errChargeRunning
+			}
+		}
 		fee, err := cancelFee(tx, booking)
 		if err != nil {
 			return err
@@ -106,6 +125,19 @@ func (service *Service) CancelBooking(ctx context.Context, principal customeraut
 			return errCancelFeeChanged
 		}
 		switch booking.Status {
+		case StatusCharging:
+			van, ok, err := acceptedVan(tx, booking, true)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				return errActionNotAllowed
+			}
+			if booking.StoppedBy == nil {
+				by := StoppedByCustomer
+				booking.StoppedBy = &by
+			}
+			return service.closeAfterCharging(tx, &booking, van, true, CloseCustomerCancelled, now)
 		case StatusEnRoute, StatusArrived:
 			return service.cancelWithFee(tx, &booking, route, now)
 		default:

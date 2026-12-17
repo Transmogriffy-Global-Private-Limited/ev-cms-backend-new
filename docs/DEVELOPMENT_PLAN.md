@@ -109,9 +109,11 @@ the smallest change that keeps existing behaviour working.
    the customer feed and Driver stream and the accepted van's position; the
    trip and money close without charging (migration `000105`): set off,
    arrival and the no-show wait, paid cancels, no-show, "cannot charge", one
-   debit and one invoice per paid booking, booking history. Still to build:
-   the code check at the van, charging under a booking, the close after
-   charging and the office tools.
+   debit and one invoice per paid booking, booking history; charging under a
+   booking (migration `000106`): the code check at the van, Driver start,
+   stop with a reason, finish and "cable stowed", restarts, the close after
+   charging with one debit and one invoice, late readings. Still to build:
+   the office tools.
    Prerequisites: maps provider pick (the real adapter; the plug, caps,
    counters and alert exist), Driver notifications (rule 31;
    `plans/cow-notifications.md`: event scope, notification core, Driver live

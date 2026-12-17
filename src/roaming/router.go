@@ -200,6 +200,47 @@ func RegisterDriverRoutes(group *gin.RouterGroup, drivers *driverauth.Service, s
 		view, err := service.CannotCharge(ctx.Request.Context(), principal, bookingID, request)
 		respond(ctx, http.StatusOK, view, err)
 	})
+	// Charging under the booking (3b Stop B).
+	roaming.POST("/bookings/:booking_id/start", func(ctx *gin.Context) {
+		principal, bookingID, ok := driverTarget(ctx, "booking_id", errJobNotFound)
+		if !ok {
+			return
+		}
+		var request StartRequest
+		if err := readBody(ctx, &request); err != nil {
+			writeError(ctx, err)
+			return
+		}
+		view, err := service.StartCharge(ctx.Request.Context(), principal, bookingID, request, correlationID(ctx))
+		respond(ctx, http.StatusOK, view, err)
+	})
+	roaming.POST("/bookings/:booking_id/stop", func(ctx *gin.Context) {
+		principal, bookingID, ok := driverTarget(ctx, "booking_id", errJobNotFound)
+		if !ok {
+			return
+		}
+		var request StopRequest
+		if err := readBody(ctx, &request); err != nil {
+			writeError(ctx, err)
+			return
+		}
+		view, err := service.StopCharge(ctx.Request.Context(), principal, bookingID, request, correlationID(ctx))
+		respond(ctx, http.StatusOK, view, err)
+	})
+	roaming.POST("/bookings/:booking_id/finish", func(ctx *gin.Context) {
+		principal, bookingID, ok := driverTarget(ctx, "booking_id", errJobNotFound)
+		if !ok {
+			return
+		}
+		var request FinishRequest
+		if err := readBody(ctx, &request); err != nil {
+			writeError(ctx, err)
+			return
+		}
+		view, err := service.FinishCharging(ctx.Request.Context(), principal, bookingID, request)
+		respond(ctx, http.StatusOK, view, err)
+	})
+	trip("cable-stowed", service.CableStowed)
 	roaming.POST("/bookings/:booking_id/release", func(ctx *gin.Context) {
 		principal, bookingID, ok := driverTarget(ctx, "booking_id", errJobNotFound)
 		if !ok {
@@ -240,6 +281,15 @@ func driverTarget(ctx *gin.Context, param string, notFound error) (driverauth.Pr
 		return principal, uuid.Nil, false
 	}
 	return principal, id, true
+}
+
+// correlationID is the CMS request id (the HAL call's correlation), never a
+// client header.
+func correlationID(ctx *gin.Context) string {
+	if requestID, ok := cmsmiddleware.RequestID(ctx); ok && strings.TrimSpace(requestID) != "" {
+		return requestID
+	}
+	return uuid.NewString()
 }
 
 var errForbidden = apiError(http.StatusForbidden, "forbidden", "This session cannot use van booking.")

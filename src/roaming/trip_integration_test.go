@@ -237,7 +237,7 @@ func TestArrivalNoShowAndWaitTimersPostgres(t *testing.T) {
 
 	current, err := service.Arrived(bg, driver, booking.ID, TripRequest{Position: pos(customer.pin.Latitude, customer.pin.Longitude)})
 	if err != nil || current.Job.Status != StatusArrived || current.Job.WaitEndsAt == nil ||
-		strings.Join(current.Job.AllowedActions, ",") != "no_show,cannot_charge,release" {
+		strings.Join(current.Job.AllowedActions, ",") != "start,no_show,cannot_charge,release" {
 		t.Fatalf("arrived = %+v %v", current.Job, err)
 	}
 	view, err := service.GetBooking(bg, customer.principal, booking.ID)

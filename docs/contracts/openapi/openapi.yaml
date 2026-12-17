@@ -10334,7 +10334,7 @@ paths:
       operationId: releaseDriverRoamingBooking
       summary: Give an accepted booking back, any time before charging starts
       description: |
-        Allowed while ACCEPTED, EN_ROUTE or ARRIVED: before setting off, on the way and at the door. Free for both sides, no Driver penalty. The customer is told (`cow.booking_driver_cancelled`), the 6-digit code is removed, the wallet hold is released and the customer is back at the van list to pick another van. Releasing again answers 200. A booking is also given back automatically when the accepted Driver's shift ends.
+        Allowed while ACCEPTED, EN_ROUTE or ARRIVED: before setting off, on the way and at the door (not once a charge has started). Free for both sides, no Driver penalty. The customer is told (`cow.booking_driver_cancelled`), the 6-digit code is removed, the wallet hold is released and the customer is back at the van list to pick another van. Releasing again answers 200. A booking is also given back automatically when the accepted Driver's shift ends.
 
         Why it is needed: a Driver who cannot come any more must not leave the customer waiting.
       security: [{BearerAuth: []}]
@@ -10426,6 +10426,88 @@ paths:
         "403": {description: "`cow_driver_unavailable` (CoW off, CPO or Driver not ACTIVE) or `cpo_app_id_mismatch`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
         "404": {description: "`booking_not_found`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
         "409": {description: "`booking_action_not_allowed`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+  /api/v1/driver/roaming/bookings/{booking_id}/start:
+    post:
+      tags: [CoW Driver Van Booking]
+      operationId: startDriverRoamingCharge
+      summary: Start (or restart) the charge under the booking
+      description: |
+        Allowed while ARRIVED (first start) or CHARGING between charges (restart, inside `charging.restart_until`), on an open duty shift. Send the van connector (`connector_id`, one of `job.charging.connectors`) and, for the first start, the customer's 6-digit `code`. A restart needs no code. Five wrong codes lock the code for 10 minutes (`job.charging.code_locked_until`). The charge is limited to the energy the booking still covers (`job.charging.energy_left_wh`); the customer's wallet is not held again. The booking becomes CHARGING and the customer is told. A tap while a start is on its way answers 200 with the same view. If the van battery reading is older than 30 minutes the Driver is asked to send it (`driver.charge_before_session`); this never blocks the start.
+
+        Why it is needed: only the Driver at the van can start a charge under a booking, and the code proves the customer is there; the customer's own start route cannot be used for a van booking.
+      security: [{BearerAuth: []}]
+      parameters: [{$ref: "#/components/parameters/CPOAppIDHeader"}, {$ref: "#/components/parameters/CoWRoamingBookingID"}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/CoWDriverStartRequest"}}}}
+      responses:
+        "200": {description: The Driver's current request and job, content: {application/json: {schema: {$ref: "#/components/schemas/CoWDriverRoamingCurrent"}}}}
+        "400": {description: "`invalid_request`, `invalid_code` (not 6 digits) or `code_required`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {description: "`cow_driver_unavailable` (CoW off, CPO or Driver not ACTIVE) or `cpo_app_id_mismatch`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "404": {description: "`booking_not_found`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "409": {description: "`booking_action_not_allowed`, `duty_not_active`, `code_wrong`, `code_locked`, `connector_not_on_van`, `booking_energy_used`, `charge_starting`, `charger_not_available`, `connector_not_available`, `charger_mapping_unavailable`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "503": {description: "`hal_unavailable`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+  /api/v1/driver/roaming/bookings/{booking_id}/stop:
+    post:
+      tags: [CoW Driver Van Booking]
+      operationId: stopDriverRoamingCharge
+      summary: Stop the running charge, with a reason
+      description: |
+        Allowed while a charge runs. `reason` decides the bill: CUSTOMER_ASKED bills like the customer's own stop (visit fees + the larger of the slab minimum and the energy); CHARGER_FAULT, VAN_BATTERY_LOW, SAFETY or OTHER (with a `note`) bill the visit fees + the energy only, minimum waived, and the office is told. The first stop counts: a later stop by anyone sends the stop again but keeps the first reason. No restart after a stop: the booking closes once the charger reports the charge ended. Stopping again answers 200.
+
+        Why it is needed: the customer's stop cannot carry the Driver's reason, and the reason decides who pays the minimum.
+      security: [{BearerAuth: []}]
+      parameters: [{$ref: "#/components/parameters/CPOAppIDHeader"}, {$ref: "#/components/parameters/CoWRoamingBookingID"}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/CoWDriverStopRequest"}}}}
+      responses:
+        "200": {description: The Driver's current request and job, content: {application/json: {schema: {$ref: "#/components/schemas/CoWDriverRoamingCurrent"}}}}
+        "400": {description: "`invalid_request` or `invalid_reason` (OTHER needs a note of 1 to 500 characters)", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {description: "`cow_driver_unavailable` (CoW off, CPO or Driver not ACTIVE) or `cpo_app_id_mismatch`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "404": {description: "`booking_not_found`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "409": {description: "`no_charge_running`, `charge_starting` or `session_not_stoppable`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "503": {description: "`hal_unavailable`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+  /api/v1/driver/roaming/bookings/{booking_id}/finish:
+    post:
+      tags: [CoW Driver Van Booking]
+      operationId: finishDriverRoamingBooking
+      summary: End the booking between charges
+      description: |
+        Allowed while CHARGING with no charge running or starting, after at least one charge (with no charge at all use `cannot-charge`). DONE bills like a normal close (visit fees + the larger of the slab minimum and the energy); VAN_BATTERY_EMPTY or CHARGER_FAULT bill the visit fees + the energy only, minimum waived, and the office is told. When a stop already decided the side, the stop's side is kept. The booking closes with one wallet debit and one invoice. Finishing again answers 200.
+
+        Why it is needed: without it the booking would wait out the 10-minute restart window before billing.
+      security: [{BearerAuth: []}]
+      parameters: [{$ref: "#/components/parameters/CPOAppIDHeader"}, {$ref: "#/components/parameters/CoWRoamingBookingID"}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/CoWDriverFinishRequest"}}}}
+      responses:
+        "200": {description: The Driver's current request and job, content: {application/json: {schema: {$ref: "#/components/schemas/CoWDriverRoamingCurrent"}}}}
+        "400": {description: "`invalid_request` or `invalid_reason`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {description: "`cow_driver_unavailable` (CoW off, CPO or Driver not ACTIVE) or `cpo_app_id_mismatch`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "404": {description: "`booking_not_found`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "409": {description: "`booking_action_not_allowed`, `nothing_charged` (use cannot-charge), `charge_running` or `charge_starting`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+  /api/v1/driver/roaming/bookings/{booking_id}/cable-stowed:
+    post:
+      tags: [CoW Driver Van Booking]
+      operationId: cableStowedDriverRoamingBooking
+      summary: Say the cable is back in the van
+      description: |
+        Allowed after the booking closed after charging, while the job still shows (`job.closed_at` set). The van is free for new bookings at once. Without this tap the van is freed 15 minutes after the close (`job.charging.freed_at`) and the office is told. Optional `position` is saved as a van reading. Tapping again answers 200.
+
+        Why it is needed: the van must stay busy while the Driver packs up, and only the Driver knows when that is done.
+      security: [{BearerAuth: []}]
+      parameters: [{$ref: "#/components/parameters/CPOAppIDHeader"}, {$ref: "#/components/parameters/CoWRoamingBookingID"}]
+      requestBody: {required: false, content: {application/json: {schema: {$ref: "#/components/schemas/CoWDriverTripRequest"}}}}
+      responses:
+        "200": {description: The Driver's current request and job, content: {application/json: {schema: {$ref: "#/components/schemas/CoWDriverRoamingCurrent"}}}}
+        "400": {description: "`invalid_request` or `invalid_position`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {description: "`cow_driver_unavailable` (CoW off, CPO or Driver not ACTIVE) or `cpo_app_id_mismatch`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "404": {description: "`booking_not_found`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "409": {description: "`booking_action_not_allowed` or `booking_not_finished`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
         "500": {$ref: "#/components/responses/InternalError"}
   /api/v1/driver/unit:
     get:
@@ -15199,6 +15281,7 @@ components:
         total_amount: {type: string, pattern: "^[0-9]+(?:\\.[0-9]{1,2})?$", description: Present only after a completed session has final persisted settlement.}
         currency: {type: string, pattern: "^[A-Z]{3}$"}
         settlement_status: {type: string, description: "PENDING while open; SETTLED once debited; RECONCILIATION_REQUIRED while the bill awaits reconciliation; BOOKING for a charge that belongs to a van booking (paid once with the booking, never debited or invoiced on its own)."}
+        roaming_booking_id: {type: string, format: uuid, description: "Set only on a charge under a van booking."}
         stop_reason: {type: string, description: Legacy compatibility projection of the charger-reported OCPP stop reason when available.}
         stop: {$ref: "#/components/schemas/ChargingSessionStop"}
         close: {$ref: "#/components/schemas/ChargingSessionClose"}
@@ -15275,6 +15358,7 @@ components:
         total_amount: {type: string, pattern: "^[0-9]+(?:\\.[0-9]{1,2})?$", description: Present only after a completed session has final persisted settlement.}
         currency: {type: string, pattern: "^[A-Z]{3}$"}
         settlement_status: {type: string, description: "PENDING while open; SETTLED once debited; RECONCILIATION_REQUIRED while the bill awaits reconciliation; BOOKING for a charge that belongs to a van booking (paid once with the booking, never debited or invoiced on its own)."}
+        roaming_booking_id: {type: string, format: uuid, description: "Set only on a charge under a van booking."}
         stop: {$ref: "#/components/schemas/ChargingSessionStop"}
         close: {$ref: "#/components/schemas/ChargingSessionClose"}
         stop_ignored: {$ref: "#/components/schemas/ChargingSessionStopIgnored"}
@@ -15902,7 +15986,7 @@ components:
         longitude: {type: number}
     CoWRoamingBooking:
       type: object
-      required: [id, status, version, created_at, status_changed_at, closed_at, close_reason, last_outcome, zone, car, place, offers, van, code, hold, pick_by, allowed_actions, cancel_fee, cancel_fee_is_max, wait_ends_at, cannot_charge_reason, bill]
+      required: [id, status, version, created_at, status_changed_at, closed_at, close_reason, last_outcome, zone, car, place, offers, van, code, hold, pick_by, allowed_actions, cancel_fee, cancel_fee_is_max, wait_ends_at, cannot_charge_reason, bill, charging]
       properties:
         id: {type: string, format: uuid}
         status: {type: string, enum: [PICKING, OFFERED, ACCEPTED, EN_ROUTE, ARRIVED, CHARGING, COMPLETED, CANCELLED, NO_SHOW, ABANDONED, FAILED]}
@@ -15910,7 +15994,7 @@ components:
         created_at: {type: string, format: date-time}
         status_changed_at: {type: string, format: date-time}
         closed_at: {type: string, format: date-time, nullable: true}
-        close_reason: {type: string, nullable: true, description: "CUSTOMER_CANCELLED, IDLE_AT_VAN_LIST, NO_SHOW or CANNOT_CHARGE."}
+        close_reason: {type: string, nullable: true, description: "CUSTOMER_CANCELLED, IDLE_AT_VAN_LIST, NO_SHOW, CANNOT_CHARGE, CHARGED (normal close after charging), CHARGED_FAULT (ended on the operator's side) or FAILED_STARTS (3 starts never became a charge)."}
         last_outcome: {type: string, nullable: true, enum: [DECLINED, EXPIRED, DRIVER_RELEASED, DRIVER_OFF_SHIFT, null]}
         zone:
           type: object
@@ -15966,7 +16050,7 @@ components:
                 observed_at: {type: string, format: date-time}
             dispatched_at: {type: string, format: date-time, nullable: true, description: When the Driver set off.}
             arrived_at: {type: string, format: date-time, nullable: true, description: When the Driver arrived at the place.}
-        code: {type: string, nullable: true, pattern: "^[0-9]{6}$", description: "The code the customer reads to the Driver at the van; from accept until charging ends (ACCEPTED, EN_ROUTE, ARRIVED), only to this customer."}
+        code: {type: string, nullable: true, pattern: "^[0-9]{6}$", description: "The code the customer reads to the Driver at the van; from accept until the booking closes (ACCEPTED, EN_ROUTE, ARRIVED, CHARGING), only to this customer. Only the first start needs it."}
         hold:
           type: object
           required: [amount, status]
@@ -15974,12 +16058,13 @@ components:
             amount: {type: string}
             status: {type: string, enum: [HELD, RELEASED, CAPTURED]}
         pick_by: {type: string, format: date-time, nullable: true, description: "While PICKING: the booking closes as ABANDONED at this time unless a van is picked."}
-        allowed_actions: {type: array, items: {type: string, enum: [pick, cancel]}}
-        cancel_fee: {type: string, description: "What a cancel costs now, GST included: 0.00 before the van sets off; on the way the most it can cost (`cancel_fee_is_max`, the bill is the slab of the road really driven and may be lower); at the door the slab minimum (+ visit fees when the Zone charges them)."}
+        allowed_actions: {type: array, items: {type: string, enum: [pick, cancel, stop_charge]}, description: "`stop_charge`: a charge runs; stop it with the app's charging stop route and `charging.running.session_id`. `cancel` is not offered while a charge runs or starts."}
+        cancel_fee: {type: string, description: "What a cancel costs now, GST included: 0.00 before the van sets off; on the way the most it can cost (`cancel_fee_is_max`, the bill is the slab of the road really driven and may be lower); at the door the slab minimum (+ visit fees when the Zone charges them); between charges the normal close (visit fees + the larger of the slab minimum and the energy so far)."}
         cancel_fee_is_max: {type: boolean}
         wait_ends_at: {type: string, format: date-time, nullable: true, description: "At the door: when the Driver may mark the customer as not there (the CPO's no-show wait)."}
         cannot_charge_reason: {type: string, nullable: true, enum: [WRONG_VEHICLE, WRONG_CONNECTOR, CAR_FULL, CHARGER_FAULT, WRONG_VAN, null]}
         bill: {$ref: "#/components/schemas/CoWRoamingBill"}
+        charging: {$ref: "#/components/schemas/CoWRoamingCharging"}
     CoWRoamingBill:
       type: object
       nullable: true
@@ -15987,7 +16072,7 @@ components:
       required: [status, reason, amount, billed_at, road_km, without_maps, invoice]
       properties:
         status: {type: string, enum: [PENDING, BILLED, FREE], description: "PENDING: the fee of a cancel on the way is still being worked out (at most about 10 minutes); BILLED: paid from the wallet, one debit; FREE: nothing to pay."}
-        reason: {type: string, enum: [EN_ROUTE_CANCEL, DOOR_CANCEL, NO_SHOW, CANNOT_CHARGE, FREE]}
+        reason: {type: string, enum: [EN_ROUTE_CANCEL, DOOR_CANCEL, NO_SHOW, CANNOT_CHARGE, CHARGED, CHARGED_FAULT, FREE], description: "CHARGED: visit fees + the larger of the slab minimum and the energy. CHARGED_FAULT: visit fees + the energy, minimum waived (ended on the operator's side). A charger reading that arrives after the bill is its own wallet debit linked to the booking; the invoice stays as issued."}
         amount:
           nullable: true
           allOf: [{$ref: "#/components/schemas/CoWRoamingAmount"}]
@@ -16071,7 +16156,7 @@ components:
         job:
           type: object
           nullable: true
-          required: [booking_id, offer_id, status, accepted_at, customer, place, car, road_km, minutes_away, quote, dispatched_at, arrived_at, wait_ends_at, allowed_actions]
+          required: [booking_id, offer_id, status, accepted_at, customer, place, car, road_km, minutes_away, quote, dispatched_at, arrived_at, wait_ends_at, allowed_actions, charging, closed_at, close_reason]
           properties:
             booking_id: {type: string, format: uuid}
             offer_id: {type: string, format: uuid}
@@ -16086,7 +16171,76 @@ components:
             dispatched_at: {type: string, format: date-time, nullable: true}
             arrived_at: {type: string, format: date-time, nullable: true}
             wait_ends_at: {type: string, format: date-time, nullable: true, description: "At the door: from this time the Driver may mark a no-show."}
-            allowed_actions: {type: array, items: {type: string, enum: [set_off, arrived, no_show, cannot_charge, release]}}
+            allowed_actions: {type: array, items: {type: string, enum: [set_off, arrived, start, no_show, cannot_charge, release, stop, finish, cable_stowed]}}
+            charging:
+              nullable: true
+              description: "At the door and after: null before the van arrives."
+              allOf:
+                - $ref: "#/components/schemas/CoWRoamingCharging"
+                - type: object
+                  required: [connectors, code_needed, code_locked_until, stop_note, freed_at]
+                  properties:
+                    connectors:
+                      type: array
+                      description: "The van charger's connectors, while the booking is open; `fits_car` compares with the car's connector types."
+                      items:
+                        type: object
+                        required: [connector_id, connector_number, connector_type, fits_car]
+                        properties:
+                          connector_id: {type: string, format: uuid}
+                          connector_number: {type: integer}
+                          connector_type: {type: string}
+                          fits_car: {type: boolean}
+                    code_needed: {type: boolean, description: The next start needs the customer's code (first start).}
+                    code_locked_until: {type: string, format: date-time, nullable: true, description: After 5 wrong codes.}
+                    stop_note: {type: string, nullable: true}
+                    freed_at: {type: string, format: date-time, nullable: true, description: "After the close: the van is freed at this time without a \"cable stowed\" tap."}
+            closed_at: {type: string, format: date-time, nullable: true, description: "Set once the booking closed after charging: the job stays until \"cable stowed\"."}
+            close_reason: {type: string, nullable: true}
+    CoWDriverStartRequest:
+      type: object
+      additionalProperties: false
+      required: [connector_id]
+      properties:
+        connector_id: {type: string, format: uuid, description: "A connector on the van's charger (`job.charging.connectors`)."}
+        code: {type: string, pattern: "^[0-9]{6}$", description: "The customer's 6-digit code: needed for the first start (ARRIVED), not for a restart."}
+    CoWDriverStopRequest:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason: {type: string, enum: [CUSTOMER_ASKED, CHARGER_FAULT, VAN_BATTERY_LOW, SAFETY, OTHER], description: "CUSTOMER_ASKED bills like the customer's stop; the others bill with the minimum waived."}
+        note: {type: string, minLength: 1, maxLength: 500, description: "Required with OTHER, refused otherwise."}
+    CoWDriverFinishRequest:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason: {type: string, enum: [DONE, VAN_BATTERY_EMPTY, CHARGER_FAULT], description: "DONE bills like a normal close; the others with the minimum waived."}
+    CoWRoamingCharging:
+      type: object
+      nullable: true
+      description: "The charges under the booking: null until the first start at the door (and for a closed booking that never charged)."
+      required: [running, starting, charges, delivered_wh, energy_left_wh, failed_starts, restart_until, stopped_by, stop_reason]
+      properties:
+        running:
+          type: object
+          nullable: true
+          description: The charge running now; stop it with its `session_id`.
+          required: [session_id, status, started_at, energy_wh]
+          properties:
+            session_id: {type: string, format: uuid}
+            status: {type: string}
+            started_at: {type: string, format: date-time}
+            energy_wh: {type: integer, format: int64}
+        starting: {type: boolean, description: A start is on its way to the charger.}
+        charges: {type: integer, description: Charges started under the booking.}
+        delivered_wh: {type: integer, format: int64, description: Energy of all charges under the booking.}
+        energy_left_wh: {type: integer, format: int64, description: "What a restart may still deliver; 0 once the booking's energy is used up, after a stop, or once closed."}
+        failed_starts: {type: integer, description: Starts that never became a charge; the 3rd closes the booking with nothing to pay.}
+        restart_until: {type: string, format: date-time, nullable: true, description: "Between charges: the booking waits until this time for a restart (no code needed), then bills."}
+        stopped_by: {type: string, nullable: true, enum: [CUSTOMER, DRIVER, OFFICE, null], description: "Who stopped the charging (the first stop counts)."}
+        stop_reason: {type: string, nullable: true, enum: [CUSTOMER_ASKED, CHARGER_FAULT, VAN_BATTERY_LOW, SAFETY, OTHER, null], description: The Driver's stop reason.}
     CoWDriverRoamingDeclineRequest:
       type: object
       additionalProperties: false

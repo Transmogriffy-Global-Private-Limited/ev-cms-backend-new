@@ -50,6 +50,13 @@ const (
 	CustomerBookingWaiting = "cow.booking_waiting"
 	CustomerBookingClosed  = "cow.booking_closed"
 	OfficeBookingProblem   = "cow.booking_problem"
+	// Charging under a booking (3b Stop B).
+	CustomerBookingCharging   = "cow.booking_charging_changed"
+	DriverBookingClosed       = "driver.booking_closed"
+	DriverChargeBeforeSession = "driver.charge_before_session"
+	DriverChargeAfterSession  = "driver.charge_after_session"
+	OfficeBookingFaultClosed  = "cow.booking_fault_closed"
+	OfficeVanMovedEarly       = "cow.van_moved_early"
 )
 
 func fixed(title, body string) func(models.JSONB) (string, string) {

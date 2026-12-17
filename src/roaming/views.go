@@ -149,6 +149,10 @@ type BookingView struct {
 	WaitEndsAt         *time.Time `json:"wait_ends_at"`
 	CannotChargeReason *string    `json:"cannot_charge_reason"`
 	Bill               *BillView  `json:"bill"`
+	// Charging (3b Stop B): the charges under the booking, from the first
+	// start at the door; stop a running charge with the app's charging stop
+	// route and charging.running.session_id.
+	Charging *ChargingView `json:"charging"`
 }
 
 // CurrentBookingView is GET .../bookings/current.
@@ -332,6 +336,27 @@ func (service *Service) bookingView(tx *gorm.DB, booking bookingRow) (BookingVie
 			view.WaitEndsAt = &ends
 		}
 		view.Van = &accepted
+		if van.State == VanAccepted || booking.ClosedAt != nil {
+			if view.Charging, _, err = chargingView(tx, booking, van); err != nil {
+				return view, err
+			}
+		}
+	}
+	if view.Van == nil && booking.ClosedAt != nil && booking.BillReason != nil &&
+		(*booking.BillReason == BillCharged || *booking.BillReason == BillChargedFault || booking.Status == StatusFailed) {
+		ended, err := loadVans(tx, booking.CPOID, booking.ID, []string{VanEnded}, false)
+		if err != nil {
+			return view, err
+		}
+		for _, van := range ended {
+			if van.RespondedAt == nil {
+				continue
+			}
+			if view.Charging, _, err = chargingView(tx, booking, van); err != nil {
+				return view, err
+			}
+			break
+		}
 	}
 	if booking.open() && codeShown(booking.Status) {
 		if view.Code, err = service.openCode(booking); err != nil {
@@ -351,7 +376,11 @@ func (service *Service) bookingView(tx *gorm.DB, booking bookingRow) (BookingVie
 			view.PickBy = booking.DueAt
 			view.AllowedActions = append(view.AllowedActions, ActionPick)
 		}
-		if cancellable(booking.Status) {
+		busy := view.Charging != nil && (view.Charging.Running != nil || view.Charging.Starting)
+		if view.Charging != nil && view.Charging.Running != nil {
+			view.AllowedActions = append(view.AllowedActions, ActionStopCharge)
+		}
+		if cancellable(booking.Status) && !busy {
 			view.AllowedActions = append(view.AllowedActions, ActionCancel)
 		}
 		fee, err := cancelFee(tx, booking)

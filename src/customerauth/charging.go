@@ -78,6 +78,7 @@ type ChargingStartResponse struct {
 }
 type ChargingSessionView struct {
 	ID                   uuid.UUID                     `json:"id"`
+	RoamingBookingID     *uuid.UUID                    `json:"roaming_booking_id,omitempty"` // only on a charge under a van booking
 	StartIntentID        uuid.UUID                     `json:"start_intent_id"`
 	State                string                        `json:"state"`
 	StartProgress        constants.StartIntentStatus   `json:"start_progress"`
@@ -182,6 +183,7 @@ type ChargingSessionHistoryResponse struct {
 
 type ChargingSessionHistoryView struct {
 	ID                uuid.UUID                    `json:"id"`
+	RoamingBookingID  *uuid.UUID                   `json:"roaming_booking_id,omitempty"` // only on a charge under a van booking
 	State             string                       `json:"state"`
 	StartedAt         time.Time                    `json:"started_at"`
 	CompletedAt       *time.Time                   `json:"completed_at,omitempty"`
@@ -453,16 +455,21 @@ func (service *Service) admitChargingStart(ctx context.Context, principal Princi
 		}
 		return ChargingStartResponse{}, connectorNotAvailableForCharging()
 	}
-	// An open van booking is checked before the charger's own state, so the
-	// customer gets the same answer on any charger, online or not. The
-	// wallet-locked transaction below checks it again.
-	if open, err := customerHasOpenBooking(service.database.WithContext(ctx), principal.CPOID, principal.CustomerID); err != nil {
-		return ChargingStartResponse{}, fmt.Errorf("load open roaming booking: %w", err)
-	} else if open {
-		return ChargingStartResponse{}, roamingBookingOpen()
-	}
-	if err := service.requireCustomerCommercialAdmission(ctx, principal.CPOID, service.now()); err != nil {
-		return ChargingStartResponse{}, err
+	// booking is set only for the Driver's start under a van booking
+	// (charging_booking.go); every other start takes the unchanged path.
+	booking := site.booking
+	if booking == nil {
+		// An open van booking is checked before the charger's own state, so the
+		// customer gets the same answer on any charger, online or not. The
+		// wallet-locked transaction below checks it again.
+		if open, err := customerHasOpenBooking(service.database.WithContext(ctx), principal.CPOID, principal.CustomerID); err != nil {
+			return ChargingStartResponse{}, fmt.Errorf("load open roaming booking: %w", err)
+		} else if open {
+			return ChargingStartResponse{}, roamingBookingOpen()
+		}
+		if err := service.requireCustomerCommercialAdmission(ctx, principal.CPOID, service.now()); err != nil {
+			return ChargingStartResponse{}, err
+		}
 	}
 	if service.hal == nil || !service.hal.Available() {
 		return ChargingStartResponse{}, &APIError{http.StatusServiceUnavailable, "hal_unavailable", "Charging is temporarily unavailable."}
@@ -505,8 +512,10 @@ func (service *Service) admitChargingStart(ctx context.Context, principal Princi
 		if cpo.Status != constants.CPOStatusActive {
 			return &APIError{http.StatusForbidden, "cpo_not_active", "Charging is not available for this provider."}
 		}
-		if err := requireCustomerCommercialAdmission(tx, principal.CPOID, service.now()); err != nil {
-			return err
+		if booking == nil {
+			if err := requireCustomerCommercialAdmission(tx, principal.CPOID, service.now()); err != nil {
+				return err
+			}
 		}
 		var connector models.Connector
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&connector, "id = ? AND cpo_id = ? AND charger_id = ?", request.ConnectorID, principal.CPOID, charger.ID).Error; err != nil {
@@ -543,9 +552,14 @@ func (service *Service) admitChargingStart(ctx context.Context, principal Princi
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&wallet, "id = ? AND cpo_id = ? AND customer_id = ?", principal.Wallet.ID, principal.CPOID, principal.CustomerID).Error; err != nil {
 			return err
 		}
-		// Rechecked under the wallet lock. Placing a booking must take the same
-		// wallet lock, so a start and a new booking cannot both win.
-		if open, err := customerHasOpenBooking(tx, principal.CPOID, principal.CustomerID); err != nil {
+		if booking != nil {
+			// The booking start: the booking itself (locked) decides.
+			if err := booking.Admit(tx); err != nil {
+				return err
+			}
+		} else if open, err := customerHasOpenBooking(tx, principal.CPOID, principal.CustomerID); err != nil {
+			// Rechecked under the wallet lock. Placing a booking must take the
+			// same wallet lock, so a start and a new booking cannot both win.
 			return err
 		} else if open {
 			return roamingBookingOpen()
@@ -558,28 +572,35 @@ func (service *Service) admitChargingStart(ctx context.Context, principal Princi
 		if err != nil {
 			return err
 		}
-		pricing, gst := price.pricing, price.gst
-		reservedBalance, err := outstandingWalletHolds(tx, wallet.ID)
-		if err != nil {
-			return fmt.Errorf("sum outstanding wallet holds: %w", err)
-		}
-		usableBalance, err := usableWalletBalance(wallet.Balance.Sub(reservedBalance), settings)
-		if err != nil {
-			if errors.Is(err, errWalletMinimumBalance) {
-				return &APIError{http.StatusConflict, "wallet_minimum_balance_not_met", "The wallet balance is below this CPO's minimum required to start charging."}
+		var effectiveLimit effectiveChargingLimit
+		if booking != nil {
+			// The booking hold pays: no usable-balance limit, a zero start
+			// hold, the energy the booking may still deliver (rule 14).
+			effectiveLimit = bookingStartLimit(booking)
+		} else {
+			pricing, gst := price.pricing, price.gst
+			reservedBalance, err := outstandingWalletHolds(tx, wallet.ID)
+			if err != nil {
+				return fmt.Errorf("sum outstanding wallet holds: %w", err)
 			}
-			return &APIError{http.StatusConflict, "insufficient_wallet_balance", "The wallet balance after this CPO's buffer is insufficient for charging."}
-		}
-		selection, err := parseChargingLimit(request.Limit)
-		if err != nil {
-			return &APIError{http.StatusBadRequest, "invalid_charging_limit", "Provide exactly one valid value for the selected charging limit."}
-		}
-		effectiveLimit, err := deriveChargingLimit(usableBalance, pricing, gst, connector, settings, selection)
-		if err != nil {
-			if errors.Is(err, errChargingLimitUnsupported) {
-				return &APIError{http.StatusConflict, "unsupported_charging_limit", "This charging limit is not supported by the selected tariff."}
+			usableBalance, err := usableWalletBalance(wallet.Balance.Sub(reservedBalance), settings)
+			if err != nil {
+				if errors.Is(err, errWalletMinimumBalance) {
+					return &APIError{http.StatusConflict, "wallet_minimum_balance_not_met", "The wallet balance is below this CPO's minimum required to start charging."}
+				}
+				return &APIError{http.StatusConflict, "insufficient_wallet_balance", "The wallet balance after this CPO's buffer is insufficient for charging."}
 			}
-			return &APIError{http.StatusConflict, "insufficient_wallet_balance", "The wallet balance is insufficient for charging."}
+			selection, err := parseChargingLimit(request.Limit)
+			if err != nil {
+				return &APIError{http.StatusBadRequest, "invalid_charging_limit", "Provide exactly one valid value for the selected charging limit."}
+			}
+			effectiveLimit, err = deriveChargingLimit(usableBalance, pricing, gst, connector, settings, selection)
+			if err != nil {
+				if errors.Is(err, errChargingLimitUnsupported) {
+					return &APIError{http.StatusConflict, "unsupported_charging_limit", "This charging limit is not supported by the selected tariff."}
+				}
+				return &APIError{http.StatusConflict, "insufficient_wallet_balance", "The wallet balance is insufficient for charging."}
+			}
 		}
 		intent = models.ChargingStartIntent{ID: intentID, TraceID: &traceID, CPOID: principal.CPOID, CustomerID: principal.CustomerID, ChargerID: charger.ID, ConnectorID: connector.ID, WalletID: wallet.ID, TariffID: price.tariffID, Status: constants.StartIntentStatusRequested, CredentialHash: hash, CredentialExpiresAt: now.Add(chargingCredentialLifetime), CommandExpiresAt: now.Add(chargingCommandLifetime), LimitType: effectiveLimit.Type, RequestedLimitValue: effectiveLimit.RequestedValue, EnergyLimitWh: effectiveLimit.EnergyLimitWh, EnergyLimitSource: effectiveLimit.EnergyLimitSource, MaxDurationSeconds: effectiveLimit.MaxDurationSeconds, DurationLimitSource: effectiveLimit.DurationLimitSource, TariffSnapshot: price.tariffSnapshot, TaxSnapshot: price.taxSnapshot, CreatedAt: now, UpdatedAt: now}
 		if price.cow != nil {
@@ -588,6 +609,10 @@ func (service *Service) admitChargingStart(ctx context.Context, principal Princi
 			intent.CowZoneVersion, intent.CowPriceVersion = &price.cow.zoneVersion, &price.cow.priceVersion
 			location := price.cow.location
 			intent.ServiceLocationSnapshot = &location
+		}
+		if booking != nil {
+			bookingID := booking.BookingID
+			intent.RoamingBookingID = &bookingID
 		}
 		if err := tx.Create(&intent).Error; err != nil {
 			return err
@@ -1114,6 +1139,24 @@ func (service *Service) StopCharging(ctx context.Context, principal Principal, s
 	if err := service.database.WithContext(ctx).First(&session, "id = ? AND cpo_id = ? AND customer_id = ?", sessionID, principal.CPOID, principal.CustomerID).Error; err != nil {
 		return customerNetworkNotFound(err, "charging session")
 	}
+	return service.stopSession(ctx, session, stopRequester{initiator: "CUSTOMER", reason: strings.TrimSpace(request.Reason), actor: "APP"}, correlation)
+}
+
+// stopRequester is who asks HAL to stop a session: the customer (CUSTOMER)
+// or, for a charge under a van booking, the Driver (CPO, ADR 0018 rule 15).
+type stopRequester struct {
+	initiator string
+	reason    string
+	actor     string
+}
+
+// stopSession sends a stop for an open session loaded by the caller's own
+// scope. It is the customer stop, shared with the Driver's booking stop.
+func (service *Service) stopSession(ctx context.Context, session models.ChargingSession, requester stopRequester, correlation string) error {
+	if service.hal == nil || !service.hal.Available() {
+		return &APIError{http.StatusServiceUnavailable, "hal_unavailable", "Charging is temporarily unavailable."}
+	}
+	sessionID := session.ID
 	if session.EndTime != nil || session.Status == constants.SessionStatusCompleted {
 		return nil
 	}
@@ -1136,11 +1179,11 @@ func (service *Service) StopCharging(ctx context.Context, principal Principal, s
 		return &APIError{http.StatusConflict, "session_not_stoppable", "The charging session is not active."}
 	}
 	var connector models.Connector
-	if err := service.database.WithContext(ctx).First(&connector, "id = ? AND cpo_id = ?", session.ConnectorID, principal.CPOID).Error; err != nil {
+	if err := service.database.WithContext(ctx).First(&connector, "id = ? AND cpo_id = ?", session.ConnectorID, session.CPOID).Error; err != nil {
 		return err
 	}
 	var charger models.Charger
-	if err := service.database.WithContext(ctx).First(&charger, "id = ? AND cpo_id = ?", session.ChargerID, principal.CPOID).Error; err != nil {
+	if err := service.database.WithContext(ctx).First(&charger, "id = ? AND cpo_id = ?", session.ChargerID, session.CPOID).Error; err != nil {
 		return err
 	}
 	commandID := uuid.New()
@@ -1150,12 +1193,12 @@ func (service *Service) StopCharging(ctx context.Context, principal Principal, s
 	}
 	expires := service.now().Add(chargingCommandLifetime)
 	if err := service.database.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Create(&models.HALCommandRecord{CMSCommandID: commandID, TraceID: &traceID, CPOID: principal.CPOID, Kind: "STOP", ChargingSessionID: &sessionID, State: "PERSISTED", CommandExpiresAt: expires, CreatedAt: service.now(), UpdatedAt: service.now()}).Error; err != nil {
+		if err := tx.Create(&models.HALCommandRecord{CMSCommandID: commandID, TraceID: &traceID, CPOID: session.CPOID, Kind: "STOP", ChargingSessionID: &sessionID, State: "PERSISTED", CommandExpiresAt: expires, CreatedAt: service.now(), UpdatedAt: service.now()}).Error; err != nil {
 			return err
 		}
 		linkage := chargingTraceRoot{StartIntentID: session.StartIntentID, SessionID: &sessionID, CommandID: &commandID}
-		_ = service.recordChargingTraceWithRoot(tx, traceID, principal.CPOID, linkage, "APP", "CMS", "REQUEST", "HTTP", "STOPPING", "Charging stop request accepted", correlation, models.JSONB{"cms_command_id": commandID.String(), "connector_id": session.ConnectorID.String()})
-		_ = service.recordChargingTraceWithRoot(tx, traceID, principal.CPOID, linkage, "CMS", "CMS", "COMMAND", "POSTGRES", "STOPPING", "Stop command persisted", correlation, models.JSONB{"cms_command_id": commandID.String(), "status": "PERSISTED"})
+		_ = service.recordChargingTraceWithRoot(tx, traceID, session.CPOID, linkage, requester.actor, "CMS", "REQUEST", "HTTP", "STOPPING", "Charging stop request accepted", correlation, models.JSONB{"cms_command_id": commandID.String(), "connector_id": session.ConnectorID.String()})
+		_ = service.recordChargingTraceWithRoot(tx, traceID, session.CPOID, linkage, "CMS", "CMS", "COMMAND", "POSTGRES", "STOPPING", "Stop command persisted", correlation, models.JSONB{"cms_command_id": commandID.String(), "status": "PERSISTED"})
 		update := tx.Model(&models.ChargingSession{}).Where("id = ? AND status = ?", sessionID, constants.SessionStatusActive).Updates(map[string]any{"status": constants.SessionStatusStopPending, "updated_at": service.now()})
 		if update.Error != nil {
 			return update.Error
@@ -1164,6 +1207,11 @@ func (service *Service) StopCharging(ctx context.Context, principal Principal, s
 			return &APIError{http.StatusConflict, "session_not_stoppable", "The charging session is not active."}
 		}
 		session.Status = constants.SessionStatusStopPending
+		if requester.initiator == "CUSTOMER" {
+			if err := stampCustomerStopOnBooking(tx, session, service.now()); err != nil {
+				return err
+			}
+		}
 		if session.TraceID == nil {
 			if err := tx.Model(&models.ChargingSession{}).Where("id = ?", sessionID).Update("trace_id", traceID).Error; err != nil {
 				return err
@@ -1174,7 +1222,7 @@ func (service *Service) StopCharging(ctx context.Context, principal Principal, s
 	}); err != nil {
 		return err
 	}
-	command, err := service.hal.RequestStop(ctx, halops.StopRequest{TraceID: traceID, CMSCommandID: commandID, CMSChargingSessionID: sessionID, CPOID: principal.CPOID, CustomerID: principal.CustomerID, CMSChargerID: charger.ID, CMSConnectorID: connector.ID, ChargerOCPPIdentity: charger.OCPPIdentity, OCPPConnectorNumber: connector.ConnectorNumber, HALTransactionID: *session.HALTransactionID, OCPPTransactionID: session.TransactionID, RequestedStopInitiator: "CUSTOMER", RequestedStopReason: strings.TrimSpace(request.Reason), CommandExpiresAt: expires}, correlation)
+	command, err := service.hal.RequestStop(ctx, halops.StopRequest{TraceID: traceID, CMSCommandID: commandID, CMSChargingSessionID: sessionID, CPOID: session.CPOID, CustomerID: session.CustomerID, CMSChargerID: charger.ID, CMSConnectorID: connector.ID, ChargerOCPPIdentity: charger.OCPPIdentity, OCPPConnectorNumber: connector.ConnectorNumber, HALTransactionID: *session.HALTransactionID, OCPPTransactionID: session.TransactionID, RequestedStopInitiator: requester.initiator, RequestedStopReason: requester.reason, CommandExpiresAt: expires}, correlation)
 	if err != nil {
 		return service.markHALStopCommandFailure(ctx, commandID, err)
 	}
@@ -1351,6 +1399,7 @@ func (service *Service) customerInvoiceSummaries(ctx context.Context, principal 
 func customerChargingSessionHistoryView(session models.ChargingSession) ChargingSessionHistoryView {
 	view := ChargingSessionHistoryView{
 		ID:                session.ID,
+		RoamingBookingID:  session.RoamingBookingID,
 		State:             string(session.Status),
 		StartedAt:         session.StartTime,
 		CompletedAt:       session.EndTime,
@@ -1442,6 +1491,7 @@ func uniqueCustomerSessionChargerIDs(ids []uuid.UUID) []uuid.UUID {
 func customerChargingSessionDetailView(session models.ChargingSession, intent models.ChargingStartIntent, liveState liveops.SessionState, chargerState liveops.ChargerState, connectorState liveops.ConnectorState) ChargingSessionView {
 	view := ChargingSessionView{
 		ID:                   session.ID,
+		RoamingBookingID:     session.RoamingBookingID,
 		StartIntentID:        intent.ID,
 		State:                liveState.State,
 		StartProgress:        intent.Status,

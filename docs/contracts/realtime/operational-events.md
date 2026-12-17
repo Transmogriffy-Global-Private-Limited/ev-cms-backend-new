@@ -131,18 +131,22 @@ Current event types:
 | `cow.booking_accepted`, `cow.booking_declined`, `cow.booking_driver_cancelled`, `cow.booking_changed` | `COW_BOOKING` | the booking's customer: a Driver accepted; every request ended (declined or timed out); the Driver gave the booking back or left shift; any other change (`booking_id`, `status`, `version`) |
 | `cow.booking_van_location` | `COW_BOOKING` | the booking's customer: the accepted van's position after each Driver reading, until arrival (`booking_id`, `latitude`, `longitude`, `observed_at`) |
 | `cow.booking_offer_changed`, `cow.booking_abandoned` | `COW_BOOKING` | staff-only: a booking's requests changed; a booking left at the van list for 10 minutes closed (`booking_id`, `status`) |
+| `cow.booking_charging_changed` | `COW_BOOKING` | the booking's customer: charging under the booking started, stopped, is waiting for a restart or is back at the door (`booking_id`, `status`, `version`) |
+| `driver.booking_closed`, `driver.charge_before_session`, `driver.charge_after_session` | `COW_BOOKING` | one Driver: the booking closed after charging or the van was freed without "cable stowed"; enter the van charge before or after charging (`booking_id`, `offer_id`) |
+| `cow.booking_fault_closed`, `cow.van_moved_early` | `COW_BOOKING` | staff-only: a booking closed on the operator's side after charging; the van left the place before "cable stowed" (`booking_id`, `status`) |
 
 On the Driver stream, a Driver message meant as a push message
 (`driver.duty_ended`, `driver.duty_ending_soon`, `driver.account_*`,
 `driver.unit_assigned`, `driver.unit_unassigned`, `driver.unit_changed`,
 `driver.charge_reminder`, `driver.location_reminder`, `driver.roaming_offer`,
-`driver.roaming_offer_withdrawn`, `driver.booking_cancelled`) is followed by a
+`driver.roaming_offer_withdrawn`, `driver.booking_cancelled`,
+`driver.charge_before_session`, `driver.charge_after_session`) is followed by a
 second frame `event: push` with the same `id`; its data is
 `{event_id, type, title, body, resource_type, resource_id, data}` with a
 short English title and line. Nothing extra is stored: replay from
 `Last-Event-ID` repeats both frames. The User App general feed does the same
-for `cow.booking_accepted`, `cow.booking_declined` and
-`cow.booking_driver_cancelled`. Office streams never carry `push` frames.
+for `cow.booking_accepted`, `cow.booking_declined`,
+`cow.booking_driver_cancelled` and `cow.booking_charging_changed`. Office streams never carry `push` frames.
 
 Every Driver-scoped CoW record's `data` carries `driver_id` (and `unit_id`
 for Unit records), because the Driver scope itself is not serialized.

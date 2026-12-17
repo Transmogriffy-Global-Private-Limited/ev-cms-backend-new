@@ -135,6 +135,7 @@ type bookingFacts struct {
 	FeeSlabOrdinal  *int             `gorm:"column:fee_slab_ordinal"`
 	FeeRoadMeters   *int             `gorm:"column:fee_road_meters"`
 	FeeWithoutMaps  bool             `gorm:"column:fee_without_maps"`
+	BilledWh        *int64           `gorm:"column:billed_wh"`
 	VehicleSnapshot models.JSONB     `gorm:"column:vehicle_snapshot;type:jsonb"`
 	AddressSnapshot models.JSONB     `gorm:"column:address_snapshot;type:jsonb"`
 }
@@ -143,6 +144,7 @@ type servedVanFacts struct {
 	UnitID        uuid.UUID       `gorm:"column:unit_id"`
 	VisitFees     decimal.Decimal `gorm:"column:visit_fees"`
 	MinimumCharge decimal.Decimal `gorm:"column:minimum_charge"`
+	PricePerKWh   decimal.Decimal `gorm:"column:price_per_kwh"`
 	QuoteSnapshot models.JSONB    `gorm:"column:quote_snapshot;type:jsonb"`
 }
 
@@ -191,7 +193,7 @@ func (service *Service) EnsureBookingInvoice(ctx context.Context, bookingID uuid
 	return service.database.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var facts []bookingFacts
 		if err := tx.Raw(`SELECT id, cpo_id, customer_id, zone_id, created_at, closed_at, bill_status, bill_reason, bill_base, bill_gst_percent,
-                bill_gst, bill_total, billed_at, fee_slab_ordinal, fee_road_meters, fee_without_maps, vehicle_snapshot, address_snapshot
+                bill_gst, bill_total, billed_at, fee_slab_ordinal, fee_road_meters, fee_without_maps, billed_wh, vehicle_snapshot, address_snapshot
             FROM cow_roaming_bookings WHERE id = ? FOR UPDATE`, bookingID).Scan(&facts).Error; err != nil {
 			return err
 		}
@@ -223,7 +225,7 @@ func (service *Service) EnsureBookingInvoice(ctx context.Context, bookingID uuid
 			return fmt.Errorf("load CPO settings: %w", err)
 		}
 		var vans []servedVanFacts
-		if err := tx.Raw(`SELECT unit_id, visit_fees, minimum_charge, quote_snapshot FROM cow_roaming_booking_vans
+		if err := tx.Raw(`SELECT unit_id, visit_fees, minimum_charge, price_per_kwh, quote_snapshot FROM cow_roaming_booking_vans
             WHERE cpo_id = ? AND booking_id = ? AND responded_at IS NOT NULL AND state IN ('ACCEPTED', 'ENDED')
             ORDER BY responded_at DESC, id DESC LIMIT 1`, booking.CPOID, booking.ID).Scan(&vans).Error; err != nil {
 			return fmt.Errorf("load served van: %w", err)
@@ -306,6 +308,10 @@ func bookingOutcome(reason string) (title, basis string) {
 		return "Customer not available at the van", "Slab minimum charge"
 	case "CANNOT_CHARGE":
 		return "Car could not be charged (customer side)", "Slab minimum charge"
+	case "CHARGED":
+		return "Charging at your place", "Energy delivered"
+	case "CHARGED_FAULT":
+		return "Charging at your place (ended on our side, minimum charge waived)", "Energy delivered"
 	default:
 		return "Van booking", "Charge"
 	}
@@ -351,6 +357,10 @@ func buildBookingSnapshot(invoiceID uuid.UUID, booking bookingFacts, customer mo
 			}
 		}
 	}
+	if reason := *booking.BillReason; (reason == "CHARGED" || reason == "CHARGED_FAULT") && len(vans) == 1 {
+		snapshot.Lines = chargedLines(reason, base, vans[0], booking.BilledWh)
+		return snapshot
+	}
 	feeBasis := basis
 	if booking.FeeSlabOrdinal != nil {
 		feeBasis = fmt.Sprintf("%s, slab %d", basis, *booking.FeeSlabOrdinal)
@@ -366,6 +376,30 @@ func buildBookingSnapshot(invoiceID uuid.UUID, booking bookingFacts, customer mo
 		snapshot.Lines = append(snapshot.Lines, bookingLine{Description: "Visit fees", Basis: "Zone visit fees", Amount: visit.StringFixed(2)})
 	}
 	return snapshot
+}
+
+// chargedLines is a charged booking's lines (rules 15 and 17): the visit
+// fees, then the energy at the frozen price; on the customer's side the slab
+// minimum replaces the energy when it is larger.
+func chargedLines(reason string, base decimal.Decimal, van servedVanFacts, billedWh *int64) []bookingLine {
+	var wh int64
+	if billedWh != nil {
+		wh = *billedWh
+	}
+	kwh := decimal.NewFromInt(wh).Div(decimal.NewFromInt(1000))
+	visit := decimal.Min(van.VisitFees, base)
+	lines := []bookingLine{}
+	if visit.IsPositive() {
+		lines = append(lines, bookingLine{Description: "Visit fees", Basis: "Zone visit fees", Amount: visit.StringFixed(2)})
+	}
+	rest := base.Sub(visit)
+	energy := van.PricePerKWh.Mul(kwh).Round(2)
+	basis := fmt.Sprintf("%s kWh at %s per kWh", kwh.StringFixed(3), van.PricePerKWh.StringFixed(2))
+	if reason == "CHARGED" && rest.GreaterThan(energy) {
+		lines = append(lines, bookingLine{Description: "Minimum charge", Basis: "Slab minimum charge (energy " + basis + " came to less)", Amount: rest.StringFixed(2)})
+		return lines
+	}
+	return append(lines, bookingLine{Description: "Energy delivered", Basis: basis, Amount: rest.StringFixed(2)})
 }
 
 // bookingChargeRows is the charges table: fee lines, the GST split and the

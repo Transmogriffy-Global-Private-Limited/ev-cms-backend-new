@@ -4,9 +4,10 @@ A customer books a CoW van to come to their car (ROAMING). This contract
 covers the van list with prices, the booking request to one or several vans,
 the Driver's answer, the trip (set off, arrival, no-show wait), every cancel
 with its fee, "cannot charge", the money close for bookings that end without
-charging (one debit, one invoice), the booking history and the timers. The
-code check at the van, charging under a booking, the close after charging and
-the office tools are not built yet. Rules:
+charging (one debit, one invoice), the booking history and the timers, and
+charging under a booking: the code check at the van, Driver start, stop,
+finish and "cable stowed", restarts and the close after charging. The office
+tools are not built yet. Rules:
 ADR 0018 (`decisions/0018-cow-roaming-rules.md`). Every route needs the CPO
 CoW grant; the canonical shapes are in the OpenAPI (tags `App User CoW Van
 Booking` and `CoW Driver Van Booking`).
@@ -31,6 +32,10 @@ Booking` and `CoW Driver Van Booking`).
 | `POST /api/v1/driver/roaming/bookings/{booking_id}/arrived` | Driver | Starts the no-show wait; needs the tap and a fresh position inside the geofence (rule 12). |
 | `POST /api/v1/driver/roaming/bookings/{booking_id}/no-show` | Driver | Only the Driver at the place can say the customer did not come, after the CPO's wait (rule 13). |
 | `POST /api/v1/driver/roaming/bookings/{booking_id}/cannot-charge` | Driver | The reason decides the door fee or nothing (rule 13). |
+| `POST /api/v1/driver/roaming/bookings/{booking_id}/start` | Driver | The only way to charge under a booking: the Driver at the van starts it, and the customer's code proves the customer is there. The customer's own start route refuses while a booking is open. |
+| `POST /api/v1/driver/roaming/bookings/{booking_id}/stop` | Driver | The Driver's stop with a reason; the reason decides who pays the minimum. The customer's stop route cannot carry it. |
+| `POST /api/v1/driver/roaming/bookings/{booking_id}/finish` | Driver | Ends the booking between charges at once; without it the booking waits out the 10-minute restart window. |
+| `POST /api/v1/driver/roaming/bookings/{booking_id}/cable-stowed` | Driver | Frees the van after the close; only the Driver knows the cable is packed. |
 
 Customer routes need the customer `Bearer` and `X-CPO-App-ID`; Driver routes
 the Driver `Bearer` and `X-CPO-App-ID`. Errors use the usual
@@ -148,7 +153,8 @@ OpenAPI.
   office (`cow.booking_problem`). Closes as FAILED with `cannot_charge_reason`.
 - Give-back: allowed while ACCEPTED, EN_ROUTE or ARRIVED; free, no Driver
   penalty, customer back at the van list (`cow.booking_driver_cancelled`).
-- The 6-digit code shows to the customer from accept until charging ends.
+- The 6-digit code shows to the customer from accept until the booking
+  closes; only the first start needs it.
 - Policy values (wait, geofence, both visit-fee flags), the slab list and the
   GST split are frozen into the van's quote at the tap; a booking made before
   this release falls back to the live Roaming policy and the priced sheet
@@ -188,6 +194,52 @@ GST.
   `cow.booking_changed`. The customer wallet list shows `roaming_booking_id`
   on the booking debit only.
 
+## Charging under a booking (rules 14 to 17)
+
+- Start (ARRIVED, or CHARGING between charges): the Driver on shift sends a
+  connector of the van's charger (`job.charging.connectors`, `fits_car`
+  compares with the car) and, for the first start, the customer's `code`.
+  5 wrong codes lock it for 10 minutes (`code_locked_until`). The start is
+  the normal charging start (HAL unchanged) recorded as a `COW_ZONE` start
+  with the booking id; it takes no wallet hold of its own and is capped at
+  the energy the booking still covers (`energy_left_wh`). The booking becomes
+  CHARGING. If the van battery reading is older than 30 minutes the Driver
+  gets `driver.charge_before_session` (never a blocker).
+- One charge at a time: a tap while a start is on its way answers 200;
+  `409 charge_starting` where the start must finish first.
+- The customer stops with the app's normal stop route and
+  `charging.running.session_id` (`allowed_actions` has `stop_charge`).
+- Who stopped decides the bill (the first stop counts, no restart after any
+  stop):
+
+| How charging ended | Bill before GST |
+|---|---|
+| Customer stop, energy cap reached, Driver stop `CUSTOMER_ASKED`, finish `DONE`, unplug and no restart in 10 minutes, cancel between charges | F + the larger of M and the energy |
+| Driver stop `CHARGER_FAULT`, `VAN_BATTERY_LOW`, `SAFETY`, `OTHER` (note); office close; finish `VAN_BATTERY_EMPTY`, `CHARGER_FAULT`; charger fault or silent auto-close and no restart in 10 minutes | F + the energy (M waived); nothing when no energy |
+| 3 starts that never became a charge | as the line above (nothing when no energy) |
+
+- Restart window: after an unplug (`EVDisconnected`, `Local`) or a fault the
+  booking stays CHARGING with `charging.restart_until` 10 minutes ahead; a
+  restart needs no code. Once the booking's energy is used up it closes at
+  once.
+- A first start that never became a charge returns the booking to ARRIVED
+  (code needed again); the 3rd closes it as FAILED (`FAILED_STARTS`).
+- Cancel: refused while a charge runs or starts (`409 charge_running`);
+  between charges `cancel_fee` is the normal close and the cancel bills it.
+- Finish (between charges, after at least one charge): `409 nothing_charged`
+  with no charge (use cannot-charge).
+- Close: one wallet debit and one invoice (visit fees line, then the energy
+  at the frozen price, or the slab minimum when larger on the customer's
+  side). Status COMPLETED (FAILED when nothing to pay). Above the hold the
+  rule 19 meter check caps the energy and the office is told.
+- After the close the Driver's job stays (`job.closed_at`) until "cable
+  stowed"; the van stays busy. Without the tap the van is freed 15 minutes
+  after the close (`job.charging.freed_at`); the Driver gets
+  `driver.booking_closed` and the office `cow.booking_problem`.
+- A charger reading that arrives after the bill is its own wallet debit with
+  the booking id, worked out with the booking's price and the meter check;
+  the invoice stays as issued; a lower reading is not refunded.
+
 ## Live messages
 
 Customer feed `GET /api/v1/app/operations/realtime/stream` (only this
@@ -211,4 +263,13 @@ and `cow.booking_closed`, each followed by a `push` frame.
 Office (CPO staff stream): `cow.booking_offer_changed` (any booking change),
 `cow.booking_abandoned` and `cow.booking_problem` (no tap 30 minutes after the
 no-show wait, an operator-side "cannot charge", an en-route fee billed
-without maps).
+without maps, a charge capped by the meter check, a van freed without "cable
+stowed").
+
+Charging (3b): customer `cow.booking_charging_changed` (start, stop, restart
+window, back at the door; with a `push` frame); Driver
+`driver.charge_before_session` and `driver.charge_after_session` (enter the
+van charge; `push`), `driver.booking_closed` (the booking closed after
+charging, or the van was freed); office `cow.booking_fault_closed` (closed on
+the operator's side, not by the office itself) and `cow.van_moved_early`
+(once, the van left the place before "cable stowed").

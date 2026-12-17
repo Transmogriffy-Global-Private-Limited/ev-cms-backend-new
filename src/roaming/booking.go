@@ -364,7 +364,10 @@ func saveBooking(tx *gorm.DB, booking *bookingRow, now time.Time) error {
 		"bill_base": booking.BillBase, "bill_gst_percent": booking.BillGSTPercent, "bill_gst": booking.BillGST, "bill_total": booking.BillTotal,
 		"billed_wh": booking.BilledWh, "billed_at": booking.BilledAt, "fee_slab_ordinal": booking.FeeSlabOrdinal, "fee_road_meters": booking.FeeRoadMeters,
 		"fee_without_maps": booking.FeeWithoutMaps, "bill_next_try_at": booking.BillNextTryAt, "bill_retry_until": booking.BillRetryUntil,
-		"wallet_transaction_id": booking.WalletTransactionID, "version": booking.Version, "updated_at": now,
+		"wallet_transaction_id": booking.WalletTransactionID, "code_failed_attempts": booking.CodeFailedAttempts,
+		"code_locked_until": booking.CodeLockedUntil, "restart_until": booking.RestartUntil, "failed_starts": booking.FailedStarts,
+		"stopped_by": booking.StoppedBy, "stop_reason": booking.StopReason, "stop_note": booking.StopNote,
+		"version": booking.Version, "updated_at": now,
 	})
 	if result.Error != nil {
 		return fmt.Errorf("save booking: %w", result.Error)
@@ -640,11 +643,12 @@ func triedVans(tx *gorm.DB, booking bookingRow) (map[uuid.UUID]bool, error) {
 	return result, nil
 }
 
-// cancellable: the customer may cancel until charging starts (before set
-// off free; on the way and at the door with a fee, rules 10 to 13).
+// cancellable: the customer may cancel before set off (free), on the way
+// and at the door (a fee, rules 10 to 13) and between charges (the normal
+// close after charging; refused while a charge runs).
 func cancellable(status string) bool {
 	switch status {
-	case StatusPicking, StatusOffered, StatusAccepted, StatusEnRoute, StatusArrived:
+	case StatusPicking, StatusOffered, StatusAccepted, StatusEnRoute, StatusArrived, StatusCharging:
 		return true
 	}
 	return false
