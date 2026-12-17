@@ -106,9 +106,12 @@ the smallest change that keeps existing behaviour working.
    with prices, a request to one or several vans, the Driver's accept,
    decline and give-back, free cancel, the 2-minute offer timeout and
    10-minute idle close (worker `roaming-booking-due`), booking messages on
-   the customer feed and Driver stream and the accepted van's position.
-   Still to build: setting off, arrival, the code check at the van, charging
-   under a booking, paid cancels and no-show, the close and the office tools.
+   the customer feed and Driver stream and the accepted van's position; the
+   trip and money close without charging (migration `000105`): set off,
+   arrival and the no-show wait, paid cancels, no-show, "cannot charge", one
+   debit and one invoice per paid booking, booking history. Still to build:
+   the code check at the van, charging under a booking, the close after
+   charging and the office tools.
    Prerequisites: maps provider pick (the real adapter; the plug, caps,
    counters and alert exist), Driver notifications (rule 31;
    `plans/cow-notifications.md`: event scope, notification core, Driver live

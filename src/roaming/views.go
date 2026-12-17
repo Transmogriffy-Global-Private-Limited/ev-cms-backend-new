@@ -64,7 +64,36 @@ type BookingVan struct {
 	RoadKM      *string    `json:"road_km"`
 	MinutesAway *int       `json:"minutes_away"`
 	Quote       OfferQuote `json:"quote"`
-	Position    *Position  `json:"position"`
+	// Position is the van's latest place, until it arrives.
+	Position     *Position  `json:"position"`
+	DispatchedAt *time.Time `json:"dispatched_at"`
+	ArrivedAt    *time.Time `json:"arrived_at"`
+}
+
+// BillView is what a closed booking billed (rules 17 to 20).
+type BillView struct {
+	// Status: PENDING (the fee of a cancel on the way is still being worked
+	// out), BILLED (paid from the wallet) or FREE (nothing to pay).
+	Status string `json:"status"`
+	// Reason: EN_ROUTE_CANCEL, DOOR_CANCEL, NO_SHOW, CANNOT_CHARGE or FREE.
+	Reason   string     `json:"reason"`
+	Amount   *Amount    `json:"amount"`
+	BilledAt *time.Time `json:"billed_at"`
+	// RoadKM is the road the van drove before an en-route cancel, when the
+	// maps company allows keeping it.
+	RoadKM *string `json:"road_km"`
+	// WithoutMaps: the road distance could not be looked up, so the first
+	// slab was billed (0 km proven).
+	WithoutMaps bool `json:"without_maps"`
+	// Invoice: READY (download it), PREPARING or UNAVAILABLE; null when
+	// nothing was paid.
+	Invoice *InvoiceRef `json:"invoice"`
+}
+
+// InvoiceRef is the booking's invoice state.
+type InvoiceRef struct {
+	Status string  `json:"status"`
+	Number *string `json:"number"`
 }
 
 // CarRef is what the booking copied of the car.
@@ -112,7 +141,14 @@ type BookingView struct {
 	Hold            HoldView       `json:"hold"`
 	PickBy          *time.Time     `json:"pick_by"`
 	AllowedActions  []string       `json:"allowed_actions"`
-	CancelFee       string         `json:"cancel_fee"`
+	// CancelFee is what a cancel costs now, GST included. On the way it is
+	// the most it can cost (CancelFeeIsMax); the bill may be lower.
+	CancelFee      string `json:"cancel_fee"`
+	CancelFeeIsMax bool   `json:"cancel_fee_is_max"`
+	// WaitEndsAt: at the door, when the Driver may mark a no-show.
+	WaitEndsAt         *time.Time `json:"wait_ends_at"`
+	CannotChargeReason *string    `json:"cannot_charge_reason"`
+	Bill               *BillView  `json:"bill"`
 }
 
 // CurrentBookingView is GET .../bookings/current.
@@ -281,12 +317,23 @@ func (service *Service) bookingView(tx *gorm.DB, booking bookingRow) (BookingVie
 		if accepted.Driver, err = driverRef(tx, booking.CPOID, van.DriverID); err != nil {
 			return view, err
 		}
-		if accepted.Position, err = vanPosition(tx, booking.CPOID, van.UnitID); err != nil {
-			return view, err
+		accepted.DispatchedAt, accepted.ArrivedAt = van.DispatchedAt, van.ArrivedAt
+		if van.ArrivedAt == nil {
+			if accepted.Position, err = vanPosition(tx, booking.CPOID, van.UnitID); err != nil {
+				return view, err
+			}
+		}
+		if booking.Status == StatusArrived && van.ArrivedAt != nil {
+			t, err := vanTerms(tx, booking, van)
+			if err != nil {
+				return view, err
+			}
+			ends := van.ArrivedAt.Add(time.Duration(t.waitMinutes) * time.Minute).UTC()
+			view.WaitEndsAt = &ends
 		}
 		view.Van = &accepted
 	}
-	if booking.open() && booking.Status == StatusAccepted {
+	if booking.open() && codeShown(booking.Status) {
 		if view.Code, err = service.openCode(booking); err != nil {
 			return view, err
 		}
@@ -307,9 +354,72 @@ func (service *Service) bookingView(tx *gorm.DB, booking bookingRow) (BookingVie
 		if cancellable(booking.Status) {
 			view.AllowedActions = append(view.AllowedActions, ActionCancel)
 		}
+		fee, err := cancelFee(tx, booking)
+		if err != nil {
+			return view, err
+		}
+		view.CancelFee, view.CancelFeeIsMax = fixed(fee, 2), booking.Status == StatusEnRoute
+	}
+	view.CannotChargeReason = booking.CannotChargeReason
+	if view.Bill, err = billView(tx, booking); err != nil {
+		return view, err
 	}
 	return view, nil
 }
+
+// codeShown: the customer sees the 6-digit code from accept until charging
+// ends (the Driver asks for it at the van).
+func codeShown(status string) bool {
+	return status == StatusAccepted || status == StatusEnRoute || status == StatusArrived || status == StatusCharging
+}
+
+func billView(tx *gorm.DB, booking bookingRow) (*BillView, error) {
+	if booking.BillStatus == nil {
+		return nil, nil
+	}
+	view := &BillView{Status: *booking.BillStatus, BilledAt: booking.BilledAt, WithoutMaps: booking.FeeWithoutMaps}
+	if booking.BillReason != nil {
+		view.Reason = *booking.BillReason
+	}
+	if booking.BillTotal != nil && booking.BillBase != nil && booking.BillGST != nil && booking.BillGSTPercent != nil {
+		amount := amountView(*booking.BillBase, *booking.BillGST, *booking.BillGSTPercent)
+		view.Amount = &amount
+	}
+	if booking.FeeRoadMeters != nil {
+		km := kmText(*booking.FeeRoadMeters)
+		view.RoadKM = &km
+	}
+	if *booking.BillStatus != BillBilled {
+		return view, nil
+	}
+	var rows []struct {
+		Status string `gorm:"column:generation_status"`
+		Number string `gorm:"column:invoice_number"`
+	}
+	if err := tx.Raw(`SELECT generation_status, invoice_number FROM cow_roaming_booking_invoices WHERE cpo_id = ? AND booking_id = ?`,
+		booking.CPOID, booking.ID).Scan(&rows).Error; err != nil {
+		return nil, fmt.Errorf("load booking invoice: %w", err)
+	}
+	view.Invoice = &InvoiceRef{Status: InvoicePreparing}
+	if len(rows) == 1 {
+		number := rows[0].Number
+		view.Invoice.Number = &number
+		switch rows[0].Status {
+		case "READY":
+			view.Invoice.Status = InvoiceReady
+		case "FAILED", "CORRUPT":
+			view.Invoice.Status = InvoiceUnavailable
+		}
+	}
+	return view, nil
+}
+
+// Booking invoice states shown to the customer.
+const (
+	InvoiceReady       = "READY"
+	InvoicePreparing   = "PREPARING"
+	InvoiceUnavailable = "UNAVAILABLE"
+)
 
 // GetBooking is one of the customer's bookings, open or closed.
 func (service *Service) GetBooking(ctx context.Context, principal customerauth.Principal, bookingID uuid.UUID) (BookingView, error) {

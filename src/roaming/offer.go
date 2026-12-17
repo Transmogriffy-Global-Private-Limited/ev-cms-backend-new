@@ -77,6 +77,12 @@ type DriverJob struct {
 	RoadKM      *string     `json:"road_km"`
 	MinutesAway *int        `json:"minutes_away"`
 	Quote       DriverQuote `json:"quote"`
+	// Trip (3b): set off and arrival times, when a no-show may be marked,
+	// and what the Driver may do now.
+	DispatchedAt   *time.Time `json:"dispatched_at"`
+	ArrivedAt      *time.Time `json:"arrived_at"`
+	WaitEndsAt     *time.Time `json:"wait_ends_at"`
+	AllowedActions []string   `json:"allowed_actions"`
 }
 
 // DriverCurrentView is GET /api/v1/driver/roaming/current.
@@ -144,6 +150,16 @@ func (service *Service) driverCurrent(tx *gorm.DB, principal driverauth.Principa
 				City: address.City, PostalCode: address.PostalCode, Latitude: booking.ServiceLatitude, Longitude: booking.ServiceLongitude}}
 		if van.RespondedAt != nil {
 			job.AcceptedAt = van.RespondedAt.UTC()
+		}
+		job.DispatchedAt, job.ArrivedAt = van.DispatchedAt, van.ArrivedAt
+		job.AllowedActions = driverActions(booking.Status)
+		if booking.Status == StatusArrived && van.ArrivedAt != nil {
+			t, err := vanTerms(tx, booking, van)
+			if err != nil {
+				return view, err
+			}
+			ends := van.ArrivedAt.Add(time.Duration(t.waitMinutes) * time.Minute).UTC()
+			job.WaitEndsAt = &ends
 		}
 		var customers []struct {
 			FullName string  `gorm:"column:full_name"`
@@ -368,8 +384,9 @@ func (service *Service) afterOfferEnded(tx *gorm.DB, booking *bookingRow, outcom
 	return service.tellOffice(tx, *booking, notify.OfficeBookingOfferChanged)
 }
 
-// ReleaseBooking is the Driver giving an accepted booking back before
-// setting off (A8): free for both sides; the customer is back at the list.
+// ReleaseBooking is the Driver giving an accepted booking back, any time
+// before charging starts: on the way and at the door too (decision Q5). Free
+// for the customer, no Driver penalty; the customer is back at the van list.
 func (service *Service) ReleaseBooking(ctx context.Context, principal driverauth.Principal, bookingID uuid.UUID) (DriverCurrentView, error) {
 	ctx = requireContext(ctx)
 	now := service.now()
@@ -401,7 +418,7 @@ func (service *Service) ReleaseBooking(ctx context.Context, principal driverauth
 			}
 			return errActionNotAllowed
 		}
-		if !booking.open() || booking.Status != StatusAccepted {
+		if !booking.open() || !releasable(booking.Status) {
 			return errActionNotAllowed
 		}
 		if err := service.releaseAccepted(tx, &booking, van, OutcomeDriverReleased, now); err != nil {
@@ -426,4 +443,22 @@ func (service *Service) releaseAccepted(tx *gorm.DB, booking *bookingRow, van va
 		return err
 	}
 	return service.tellOffice(tx, *booking, notify.OfficeBookingOfferChanged)
+}
+
+// releasable: the Driver may give the booking back until charging starts.
+func releasable(status string) bool {
+	return status == StatusAccepted || status == StatusEnRoute || status == StatusArrived
+}
+
+// driverActions is what the Driver may do in a booking status.
+func driverActions(status string) []string {
+	switch status {
+	case StatusAccepted:
+		return []string{DriverSetOff, DriverRelease}
+	case StatusEnRoute:
+		return []string{DriverArrived, DriverRelease}
+	case StatusArrived:
+		return []string{DriverNoShow, DriverCannotCharge, DriverRelease}
+	}
+	return []string{}
 }

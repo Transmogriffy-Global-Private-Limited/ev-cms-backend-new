@@ -651,21 +651,23 @@ func (HALConnectorRuntime) TableName() string {
 }
 
 type WalletTransaction struct {
-	ID              uuid.UUID                       `gorm:"type:uuid;primaryKey;default:gen_random_uuid()" json:"id"`
-	CPOID           uuid.UUID                       `gorm:"type:uuid;not null;index" json:"cpo_id"`
-	WalletID        uuid.UUID                       `gorm:"type:uuid;not null;index" json:"wallet_id"`
-	Wallet          Wallet                          `gorm:"foreignKey:WalletID;constraint:OnUpdate:CASCADE,OnDelete:RESTRICT" json:"wallet,omitempty"`
-	SessionID       *uuid.UUID                      `gorm:"type:uuid;index" json:"session_id,omitempty"`
-	Session         *ChargingSession                `gorm:"foreignKey:SessionID;constraint:OnUpdate:CASCADE,OnDelete:RESTRICT" json:"session,omitempty"`
-	RechargeOrderID *uuid.UUID                      `gorm:"type:uuid;index" json:"recharge_order_id,omitempty"`
-	RechargeOrder   *WalletRechargeOrder            `gorm:"foreignKey:RechargeOrderID;constraint:OnUpdate:CASCADE,OnDelete:RESTRICT" json:"recharge_order,omitempty"`
-	Amount          decimal.Decimal                 `gorm:"type:numeric(14,2);not null" json:"amount"`
-	TransactionType constants.WalletTransactionType `gorm:"type:varchar(20);not null" json:"transaction_type"`
-	Description     string                          `gorm:"type:varchar(255);not null;default:''" json:"description"`
-	IdempotencyKey  *string                         `gorm:"type:varchar(100)" json:"idempotency_key,omitempty"`
-	Status          constants.FinancialStatus       `gorm:"type:varchar(20);not null;default:'PENDING'" json:"status"`
-	CreatedAt       time.Time                       `gorm:"not null" json:"created_at"`
-	UpdatedAt       time.Time                       `gorm:"not null" json:"updated_at"`
+	ID              uuid.UUID        `gorm:"type:uuid;primaryKey;default:gen_random_uuid()" json:"id"`
+	CPOID           uuid.UUID        `gorm:"type:uuid;not null;index" json:"cpo_id"`
+	WalletID        uuid.UUID        `gorm:"type:uuid;not null;index" json:"wallet_id"`
+	Wallet          Wallet           `gorm:"foreignKey:WalletID;constraint:OnUpdate:CASCADE,OnDelete:RESTRICT" json:"wallet,omitempty"`
+	SessionID       *uuid.UUID       `gorm:"type:uuid;index" json:"session_id,omitempty"`
+	Session         *ChargingSession `gorm:"foreignKey:SessionID;constraint:OnUpdate:CASCADE,OnDelete:RESTRICT" json:"session,omitempty"`
+	RechargeOrderID *uuid.UUID       `gorm:"type:uuid;index" json:"recharge_order_id,omitempty"`
+	// RoamingBookingID: a CoW van booking's debit (000105).
+	RoamingBookingID *uuid.UUID                      `gorm:"type:uuid" json:"roaming_booking_id,omitempty"`
+	RechargeOrder    *WalletRechargeOrder            `gorm:"foreignKey:RechargeOrderID;constraint:OnUpdate:CASCADE,OnDelete:RESTRICT" json:"recharge_order,omitempty"`
+	Amount           decimal.Decimal                 `gorm:"type:numeric(14,2);not null" json:"amount"`
+	TransactionType  constants.WalletTransactionType `gorm:"type:varchar(20);not null" json:"transaction_type"`
+	Description      string                          `gorm:"type:varchar(255);not null;default:''" json:"description"`
+	IdempotencyKey   *string                         `gorm:"type:varchar(100)" json:"idempotency_key,omitempty"`
+	Status           constants.FinancialStatus       `gorm:"type:varchar(20);not null;default:'PENDING'" json:"status"`
+	CreatedAt        time.Time                       `gorm:"not null" json:"created_at"`
+	UpdatedAt        time.Time                       `gorm:"not null" json:"updated_at"`
 }
 
 type Payment struct {

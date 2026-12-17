@@ -255,6 +255,17 @@ means no diagnostic evidence is retained, not a session error.
   customer after accept ("read this code to your Driver"). On `409
   quote_changed`, `van_just_taken` or `search_expired` search again; on `409
   wallet_top_up_needed` offer a top-up. Show prices as "total (base + GST%)".
+  Cancel after the van set off costs money: show `cancel_fee` ("up to" when
+  `cancel_fee_is_max`) and, when it is above 0.00, send it back as
+  `accept_fee`. On `409 cancel_fee_changed` read the booking again, show the
+  new fee and ask the customer again; never retry by yourself. After close,
+  show `bill` (total, base, GST; PENDING means "working out the fee", a
+  minute or so); download the invoice from
+  `GET /api/v1/app/cow/roaming/bookings/{booking_id}/invoice` when
+  `bill.invoice.status` is READY (`409 invoice_pending` before). Past
+  bookings: `GET /api/v1/app/cow/roaming/bookings` (20 a page, cursor
+  `before` + `before_id`). Wallet history rows of a booking carry
+  `roaming_booking_id`.
 - CoW Driver app van booking: on `driver.roaming_offer` (and on start, resume
   and stream reconnect) read `GET /api/v1/driver/roaming/current` and show the
   request with a 2-minute countdown to `expires_at`; accept or decline
@@ -262,7 +273,13 @@ means no diagnostic evidence is retained, not a session error.
   gone (timed out, withdrawn or another van took it). After accepting, the
   `job` shows the address, pin and customer phone; give it back with
   `POST /api/v1/driver/roaming/bookings/{booking_id}/release` if the Driver
-  cannot come. Keep posting GPS: the customer sees the van move.
+  cannot come (allowed until charging starts: on the way and at the door
+  too). Keep posting GPS: the customer sees the van move. Offer the buttons
+  in `job.allowed_actions`: `set_off`, `arrived`, `no_show` (enable it from
+  `wait_ends_at`), `cannot_charge` (pick a reason), `release`. Send the
+  phone's `position` with set-off, arrived and no-show; on `409
+  van_location_needed` ask the Driver to turn on location, on `409
+  not_at_place` say they are not at the pin yet.
 - CoW Driver app sign-in: there is no signup and no application screen; CPO
   staff create the Driver. First sign-in (and every forgotten password):
   `POST /api/v1/driver/auth/password/forgot` `{email}` (always 202, no

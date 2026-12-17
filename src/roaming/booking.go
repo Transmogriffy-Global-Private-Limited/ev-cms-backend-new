@@ -37,8 +37,11 @@ type PickRequest struct {
 }
 
 // CancelRequest is POST /api/v1/app/cow/roaming/bookings/{id}/cancel.
+// AcceptFee is the cancel fee the app showed (total with GST); it must be
+// sent, and equal the fee now, whenever cancelling costs money (decision Q13).
 type CancelRequest struct {
-	Version int64 `json:"version"`
+	Version   int64   `json:"version"`
+	AcceptFee *string `json:"accept_fee,omitempty"`
 }
 
 const (
@@ -304,6 +307,26 @@ func quoteSnapshot(zone ServiceZone, van PricedVan) models.JSONB {
 	if quote.SlabToMeters != nil {
 		snapshot["slab_to_meters"] = *quote.SlabToMeters
 	}
+	// Frozen for the trip and the close (3b): every slab of the sheet (the
+	// en-route fee prices the km really driven), the GST split for the
+	// invoice and the Roaming policy values the fees and no-show use.
+	slabs := make([]any, 0, len(zone.Price.Slabs))
+	for _, slab := range zone.Price.Slabs {
+		entry := map[string]any{"from_meters": slab.FromMeters, "minimum_charge": slab.MinimumCharge.String()}
+		if slab.ToMeters != nil {
+			entry["to_meters"] = *slab.ToMeters
+		}
+		slabs = append(slabs, entry)
+	}
+	snapshot["slabs"] = slabs
+	snapshot["cgst_rate"] = zone.Price.GST.CGSTRate.String()
+	snapshot["sgst_rate"] = zone.Price.GST.SGSTRate.String()
+	snapshot["igst_rate"] = zone.Price.GST.IGSTRate.String()
+	snapshot["policy_version"] = zone.Policy.Version
+	snapshot["no_show_wait_minutes"] = zone.Policy.NoShowWaitMinutes
+	snapshot["arrival_geofence_meters"] = zone.Policy.ArrivalGeofenceMeters
+	snapshot["en_route_cancel_charges_visit_fees"] = zone.Policy.EnRouteCancelChargesVisitFees
+	snapshot["no_show_charges_visit_fees"] = zone.Policy.NoShowChargesVisitFees
 	if zone.Settings.CPOSettingsVersion != nil {
 		snapshot["cpo_settings_version"] = *zone.Settings.CPOSettingsVersion
 	}
@@ -336,7 +359,12 @@ func saveBooking(tx *gorm.DB, booking *bookingRow, now time.Time) error {
 	result := tx.Model(&bookingRow{}).Where("id = ? AND version = ?", booking.ID, booking.Version-1).Updates(map[string]any{
 		"status": booking.Status, "status_changed_at": booking.StatusChangedAt, "due_at": booking.DueAt, "closed_at": booking.ClosedAt,
 		"close_reason": booking.CloseReason, "last_outcome": booking.LastOutcome, "code_ciphertext": booking.CodeCiphertext,
-		"code_key_id": booking.CodeKeyID, "version": booking.Version, "updated_at": now,
+		"code_key_id": booking.CodeKeyID, "waiting_told_at": booking.WaitingToldAt, "stuck_told_at": booking.StuckToldAt,
+		"cannot_charge_reason": booking.CannotChargeReason, "bill_status": booking.BillStatus, "bill_reason": booking.BillReason,
+		"bill_base": booking.BillBase, "bill_gst_percent": booking.BillGSTPercent, "bill_gst": booking.BillGST, "bill_total": booking.BillTotal,
+		"billed_wh": booking.BilledWh, "billed_at": booking.BilledAt, "fee_slab_ordinal": booking.FeeSlabOrdinal, "fee_road_meters": booking.FeeRoadMeters,
+		"fee_without_maps": booking.FeeWithoutMaps, "bill_next_try_at": booking.BillNextTryAt, "bill_retry_until": booking.BillRetryUntil,
+		"wallet_transaction_id": booking.WalletTransactionID, "version": booking.Version, "updated_at": now,
 	})
 	if result.Error != nil {
 		return fmt.Errorf("save booking: %w", result.Error)
@@ -612,70 +640,14 @@ func triedVans(tx *gorm.DB, booking bookingRow) (map[uuid.UUID]bool, error) {
 	return result, nil
 }
 
-// CancelBooking is the customer's cancel. Free in this step (no van has set
-// off yet).
-func (service *Service) CancelBooking(ctx context.Context, principal customerauth.Principal, bookingID uuid.UUID, request CancelRequest) (BookingView, error) {
-	ctx = requireContext(ctx)
-	if request.Version <= 0 {
-		return BookingView{}, errVersionRequired
-	}
-	now := service.now()
-	err := service.database.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := lockCPO(tx, principal.CPOID); err != nil {
-			return err
-		}
-		booking, err := service.loadCustomerBooking(tx, principal, bookingID, true)
-		if err != nil {
-			return err
-		}
-		if booking.Status == StatusCancelled && booking.CloseReason != nil && *booking.CloseReason == CloseCustomerCancelled {
-			return nil // a repeat
-		}
-		if booking.Version != request.Version {
-			return errBookingChanged
-		}
-		if !cancellable(booking.Status) {
-			return errActionNotAllowed
-		}
-		vans, err := loadVans(tx, booking.CPOID, booking.ID, cowfleet.LiveBookingVanStates, true)
-		if err != nil {
-			return err
-		}
-		for _, van := range vans {
-			eventType := notify.DriverRoamingOfferWithdrawn
-			if van.State == VanAccepted {
-				eventType = notify.DriverBookingCancelled
-			}
-			if err := endVan(tx, van, VanCancelled, CloseCustomerCancelled, now); err != nil {
-				return err
-			}
-			if err := service.tellDriver(tx, booking, van.DriverID, eventType, van.ID); err != nil {
-				return err
-			}
-		}
-		if err := releaseHold(tx, booking.CPOID, booking.ID, "Customer cancelled", now); err != nil {
-			return err
-		}
-		reason := CloseCustomerCancelled
-		setStatus(&booking, StatusCancelled, now)
-		booking.ClosedAt, booking.CloseReason, booking.DueAt = &now, &reason, nil
-		booking.CodeCiphertext, booking.CodeKeyID = nil, nil
-		if err := saveBooking(tx, &booking, now); err != nil {
-			return err
-		}
-		if err := service.tellCustomer(tx, booking, notify.CustomerBookingChanged); err != nil {
-			return err
-		}
-		return service.tellOffice(tx, booking, notify.OfficeBookingOfferChanged)
-	})
-	if err != nil {
-		return BookingView{}, err
-	}
-	return service.GetBooking(ctx, principal, bookingID)
-}
-
+// cancellable: the customer may cancel until charging starts (before set
+// off free; on the way and at the door with a fee, rules 10 to 13).
 func cancellable(status string) bool {
-	return status == StatusPicking || status == StatusOffered || status == StatusAccepted
+	switch status {
+	case StatusPicking, StatusOffered, StatusAccepted, StatusEnRoute, StatusArrived:
+		return true
+	}
+	return false
 }
 
 // endVan closes a live van row.
@@ -704,6 +676,7 @@ func (service *Service) backToList(tx *gorm.DB, booking *bookingRow, outcome str
 	setStatus(booking, StatusPicking, now)
 	booking.DueAt, booking.LastOutcome = &due, &outcome
 	booking.CodeCiphertext, booking.CodeKeyID = nil, nil
+	booking.WaitingToldAt, booking.StuckToldAt = nil, nil
 	return saveBooking(tx, booking, now)
 }
 

@@ -2,9 +2,11 @@
 
 A customer books a CoW van to come to their car (ROAMING). This contract
 covers the van list with prices, the booking request to one or several vans,
-the Driver's answer, the free give-back and cancel, and the timers. Setting
-off, arrival, the code check at the van, charging under a booking, paid
-cancels, no-show, the close and the office tools are not built yet. Rules:
+the Driver's answer, the trip (set off, arrival, no-show wait), every cancel
+with its fee, "cannot charge", the money close for bookings that end without
+charging (one debit, one invoice), the booking history and the timers. The
+code check at the van, charging under a booking, the close after charging and
+the office tools are not built yet. Rules:
 ADR 0018 (`decisions/0018-cow-roaming-rules.md`). Every route needs the CPO
 CoW grant; the canonical shapes are in the OpenAPI (tags `App User CoW Van
 Booking` and `CoW Driver Van Booking`).
@@ -18,11 +20,17 @@ Booking` and `CoW Driver Van Booking`).
 | `POST /api/v1/app/cow/roaming/bookings/{booking_id}/picks` | customer | Sends the same open booking to new vans after every offer ended; the first tap would refuse a second open booking. |
 | `GET /api/v1/app/cow/roaming/bookings/current` | customer | The open booking with no id needed: the app rebuilds its screen from it on start, resume, reconnect and after each feed message. The feed only says "something changed". |
 | `GET /api/v1/app/cow/roaming/bookings/{booking_id}` | customer | A known booking, also after it closed. |
-| `POST /api/v1/app/cow/roaming/bookings/{booking_id}/cancel` | customer | The only way for the customer to stop a booking and free the money. |
+| `POST /api/v1/app/cow/roaming/bookings/{booking_id}/cancel` | customer | The only way for the customer to stop a booking: free before set off, a fee after (`accept_fee` confirms it). |
+| `GET /api/v1/app/cow/roaming/bookings` | customer | Booking history with bills, 20 a page. `current` shows only the open booking and `{booking_id}` needs an id the app may not have after a reinstall. |
+| `GET /api/v1/app/cow/roaming/bookings/{booking_id}/invoice` | customer | The booking's invoice PDF. The charging invoice download is keyed by a charge, and a paid booking may have none (no-show, cancel on the way). |
 | `GET /api/v1/driver/roaming/current` | Driver | The Driver's open request and accepted booking: the app rebuilds from it; the Driver stream only pushes changes and is not the source of truth. |
 | `POST /api/v1/driver/roaming/offers/{offer_id}/accept` | Driver | Takes the booking. |
 | `POST /api/v1/driver/roaming/offers/{offer_id}/decline` | Driver | Lets the customer move on before the 2 minutes end; reason optional. |
-| `POST /api/v1/driver/roaming/bookings/{booking_id}/release` | Driver | Gives an accepted booking back before setting off (free for both). |
+| `POST /api/v1/driver/roaming/bookings/{booking_id}/release` | Driver | Gives a booking back any time before charging starts (free for both, no penalty). |
+| `POST /api/v1/driver/roaming/bookings/{booking_id}/set-off` | Driver | Freezes the van's start point for the en-route fee (rule 11); nothing else marks "on the way". |
+| `POST /api/v1/driver/roaming/bookings/{booking_id}/arrived` | Driver | Starts the no-show wait; needs the tap and a fresh position inside the geofence (rule 12). |
+| `POST /api/v1/driver/roaming/bookings/{booking_id}/no-show` | Driver | Only the Driver at the place can say the customer did not come, after the CPO's wait (rule 13). |
+| `POST /api/v1/driver/roaming/bookings/{booking_id}/cannot-charge` | Driver | The reason decides the door fee or nothing (rule 13). |
 
 Customer routes need the customer `Bearer` and `X-CPO-App-ID`; Driver routes
 the Driver `Bearer` and `X-CPO-App-ID`. Errors use the usual
@@ -110,11 +118,75 @@ OpenAPI.
   list past `pick_by` as ABANDONED (₹0; office message
   `cow.booking_abandoned`), and gives back an accepted booking whose Driver's
   shift ended (`DRIVER_OFF_SHIFT`).
-- Customer cancel: allowed while PICKING, OFFERED or ACCEPTED with the
-  current `version` (`409 booking_changed` when stale); free in this release
-  (`cancel_fee` 0.00); open offers are withdrawn, the accepted Driver gets
-  `driver.booking_cancelled`, the hold is released, the booking closes as
-  CANCELLED. A repeat answers `200`.
+- Customer cancel: allowed while PICKING, OFFERED, ACCEPTED, EN_ROUTE or
+  ARRIVED with the current `version` (`409 booking_changed` when stale).
+  Before set off it is free: open offers are withdrawn, the accepted Driver
+  gets `driver.booking_cancelled`, the hold is released, the booking closes as
+  CANCELLED. After set off it costs a fee (below) and the body must carry
+  `accept_fee` equal to the booking's `cancel_fee`, else `409
+  cancel_fee_changed` (no amount in the error: read the booking again, show
+  the new fee, ask again; never retry automatically). A repeat answers `200`
+  and takes nothing more.
+
+## Trip
+
+- Set off (ACCEPTED to EN_ROUTE): the Driver must be on shift. The van's
+  place is frozen as the dispatch point: the tap's `position` (saved as a
+  normal Driver-app van reading) or the latest reading not older than the
+  ROAMING GPS stale time (default 5 minutes), else `409 van_location_needed`.
+- Arrived (EN_ROUTE to ARRIVED): the tap's `position` or a reading at most 2
+  minutes old must be inside the Zone's arrival geofence around the pin (`409
+  not_at_place`). The customer gets `cow.booking_driver_arrived`; the no-show
+  wait (Roaming policy `no_show_wait_minutes`) starts (`wait_ends_at`).
+- When the wait ends the customer gets `cow.booking_waiting`; 30 minutes later
+  with no Driver tap the office gets `cow.booking_problem`. Nothing closes by
+  itself.
+- No-show: only after the wait, with a fresh position inside the geofence
+  (`409 wait_not_over`, `not_at_place`). Closes as NO_SHOW with the door fee.
+- Cannot charge (ARRIVED): `WRONG_VEHICLE`, `WRONG_CONNECTOR`, `CAR_FULL`
+  bill the door fee; `CHARGER_FAULT`, `WRONG_VAN` bill nothing and tell the
+  office (`cow.booking_problem`). Closes as FAILED with `cannot_charge_reason`.
+- Give-back: allowed while ACCEPTED, EN_ROUTE or ARRIVED; free, no Driver
+  penalty, customer back at the van list (`cow.booking_driver_cancelled`).
+- The 6-digit code shows to the customer from accept until charging ends.
+- Policy values (wait, geofence, both visit-fee flags), the slab list and the
+  GST split are frozen into the van's quote at the tap; a booking made before
+  this release falls back to the live Roaming policy and the priced sheet
+  version.
+
+## Fees and the money close (rules 10 to 13, 17 to 20)
+
+F = the Zone's visit fees, M = the booked slab minimum, both frozen at the
+tap. Every fee gets GST at the frozen Zone rate and shows as total, base and
+GST.
+
+| How it ends | Bill before GST |
+|---|---|
+| Customer cancel before set off, Driver give-back, idle at the list | nothing |
+| Customer cancel on the way | minimum of the slab for the road driven from the dispatch point to the van's latest reading since set off (one maps route call, capped at the booked distance), never above M; + F when the en-route flag is on |
+| Customer cancel at the door, no-show, cannot charge (customer side) | M; + F when the no-show flag is on |
+| Cannot charge (operator side) | nothing |
+
+- `cancel_fee` on the way is the most it can cost (M, + F with the flag);
+  `cancel_fee_is_max` is true and the bill may be lower. It changes only at
+  the set-off and arrival taps.
+- The maps call runs before the booking transaction. If it fails, the booking
+  still closes at once with `bill.status` PENDING and the hold kept; the
+  worker tries again once a minute for 10 minutes, then bills the first slab
+  (0 km proven, `without_maps`) and tells the office.
+- Paid: one `wallet_transactions` DEBIT with `roaming_booking_id` (no
+  payments row, idempotency key per booking), the balance lowered (it may go
+  negative, rule 19), the hold CAPTURED at the bill. Nothing to pay: the hold
+  is released, `bill.status` FREE. The live van rows end, so the van is free.
+- Invoice: the invoice worker issues one invoice per paid booking
+  (`cow_roaming_booking_invoices`) with a number from the same per-CPO series
+  as charging invoices, renders the PDF (fee line, visit fees line when
+  charged, CGST/SGST/IGST from the frozen split) and emails it like charging
+  invoices. `bill.invoice.status` is PREPARING, READY or UNAVAILABLE;
+  download `409 invoice_pending` until READY.
+- The customer gets `cow.booking_closed` (push) when paid, else
+  `cow.booking_changed`. The customer wallet list shows `roaming_booking_id`
+  on the booking debit only.
 
 ## Live messages
 
@@ -133,5 +205,10 @@ Driver stream `GET /api/v1/driver/realtime/stream`: `driver.roaming_offer`
 `driver.booking_cancelled`, each with a `push` frame; read
 `/api/v1/driver/roaming/current` on each.
 
-Office (CPO staff stream): `cow.booking_offer_changed` and
-`cow.booking_abandoned`.
+Customer, trip (3b): `cow.booking_driver_arrived`, `cow.booking_waiting`
+and `cow.booking_closed`, each followed by a `push` frame.
+
+Office (CPO staff stream): `cow.booking_offer_changed` (any booking change),
+`cow.booking_abandoned` and `cow.booking_problem` (no tap 30 minutes after the
+no-show wait, an operator-side "cannot charge", an en-route fee billed
+without maps).

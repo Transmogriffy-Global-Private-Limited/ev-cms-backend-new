@@ -1,0 +1,138 @@
+package roaming
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"time"
+
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/customerauth"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/invoice"
+	"github.com/google/uuid"
+)
+
+// HistoryPageSize is how many bookings one history page holds (decision Q19).
+const HistoryPageSize = 20
+
+// HistoryQuery is GET /api/v1/app/cow/roaming/bookings: newest first; send
+// next_before and next_before_id of a page to get the one after it.
+type HistoryQuery struct {
+	Before   *time.Time
+	BeforeID *uuid.UUID
+}
+
+// HistoryView is one page of the customer's bookings, open and closed.
+type HistoryView struct {
+	Items        []BookingView `json:"items"`
+	HasMore      bool          `json:"has_more"`
+	NextBefore   *time.Time    `json:"next_before"`
+	NextBeforeID *uuid.UUID    `json:"next_before_id"`
+}
+
+var errHistoryCursor = apiError(http.StatusBadRequest, "invalid_cursor", "Send before and before_id together, from the last page.")
+
+// ListBookings is the customer's booking history with each booking's bill.
+func (service *Service) ListBookings(ctx context.Context, principal customerauth.Principal, query HistoryQuery) (HistoryView, error) {
+	ctx = requireContext(ctx)
+	if (query.Before == nil) != (query.BeforeID == nil) {
+		return HistoryView{}, errHistoryCursor
+	}
+	database := service.database.WithContext(ctx)
+	if err := service.customers.RequireCowCustomer(ctx, database, principal, false); err != nil {
+		return HistoryView{}, err
+	}
+	rows := []bookingRow{}
+	q := database.Where("cpo_id = ? AND customer_id = ?", principal.CPOID, principal.CustomerID)
+	if query.Before != nil {
+		q = q.Where("(created_at, id) < (?, ?)", query.Before.UTC(), *query.BeforeID)
+	}
+	if err := q.Order("created_at DESC, id DESC").Limit(HistoryPageSize + 1).Find(&rows).Error; err != nil {
+		return HistoryView{}, fmt.Errorf("list bookings: %w", err)
+	}
+	view := HistoryView{Items: []BookingView{}, HasMore: len(rows) > HistoryPageSize}
+	if view.HasMore {
+		rows = rows[:HistoryPageSize]
+	}
+	for _, row := range rows {
+		item, err := service.bookingView(database, row)
+		if err != nil {
+			return HistoryView{}, err
+		}
+		view.Items = append(view.Items, item)
+	}
+	if view.HasMore {
+		last := rows[len(rows)-1]
+		at, id := last.CreatedAt.UTC(), last.ID
+		view.NextBefore, view.NextBeforeID = &at, &id
+	}
+	return view, nil
+}
+
+// InvoiceFile is a booking invoice PDF ready to send.
+type InvoiceFile struct {
+	Content io.ReadSeekCloser
+	Name    string
+	ModTime time.Time
+}
+
+// InvoiceOpener opens a customer's booking invoice (the invoice service).
+type InvoiceOpener interface {
+	OpenCustomerBooking(ctx context.Context, cpoID, customerID, bookingID uuid.UUID) (io.ReadSeekCloser, string, time.Time, error)
+}
+
+// WithInvoices sets the booking invoice store.
+func (service *Service) WithInvoices(invoices InvoiceOpener) *Service {
+	service.invoices = invoices
+	return service
+}
+
+var (
+	errInvoiceNone = apiError(http.StatusNotFound, "invoice_not_found",
+		"This booking has no invoice (nothing was paid).")
+	errInvoiceNotReady = apiError(http.StatusConflict, "invoice_pending",
+		"The invoice is still being prepared. Try again in a minute.")
+	errInvoiceUnavailable = apiError(http.StatusConflict, "invoice_unavailable",
+		"The invoice cannot be shown right now. Contact the operator.")
+)
+
+// OpenInvoice is the booking's invoice PDF (decision Q19).
+func (service *Service) OpenInvoice(ctx context.Context, principal customerauth.Principal, bookingID uuid.UUID) (InvoiceFile, error) {
+	ctx = requireContext(ctx)
+	database := service.database.WithContext(ctx)
+	if err := service.customers.RequireCowCustomer(ctx, database, principal, false); err != nil {
+		return InvoiceFile{}, err
+	}
+	booking, err := service.loadCustomerBooking(database, principal, bookingID, false)
+	if err != nil {
+		return InvoiceFile{}, err
+	}
+	bill, err := billView(database, booking)
+	if err != nil {
+		return InvoiceFile{}, err
+	}
+	if bill == nil || bill.Invoice == nil {
+		return InvoiceFile{}, errInvoiceNone
+	}
+	switch bill.Invoice.Status {
+	case InvoicePreparing:
+		return InvoiceFile{}, errInvoiceNotReady
+	case InvoiceUnavailable:
+		return InvoiceFile{}, errInvoiceUnavailable
+	}
+	if service.invoices == nil {
+		return InvoiceFile{}, errInvoiceNotReady
+	}
+	content, name, modTime, err := service.invoices.OpenCustomerBooking(ctx, principal.CPOID, principal.CustomerID, bookingID)
+	switch {
+	case errors.Is(err, invoice.ErrNotReady), errors.Is(err, os.ErrNotExist):
+		return InvoiceFile{}, errInvoiceNotReady
+	case errors.Is(err, invoice.ErrCorrupt):
+		return InvoiceFile{}, errInvoiceUnavailable
+	case err != nil:
+		return InvoiceFile{}, err
+	}
+	return InvoiceFile{Content: content, Name: name, ModTime: modTime}, nil
+}

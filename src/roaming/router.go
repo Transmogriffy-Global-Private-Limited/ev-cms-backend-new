@@ -1,10 +1,13 @@
 package roaming
 
 import (
+	"context"
 	"errors"
 	"io"
+	"mime"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/customerauth"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/driverauth"
@@ -51,6 +54,36 @@ func RegisterCustomerRoutes(group *gin.RouterGroup, customers *customerauth.Serv
 			status = http.StatusCreated
 		}
 		respond(ctx, status, view, err)
+	})
+	roaming.GET("/bookings", func(ctx *gin.Context) {
+		principal, ok := customerauth.CurrentPrincipal(ctx)
+		if !ok {
+			writeError(ctx, errForbidden)
+			return
+		}
+		query, err := historyQuery(ctx)
+		if err != nil {
+			writeError(ctx, err)
+			return
+		}
+		view, err := service.ListBookings(ctx.Request.Context(), principal, query)
+		respond(ctx, http.StatusOK, view, err)
+	})
+	roaming.GET("/bookings/:booking_id/invoice", func(ctx *gin.Context) {
+		principal, bookingID, ok := customerBooking(ctx)
+		if !ok {
+			return
+		}
+		file, err := service.OpenInvoice(ctx.Request.Context(), principal, bookingID)
+		if err != nil {
+			writeError(ctx, err)
+			return
+		}
+		defer file.Content.Close()
+		ctx.Header("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": file.Name}))
+		ctx.Header("Content-Type", "application/pdf")
+		ctx.Header("X-Content-Type-Options", "nosniff")
+		http.ServeContent(ctx.Writer, ctx.Request, file.Name, file.ModTime, file.Content)
 	})
 	roaming.GET("/bookings/current", func(ctx *gin.Context) {
 		principal, ok := customerauth.CurrentPrincipal(ctx)
@@ -134,6 +167,37 @@ func RegisterDriverRoutes(group *gin.RouterGroup, drivers *driverauth.Service, s
 			return
 		}
 		view, err := service.DeclineOffer(ctx.Request.Context(), principal, offerID, request)
+		respond(ctx, http.StatusOK, view, err)
+	})
+	trip := func(path string, step func(context.Context, driverauth.Principal, uuid.UUID, TripRequest) (DriverCurrentView, error)) {
+		roaming.POST("/bookings/:booking_id/"+path, func(ctx *gin.Context) {
+			principal, bookingID, ok := driverTarget(ctx, "booking_id", errJobNotFound)
+			if !ok {
+				return
+			}
+			var request TripRequest
+			if err := readBody(ctx, &request); err != nil {
+				writeError(ctx, err)
+				return
+			}
+			view, err := step(ctx.Request.Context(), principal, bookingID, request)
+			respond(ctx, http.StatusOK, view, err)
+		})
+	}
+	trip("set-off", service.SetOff)
+	trip("arrived", service.Arrived)
+	trip("no-show", service.NoShow)
+	roaming.POST("/bookings/:booking_id/cannot-charge", func(ctx *gin.Context) {
+		principal, bookingID, ok := driverTarget(ctx, "booking_id", errJobNotFound)
+		if !ok {
+			return
+		}
+		var request CannotChargeRequest
+		if err := readBody(ctx, &request); err != nil {
+			writeError(ctx, err)
+			return
+		}
+		view, err := service.CannotCharge(ctx.Request.Context(), principal, bookingID, request)
 		respond(ctx, http.StatusOK, view, err)
 	})
 	roaming.POST("/bookings/:booking_id/release", func(ctx *gin.Context) {
@@ -221,4 +285,24 @@ func noStore(ctx *gin.Context) {
 	ctx.Header("Cache-Control", "no-store")
 	ctx.Header("Pragma", "no-cache")
 	ctx.Next()
+}
+
+// historyQuery reads before and before_id (the next page of a history).
+func historyQuery(ctx *gin.Context) (HistoryQuery, error) {
+	query := HistoryQuery{}
+	if raw := ctx.Query("before"); raw != "" {
+		at, err := time.Parse(time.RFC3339Nano, raw)
+		if err != nil {
+			return query, errHistoryCursor
+		}
+		query.Before = &at
+	}
+	if raw := ctx.Query("before_id"); raw != "" {
+		id, err := uuid.Parse(raw)
+		if err != nil {
+			return query, errHistoryCursor
+		}
+		query.BeforeID = &id
+	}
+	return query, nil
 }

@@ -179,6 +179,18 @@ func (service *Service) Run(ctx context.Context) {
 				service.unhealthy(ctx)
 			}
 		}
+		// Van booking invoices run after charge invoices, so a failing
+		// booking pass never holds charge invoices back.
+		if err := service.ReconcileBookings(ctx, service.batchSize); err != nil && ctx.Err() == nil {
+			log.Printf("booking invoice reconciliation failed: %v", err)
+			service.unhealthy(ctx)
+		}
+		if service.sender != nil {
+			if err := service.DeliverPendingBookings(ctx, service.batchSize); err != nil && ctx.Err() == nil {
+				log.Printf("booking invoice delivery failed: %v", err)
+				service.unhealthy(ctx)
+			}
+		}
 		select {
 		case <-ctx.Done():
 			return
@@ -975,10 +987,15 @@ func boundedError(err error) string {
 // instead of creating an orphaned second artifact. It never overwrites an
 // existing different object.
 func (service *Service) publish(invoice models.ChargingSessionInvoice, pdf []byte) (string, int64, string, error) {
+	return service.publishObject(filepath.Join(invoice.CPOID.String(), invoice.FinancialYear, invoice.ID.String()+".pdf"), pdf)
+}
+
+// publishObject writes one invoice PDF at its deterministic relative path
+// (charge and booking invoices share it).
+func (service *Service) publishObject(relative string, pdf []byte) (string, int64, string, error) {
 	if len(pdf) == 0 {
 		return "", 0, "", errors.New("renderer produced an empty PDF")
 	}
-	relative := filepath.Join(invoice.CPOID.String(), invoice.FinancialYear, invoice.ID.String()+".pdf")
 	if err := service.ensureControlledDirectory(filepath.Join(service.storageRoot, filepath.Dir(relative))); err != nil {
 		return "", 0, "", err
 	}

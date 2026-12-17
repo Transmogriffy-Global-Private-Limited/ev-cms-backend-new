@@ -303,3 +303,29 @@ func (service *Service) pushBookingVanLocation(tx *gorm.DB, row telemetryRow) er
 	}
 	return nil
 }
+
+// TapPosition is the phone position a van booking tap carries (arrived,
+// no-show, set off).
+type TapPosition struct {
+	Latitude       float64  `json:"latitude"`
+	Longitude      float64  `json:"longitude"`
+	AccuracyMeters *float64 `json:"accuracy_meters,omitempty"`
+}
+
+// RecordTapPosition stores the position a Driver's van booking tap carries
+// as a normal Driver-app reading of the van, so a tap is never refused only
+// because the background location report is late. The caller holds the CPO
+// lock and has checked the Driver drives the van. It answers the stored
+// reading's place and time.
+func RecordTapPosition(tx *gorm.DB, cpoID, unitID, driverID uuid.UUID, position TapPosition, now time.Time) (float64, float64, time.Time, error) {
+	latitude, longitude := position.Latitude, position.Longitude
+	input, err := validateTelemetryRequest(TelemetryRequest{Latitude: &latitude, Longitude: &longitude, AccuracyMeters: position.AccuracyMeters})
+	if err != nil {
+		return 0, 0, time.Time{}, asAPIError(err)
+	}
+	row, err := recordTelemetry(tx, cpoID, unitID, input, telemetryActor{source: SourceDriverApp, driverID: &driverID}, now)
+	if err != nil {
+		return 0, 0, time.Time{}, asAPIError(err)
+	}
+	return *row.Latitude, *row.Longitude, row.ObservedAt, nil
+}

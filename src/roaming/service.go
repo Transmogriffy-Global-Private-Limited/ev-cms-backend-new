@@ -27,6 +27,7 @@ type Service struct {
 
 	mu       sync.Mutex
 	searches map[searchOwner]*searchResult
+	invoices InvoiceOpener
 }
 
 // NewService builds van booking. customers supplies the customer rules

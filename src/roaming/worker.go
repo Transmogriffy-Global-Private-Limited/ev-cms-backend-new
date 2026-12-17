@@ -26,8 +26,10 @@ type WorkerObserver interface {
 }
 
 // RunWorker ends offers past their 2 minutes, abandons bookings idle at the
-// van list for 10 minutes, and gives back accepted bookings whose Driver is
-// no longer on shift (A14). It runs until ctx ends.
+// van list for 10 minutes, gives back accepted bookings whose Driver is no
+// longer on shift (A14), tells the customer and then the office when the
+// no-show wait is over, and bills en-route cancels whose road distance was
+// not known yet. It runs until ctx ends.
 func (service *Service) RunWorker(ctx context.Context, interval time.Duration, observer WorkerObserver, instanceKey string) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
@@ -72,7 +74,11 @@ func (service *Service) Sweep(ctx context.Context) (int, error) {
 		}
 	}
 	released, err := service.sweepOffShift(database, now)
-	return changed + released, err
+	if err != nil {
+		return changed + released, err
+	}
+	billed, err := service.sweepPendingBills(ctx, database, now)
+	return changed + released + billed, err
 }
 
 func (service *Service) sweepDue(database *gorm.DB, row dueBooking, now time.Time) (bool, error) {
@@ -119,6 +125,24 @@ func (service *Service) sweepDue(database *gorm.DB, row dueBooking, now time.Tim
 				return err
 			}
 			return service.tellOffice(tx, booking, notify.OfficeBookingAbandoned)
+		case StatusArrived:
+			// The no-show wait ended: tell the customer the Driver is
+			// waiting; 30 minutes later with no Driver tap, tell the office.
+			// Nothing closes by itself (decision Q3).
+			changed = true
+			if booking.WaitingToldAt == nil {
+				next := now.Add(StuckAfterWait)
+				booking.WaitingToldAt, booking.DueAt = &now, &next
+				if err := saveBooking(tx, &booking, now); err != nil {
+					return err
+				}
+				return service.tellCustomer(tx, booking, notify.CustomerBookingWaiting)
+			}
+			booking.StuckToldAt, booking.DueAt = &now, nil
+			if err := saveBooking(tx, &booking, now); err != nil {
+				return err
+			}
+			return service.tellOffice(tx, booking, notify.OfficeBookingProblem)
 		default:
 			// Nothing timed in this state yet: clear the stale timer.
 			booking.DueAt = nil

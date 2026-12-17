@@ -9,10 +9,13 @@ several vans at once). The ROAMING booking flow is being built: the maps plug
 Unit-busy and eligibility checks (rules 2 and 6) and the booking money paths
 (rules 18 and 24) exist, and so do the van list with prices, the booking
 request to one or several vans, the Driver's accept, decline and give-back,
-the free customer cancel, the 2-minute offer timeout and the 10-minute idle
-close (`contracts/api/cow-roaming-booking.md`). Setting off, arrival, the
-code check at the van, charging under a booking, paid cancels and no-show,
-the close and the office tools are not built yet. Values marked "CPO setting" are typed in by the CPO. Never invent slab,
+the 2-minute offer timeout and the 10-minute idle close, setting off,
+arrival and the no-show wait, every cancel with its fee, no-show, "cannot
+charge" and the money close for bookings that end without charging (rules 10
+to 13 and 17 to 20 for those endings: one debit, one invoice; `000105`;
+`contracts/api/cow-roaming-booking.md`). The code check at the van, charging
+under a booking, the close after charging and the office tools are not built
+yet. Values marked "CPO setting" are typed in by the CPO. Never invent slab,
 fee or tax values.
 
 ## Terms

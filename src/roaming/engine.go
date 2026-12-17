@@ -18,6 +18,8 @@ const MaxSearchVans = maps.MaxMatrixVans
 // MapsPlug is the part of the maps service the engine uses.
 type MapsPlug interface {
 	Matrix(ctx context.Context, request maps.MatrixRequest) (maps.MatrixResult, error)
+	// Route is one road leg: the distance driven before an en-route cancel.
+	Route(ctx context.Context, from, to maps.Point) (maps.RouteResult, error)
 }
 
 // Car is what the quote needs from the customer's car.

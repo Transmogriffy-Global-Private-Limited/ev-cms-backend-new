@@ -30,8 +30,10 @@ type CustomerWalletTransactionView struct {
 	TransactionType string     `json:"transaction_type"`
 	Description     string     `json:"description"`
 	SessionID       *uuid.UUID `json:"session_id,omitempty"`
-	Status          string     `json:"status"`
-	CreatedAt       time.Time  `json:"created_at"`
+	// RoamingBookingID is set only on a van booking's debit.
+	RoamingBookingID *uuid.UUID `json:"roaming_booking_id,omitempty"`
+	Status           string     `json:"status"`
+	CreatedAt        time.Time  `json:"created_at"`
 }
 
 type CustomerWalletTransactionQuery struct {
@@ -98,13 +100,14 @@ func (service *Service) ListCustomerWalletTransactions(ctx context.Context, prin
 	transactions := make([]CustomerWalletTransactionView, 0, len(records))
 	for _, record := range records {
 		transactions = append(transactions, CustomerWalletTransactionView{
-			ID:              record.ID,
-			Amount:          record.Amount.StringFixed(2),
-			TransactionType: string(record.TransactionType),
-			Description:     record.Description,
-			SessionID:       record.SessionID,
-			Status:          string(record.Status),
-			CreatedAt:       record.CreatedAt,
+			ID:               record.ID,
+			Amount:           record.Amount.StringFixed(2),
+			TransactionType:  string(record.TransactionType),
+			Description:      record.Description,
+			SessionID:        record.SessionID,
+			RoamingBookingID: record.RoamingBookingID,
+			Status:           string(record.Status),
+			CreatedAt:        record.CreatedAt,
 		})
 	}
 	response := CustomerWalletTransactionListResponse{

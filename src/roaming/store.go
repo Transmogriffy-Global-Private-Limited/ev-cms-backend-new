@@ -61,6 +61,7 @@ const AbandonAfter = 10 * time.Minute
 const (
 	HoldHeld     = "HELD"
 	HoldReleased = "RELEASED"
+	HoldCaptured = "CAPTURED"
 )
 
 type bookingRow struct {
@@ -86,12 +87,34 @@ type bookingRow struct {
 	CodeKeyID          *string      `gorm:"column:code_key_id"`
 	CodeFailedAttempts int          `gorm:"column:code_failed_attempts"`
 	CodeLockedUntil    *time.Time   `gorm:"column:code_locked_until"`
-	Version            int64        `gorm:"column:version"`
-	CreatedAt          time.Time    `gorm:"column:created_at"`
-	UpdatedAt          time.Time    `gorm:"column:updated_at"`
+	WaitingToldAt      *time.Time   `gorm:"column:waiting_told_at"`
+	StuckToldAt        *time.Time   `gorm:"column:stuck_told_at"`
+	CannotChargeReason *string      `gorm:"column:cannot_charge_reason"`
+	BookingBill        `gorm:"embedded"`
+	Version            int64     `gorm:"column:version"`
+	CreatedAt          time.Time `gorm:"column:created_at"`
+	UpdatedAt          time.Time `gorm:"column:updated_at"`
 }
 
 func (bookingRow) TableName() string { return "cow_roaming_bookings" }
+
+// BookingBill is what a closed booking was billed (000105).
+type BookingBill struct {
+	BillStatus          *string          `gorm:"column:bill_status"`
+	BillReason          *string          `gorm:"column:bill_reason"`
+	BillBase            *decimal.Decimal `gorm:"column:bill_base"`
+	BillGSTPercent      *decimal.Decimal `gorm:"column:bill_gst_percent"`
+	BillGST             *decimal.Decimal `gorm:"column:bill_gst"`
+	BillTotal           *decimal.Decimal `gorm:"column:bill_total"`
+	BilledWh            *int64           `gorm:"column:billed_wh"`
+	BilledAt            *time.Time       `gorm:"column:billed_at"`
+	FeeSlabOrdinal      *int             `gorm:"column:fee_slab_ordinal"`
+	FeeRoadMeters       *int             `gorm:"column:fee_road_meters"`
+	FeeWithoutMaps      bool             `gorm:"column:fee_without_maps"`
+	BillNextTryAt       *time.Time       `gorm:"column:bill_next_try_at"`
+	BillRetryUntil      *time.Time       `gorm:"column:bill_retry_until"`
+	WalletTransactionID *uuid.UUID       `gorm:"column:wallet_transaction_id"`
+}
 
 func (booking bookingRow) open() bool { return booking.ClosedAt == nil }
 
@@ -127,6 +150,8 @@ type vanRow struct {
 	DispatchLatitude     *float64        `gorm:"column:dispatch_latitude"`
 	DispatchLongitude    *float64        `gorm:"column:dispatch_longitude"`
 	ArrivedAt            *time.Time      `gorm:"column:arrived_at"`
+	CableStowedAt        *time.Time      `gorm:"column:cable_stowed_at"`
+	MovedEarlyAt         *time.Time      `gorm:"column:moved_early_at"`
 	EndedAt              *time.Time      `gorm:"column:ended_at"`
 	EndReason            *string         `gorm:"column:end_reason"`
 	MapsProvider         string          `gorm:"column:maps_provider"`

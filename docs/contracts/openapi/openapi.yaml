@@ -220,6 +220,25 @@ paths:
         "500": {$ref: "#/components/responses/InternalError"}
         "503": {description: "`maps_unavailable`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
   /api/v1/app/cow/roaming/bookings:
+    get:
+      tags: [App User CoW Van Booking]
+      operationId: listCoWRoamingBookings
+      summary: The customer's van bookings, newest first, with their bills
+      description: |
+        20 bookings a page, open and closed, each the same body as `getCoWRoamingBooking`. For the next page send `before` and `before_id` from `next_before` and `next_before_id`.
+
+        Why it is needed: `bookings/current` shows only the open booking and `bookings/{booking_id}` needs an id the app may no longer have (for example after a reinstall); this is the booking history with what each one cost.
+      security: [{BearerAuth: []}]
+      parameters:
+        - {$ref: "#/components/parameters/CPOAppIDHeader"}
+        - {name: before, in: query, schema: {type: string, format: date-time}}
+        - {name: before_id, in: query, schema: {type: string, format: uuid}}
+      responses:
+        "200": {description: One page of bookings, content: {application/json: {schema: {$ref: "#/components/schemas/CoWRoamingHistory"}}}}
+        "400": {description: "`invalid_cursor` (send before and before_id together)", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {description: "`cow_unavailable` or `cpo_app_id_mismatch`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
     post:
       tags: [App User CoW Van Booking]
       operationId: createCoWRoamingBooking
@@ -243,6 +262,24 @@ paths:
         "429": {description: "`lookup_limit_reached`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
         "500": {$ref: "#/components/responses/InternalError"}
         "503": {description: "`maps_unavailable`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+  /api/v1/app/cow/roaming/bookings/{booking_id}/invoice:
+    get:
+      tags: [App User CoW Van Booking]
+      operationId: downloadCoWRoamingBookingInvoice
+      summary: Download the booking's invoice PDF
+      description: |
+        One invoice per paid booking, numbered in the same series as charging invoices. Available when `bill.invoice.status` is READY. It is also emailed to the customer.
+
+        Why it is needed (not the charging invoice download): the charging invoice route is keyed by a charging session, and a paid booking may have no charge at all (a no-show or a cancel on the way).
+      security: [{BearerAuth: []}]
+      parameters: [{$ref: "#/components/parameters/CPOAppIDHeader"}, {$ref: "#/components/parameters/CoWRoamingBookingID"}]
+      responses:
+        "200": {description: The invoice PDF, content: {application/pdf: {schema: {type: string, format: binary}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {description: "`cow_unavailable` or `cpo_app_id_mismatch`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "404": {description: "`booking_not_found`, or `invoice_not_found` (nothing was paid)", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "409": {description: "`invoice_pending` (still being prepared; try again in a minute) or `invoice_unavailable`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
   /api/v1/app/cow/roaming/bookings/current:
     get:
       tags: [App User CoW Van Booking]
@@ -265,7 +302,7 @@ paths:
       operationId: getCoWRoamingBooking
       summary: One of the customer's van bookings, open or closed
       description: |
-        The whole booking screen: `status` (PICKING, OFFERED, ACCEPTED; closed ones CANCELLED or ABANDONED in this release), `version` (send it back on cancel and pick again), the offers still waiting (`offers`), the accepted van (`van`: Unit code, Driver first name and phone, its latest position, its frozen price), the 6-digit `code` the customer reads to the Driver at the van (only while ACCEPTED; only ever shown to this customer), the wallet `hold`, `last_outcome` (why the customer is back at the van list: DECLINED, EXPIRED, DRIVER_RELEASED, DRIVER_OFF_SHIFT), `pick_by` (when a booking left at the van list is closed as ABANDONED, 10 minutes) and `allowed_actions` (`pick`, `cancel`) with `cancel_fee`.
+        The whole booking screen: `status` (PICKING, OFFERED, ACCEPTED, EN_ROUTE, ARRIVED; closed ones CANCELLED, ABANDONED, NO_SHOW or FAILED), `version` (send it back on cancel and pick again), the offers still waiting (`offers`), the accepted van (`van`: Unit code, Driver first name and phone, its latest position until it arrives, set off and arrival times, its frozen price), the 6-digit `code` the customer reads to the Driver at the van (from accept until charging ends; only ever shown to this customer), the wallet `hold`, `last_outcome` (why the customer is back at the van list: DECLINED, EXPIRED, DRIVER_RELEASED, DRIVER_OFF_SHIFT), `pick_by` (when a booking left at the van list is closed as ABANDONED, 10 minutes) and `allowed_actions` (`pick`, `cancel`) with `cancel_fee` (what a cancel costs now; on the way the most it can cost, `cancel_fee_is_max`), `wait_ends_at` (at the door), and `bill` once closed (status, reason, amount as total, base and GST, invoice state).
 
         Why it is needed next to `.../bookings/current`: `current` has no id and shows only an open booking; this reads a known booking, also after it closed (for example to show the result of a cancel).
       security: [{BearerAuth: []}]
@@ -302,9 +339,11 @@ paths:
     post:
       tags: [App User CoW Van Booking]
       operationId: cancelCoWRoamingBooking
-      summary: Cancel the open booking (free before the van sets off)
+      summary: Cancel the open booking (free before the van sets off, a fee after)
       description: |
-        Allowed while PICKING, OFFERED or ACCEPTED (`allowed_actions` contains `cancel`). Send the booking's `version`. Every waiting request is withdrawn, the accepted Driver (if any) is told, the wallet hold is released and the booking closes as CANCELLED. Free in this release (`cancel_fee` 0.00). Repeating the cancel of an already cancelled booking answers 200 with it.
+        Allowed while PICKING, OFFERED, ACCEPTED, EN_ROUTE or ARRIVED (`allowed_actions` contains `cancel`). Send the booking's `version`. Before the van sets off it is free: every waiting request is withdrawn, the accepted Driver (if any) is told, the wallet hold is released and the booking closes as CANCELLED. On the way it costs the minimum of the distance slab for the road the van really drove since setting off (never above the booked slab minimum), plus the visit fees when the Zone charges them on an en-route cancel, plus GST. At the door it costs the booked slab minimum (+ visit fees when the Zone charges them on a no-show), plus GST. The fee is taken from the wallet as one debit (the wallet may go negative) and an invoice follows.
+
+        When `cancel_fee` is above 0.00 the body must carry `accept_fee` equal to it; otherwise the answer is `409 cancel_fee_changed` (the error carries no amount): read the booking again, show the new fee and ask the customer again. Never retry automatically. The fee changes only when the Driver sets off or arrives. On the way `cancel_fee` is the most it can cost: the bill (`bill.amount`) may be lower. If the road distance cannot be looked up, the booking still closes at once with `bill.status` PENDING; the fee follows within about 10 minutes (the first slab if maps stays down). Repeating the cancel of an already cancelled booking answers 200 with it and takes nothing more.
 
         Why it is needed: the only way for the customer to stop a booking and free the held money.
       security: [{BearerAuth: []}]
@@ -312,11 +351,11 @@ paths:
       requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/CoWRoamingCancelRequest"}}}}
       responses:
         "200": {description: The cancelled booking, content: {application/json: {schema: {$ref: "#/components/schemas/CoWRoamingBooking"}}}}
-        "400": {description: "`invalid_request` or `version_required`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "400": {description: "`invalid_request` (also a malformed `accept_fee`) or `version_required`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {description: "`cow_unavailable` or `cpo_app_id_mismatch`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
         "404": {description: "`booking_not_found`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
-        "409": {description: "`booking_changed` or `booking_action_not_allowed`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "409": {description: "`booking_changed`, `booking_action_not_allowed` or `cancel_fee_changed` (send `accept_fee` equal to the current `cancel_fee`)", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
         "500": {$ref: "#/components/responses/InternalError"}
   /api/v1/app/addresses:
     get:
@@ -10240,7 +10279,7 @@ paths:
       operationId: getDriverRoamingCurrent
       summary: The Driver's open booking request and accepted booking
       description: |
-        `offer` is a request waiting for this Driver's answer (null when none): the area (locality and city only), road distance and minutes, the car's battery capacity and connectors, the price slab and minimum, and `expires_at` (2 minutes from the offer). `job` is the booking this Driver accepted (null when none), with the full address and map pin and the customer's first name and phone. The Driver never sees the customer's 6-digit code.
+        `offer` is a request waiting for this Driver's answer (null when none): the area (locality and city only), road distance and minutes, the car's battery capacity and connectors, the price slab and minimum, and `expires_at` (2 minutes from the offer). `job` is the booking this Driver accepted (null when none), with the full address and map pin, the customer's first name and phone, set off and arrival times, `wait_ends_at` at the door and `allowed_actions` (`set_off`, `arrived`, `no_show`, `cannot_charge`, `release`). The Driver never sees the customer's 6-digit code.
 
         Why it is needed (it is not the live stream): the Driver live stream (`GET /api/v1/driver/realtime/stream`) only pushes changes as they happen, such as `driver.roaming_offer`; it is not the source of truth and a closed or offline app misses them. On start, on resume, after reconnecting the stream and after every booking message, the app calls this route and draws the request or job screen from it.
       security: [{BearerAuth: []}]
@@ -10293,9 +10332,9 @@ paths:
     post:
       tags: [CoW Driver Van Booking]
       operationId: releaseDriverRoamingBooking
-      summary: Give an accepted booking back before setting off
+      summary: Give an accepted booking back, any time before charging starts
       description: |
-        Free for both sides. The customer is told (`cow.booking_driver_cancelled`), the 6-digit code is removed, the wallet hold is released and the customer is back at the van list to pick another van. Releasing again answers 200. A booking is also given back automatically when the accepted Driver's shift ends.
+        Allowed while ACCEPTED, EN_ROUTE or ARRIVED: before setting off, on the way and at the door. Free for both sides, no Driver penalty. The customer is told (`cow.booking_driver_cancelled`), the 6-digit code is removed, the wallet hold is released and the customer is back at the van list to pick another van. Releasing again answers 200. A booking is also given back automatically when the accepted Driver's shift ends.
 
         Why it is needed: a Driver who cannot come any more must not leave the customer waiting.
       security: [{BearerAuth: []}]
@@ -10303,6 +10342,86 @@ paths:
       responses:
         "200": {description: The Driver's current request and job, content: {application/json: {schema: {$ref: "#/components/schemas/CoWDriverRoamingCurrent"}}}}
         "400": {$ref: "#/components/responses/InvalidRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {description: "`cow_driver_unavailable` (CoW off, CPO or Driver not ACTIVE) or `cpo_app_id_mismatch`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "404": {description: "`booking_not_found`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "409": {description: "`booking_action_not_allowed`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+  /api/v1/driver/roaming/bookings/{booking_id}/set-off:
+    post:
+      tags: [CoW Driver Van Booking]
+      operationId: setOffDriverRoamingBooking
+      summary: Set off for the customer
+      description: |
+        Allowed while ACCEPTED, on an open duty shift. The van's place now is frozen as the start of the road a cancel on the way is billed for: the tap's `position` (saved as a van reading) or else the van's latest reading if not older than the GPS stale time (normally 5 minutes). The booking becomes EN_ROUTE and the customer is told. Setting off again answers 200.
+
+        Why it is needed: the en-route cancel fee needs a frozen start point; nothing else marks \"on the way\".
+      security: [{BearerAuth: []}]
+      parameters: [{$ref: "#/components/parameters/CPOAppIDHeader"}, {$ref: "#/components/parameters/CoWRoamingBookingID"}]
+      requestBody: {required: false, content: {application/json: {schema: {$ref: "#/components/schemas/CoWDriverTripRequest"}}}}
+      responses:
+        "200": {description: The Driver's current request and job, content: {application/json: {schema: {$ref: "#/components/schemas/CoWDriverRoamingCurrent"}}}}
+        "400": {description: "`invalid_request` or `invalid_position`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {description: "`cow_driver_unavailable` (CoW off, CPO or Driver not ACTIVE) or `cpo_app_id_mismatch`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "404": {description: "`booking_not_found`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "409": {description: "`booking_action_not_allowed`, `duty_not_active` or `van_location_needed` (no recent location: turn on location and send `position`)", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+  /api/v1/driver/roaming/bookings/{booking_id}/arrived:
+    post:
+      tags: [CoW Driver Van Booking]
+      operationId: arriveDriverRoamingBooking
+      summary: Arrive at the customer's place
+      description: |
+        Allowed while EN_ROUTE. The van must be inside the Zone's arrival geofence around the booking pin: the tap's `position` (saved as a van reading) or else the van's latest reading if at most 2 minutes old. The booking becomes ARRIVED, the customer is told (`cow.booking_driver_arrived`) and the no-show wait starts (`wait_ends_at`). When the wait ends the customer is told the Driver is waiting; 30 minutes later with no Driver tap the office is told. Nothing closes by itself. Arriving again answers 200.
+
+        Why it is needed: the arrival time starts the no-show wait and the door fee; it needs the Driver's tap and a fresh position at the place.
+      security: [{BearerAuth: []}]
+      parameters: [{$ref: "#/components/parameters/CPOAppIDHeader"}, {$ref: "#/components/parameters/CoWRoamingBookingID"}]
+      requestBody: {required: false, content: {application/json: {schema: {$ref: "#/components/schemas/CoWDriverTripRequest"}}}}
+      responses:
+        "200": {description: The Driver's current request and job, content: {application/json: {schema: {$ref: "#/components/schemas/CoWDriverRoamingCurrent"}}}}
+        "400": {description: "`invalid_request` or `invalid_position`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {description: "`cow_driver_unavailable` (CoW off, CPO or Driver not ACTIVE) or `cpo_app_id_mismatch`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "404": {description: "`booking_not_found`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "409": {description: "`booking_action_not_allowed`, `van_location_needed` or `not_at_place` (outside the geofence)", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+  /api/v1/driver/roaming/bookings/{booking_id}/no-show:
+    post:
+      tags: [CoW Driver Van Booking]
+      operationId: noShowDriverRoamingBooking
+      summary: Mark the customer as not there
+      description: |
+        Allowed while ARRIVED and only after `wait_ends_at`, with the van inside the geofence (tap `position` or a reading at most 2 minutes old). The booking closes as NO_SHOW and bills the slab minimum (+ visit fees when the Zone charges them on a no-show) plus GST: one wallet debit and an invoice. Never automatic. Marking again answers 200.
+
+        Why it is needed: only the Driver at the place can say the customer did not come; the backend checks the wait and the place.
+      security: [{BearerAuth: []}]
+      parameters: [{$ref: "#/components/parameters/CPOAppIDHeader"}, {$ref: "#/components/parameters/CoWRoamingBookingID"}]
+      requestBody: {required: false, content: {application/json: {schema: {$ref: "#/components/schemas/CoWDriverTripRequest"}}}}
+      responses:
+        "200": {description: The Driver's current request and job, content: {application/json: {schema: {$ref: "#/components/schemas/CoWDriverRoamingCurrent"}}}}
+        "400": {description: "`invalid_request` or `invalid_position`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {description: "`cow_driver_unavailable` (CoW off, CPO or Driver not ACTIVE) or `cpo_app_id_mismatch`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "404": {description: "`booking_not_found`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "409": {description: "`booking_action_not_allowed`, `wait_not_over`, `van_location_needed` or `not_at_place`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+  /api/v1/driver/roaming/bookings/{booking_id}/cannot-charge:
+    post:
+      tags: [CoW Driver Van Booking]
+      operationId: cannotChargeDriverRoamingBooking
+      summary: Say the car cannot be charged
+      description: |
+        Allowed while ARRIVED. `reason` decides who pays: WRONG_VEHICLE, WRONG_CONNECTOR or CAR_FULL (customer side) bill the door fee like a no-show; CHARGER_FAULT or WRONG_VAN (operator side) bill nothing, release the hold and tell the office. The booking closes as FAILED. Repeating answers 200.
+
+        Why it is needed: the reason decides between the door fee and nothing; no other route records it.
+      security: [{BearerAuth: []}]
+      parameters: [{$ref: "#/components/parameters/CPOAppIDHeader"}, {$ref: "#/components/parameters/CoWRoamingBookingID"}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/CoWDriverCannotChargeRequest"}}}}
+      responses:
+        "200": {description: The Driver's current request and job, content: {application/json: {schema: {$ref: "#/components/schemas/CoWDriverRoamingCurrent"}}}}
+        "400": {description: "`invalid_request` or `invalid_reason`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {description: "`cow_driver_unavailable` (CoW off, CPO or Driver not ACTIVE) or `cpo_app_id_mismatch`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
         "404": {description: "`booking_not_found`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
@@ -12321,6 +12440,7 @@ components:
         transaction_type: {type: string, enum: [CREDIT, DEBIT]}
         description: {type: string, maxLength: 255}
         session_id: {type: string, format: uuid}
+        roaming_booking_id: {type: string, format: uuid, description: "Present only on a van booking's debit (one debit per booking, no charge session)."}
         status: {type: string, enum: [PENDING, COMPLETED, FAILED, REVERSED]}
         created_at: {type: string, format: date-time}
 
@@ -15749,6 +15869,7 @@ components:
       required: [version]
       properties:
         version: {type: integer, format: int64, minimum: 1}
+        accept_fee: {type: string, pattern: "^[0-9]+(?:\\.[0-9]{1,2})?$", description: "The booking's `cancel_fee` the customer agreed to. Required, and must equal the fee now, whenever `cancel_fee` is above 0.00; leave it out while the cancel is free."}
     CoWRoamingOfferQuote:
       type: object
       required: [slab_ordinal, visit_fees, minimum_charge, price_per_kwh, gst_percent, minimum_total, hold_amount]
@@ -15781,7 +15902,7 @@ components:
         longitude: {type: number}
     CoWRoamingBooking:
       type: object
-      required: [id, status, version, created_at, status_changed_at, closed_at, close_reason, last_outcome, zone, car, place, offers, van, code, hold, pick_by, allowed_actions, cancel_fee]
+      required: [id, status, version, created_at, status_changed_at, closed_at, close_reason, last_outcome, zone, car, place, offers, van, code, hold, pick_by, allowed_actions, cancel_fee, cancel_fee_is_max, wait_ends_at, cannot_charge_reason, bill]
       properties:
         id: {type: string, format: uuid}
         status: {type: string, enum: [PICKING, OFFERED, ACCEPTED, EN_ROUTE, ARRIVED, CHARGING, COMPLETED, CANCELLED, NO_SHOW, ABANDONED, FAILED]}
@@ -15789,7 +15910,7 @@ components:
         created_at: {type: string, format: date-time}
         status_changed_at: {type: string, format: date-time}
         closed_at: {type: string, format: date-time, nullable: true}
-        close_reason: {type: string, nullable: true}
+        close_reason: {type: string, nullable: true, description: "CUSTOMER_CANCELLED, IDLE_AT_VAN_LIST, NO_SHOW or CANNOT_CHARGE."}
         last_outcome: {type: string, nullable: true, enum: [DECLINED, EXPIRED, DRIVER_RELEASED, DRIVER_OFF_SHIFT, null]}
         zone:
           type: object
@@ -15823,8 +15944,8 @@ components:
         van:
           type: object
           nullable: true
-          description: The van that accepted.
-          required: [offer_id, unit_id, unit_code, accepted_at, driver, road_km, minutes_away, quote, position]
+          description: The van that accepted (null once the booking closed).
+          required: [offer_id, unit_id, unit_code, accepted_at, driver, road_km, minutes_away, quote, position, dispatched_at, arrived_at]
           properties:
             offer_id: {type: string, format: uuid}
             unit_id: {type: string, format: uuid}
@@ -15837,12 +15958,15 @@ components:
             position:
               type: object
               nullable: true
+              description: The van's latest place, until it arrives.
               required: [latitude, longitude, observed_at]
               properties:
                 latitude: {type: number}
                 longitude: {type: number}
                 observed_at: {type: string, format: date-time}
-        code: {type: string, nullable: true, pattern: "^[0-9]{6}$", description: "The code the customer reads to the Driver at the van; only while ACCEPTED, only to this customer."}
+            dispatched_at: {type: string, format: date-time, nullable: true, description: When the Driver set off.}
+            arrived_at: {type: string, format: date-time, nullable: true, description: When the Driver arrived at the place.}
+        code: {type: string, nullable: true, pattern: "^[0-9]{6}$", description: "The code the customer reads to the Driver at the van; from accept until charging ends (ACCEPTED, EN_ROUTE, ARRIVED), only to this customer."}
         hold:
           type: object
           required: [amount, status]
@@ -15851,7 +15975,60 @@ components:
             status: {type: string, enum: [HELD, RELEASED, CAPTURED]}
         pick_by: {type: string, format: date-time, nullable: true, description: "While PICKING: the booking closes as ABANDONED at this time unless a van is picked."}
         allowed_actions: {type: array, items: {type: string, enum: [pick, cancel]}}
-        cancel_fee: {type: string}
+        cancel_fee: {type: string, description: "What a cancel costs now, GST included: 0.00 before the van sets off; on the way the most it can cost (`cancel_fee_is_max`, the bill is the slab of the road really driven and may be lower); at the door the slab minimum (+ visit fees when the Zone charges them)."}
+        cancel_fee_is_max: {type: boolean}
+        wait_ends_at: {type: string, format: date-time, nullable: true, description: "At the door: when the Driver may mark the customer as not there (the CPO's no-show wait)."}
+        cannot_charge_reason: {type: string, nullable: true, enum: [WRONG_VEHICLE, WRONG_CONNECTOR, CAR_FULL, CHARGER_FAULT, WRONG_VAN, null]}
+        bill: {$ref: "#/components/schemas/CoWRoamingBill"}
+    CoWRoamingBill:
+      type: object
+      nullable: true
+      description: What the closed booking billed; null while open and for bookings closed without a bill (free cancel before set off, abandoned).
+      required: [status, reason, amount, billed_at, road_km, without_maps, invoice]
+      properties:
+        status: {type: string, enum: [PENDING, BILLED, FREE], description: "PENDING: the fee of a cancel on the way is still being worked out (at most about 10 minutes); BILLED: paid from the wallet, one debit; FREE: nothing to pay."}
+        reason: {type: string, enum: [EN_ROUTE_CANCEL, DOOR_CANCEL, NO_SHOW, CANNOT_CHARGE, FREE]}
+        amount:
+          nullable: true
+          allOf: [{$ref: "#/components/schemas/CoWRoamingAmount"}]
+        billed_at: {type: string, format: date-time, nullable: true}
+        road_km: {type: string, nullable: true, description: "Road driven before a cancel on the way, when the maps company allows keeping it."}
+        without_maps: {type: boolean, description: "The road distance could not be looked up for 10 minutes, so the first slab was billed."}
+        invoice:
+          type: object
+          nullable: true
+          description: Null when nothing was paid.
+          required: [status, number]
+          properties:
+            status: {type: string, enum: [READY, PREPARING, UNAVAILABLE]}
+            number: {type: string, nullable: true}
+    CoWRoamingHistory:
+      type: object
+      required: [items, has_more, next_before, next_before_id]
+      properties:
+        items: {type: array, items: {$ref: "#/components/schemas/CoWRoamingBooking"}}
+        has_more: {type: boolean}
+        next_before: {type: string, format: date-time, nullable: true}
+        next_before_id: {type: string, format: uuid, nullable: true}
+    CoWDriverTripRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        position:
+          type: object
+          additionalProperties: false
+          description: The phone's position at the tap. Saved as a normal van reading, so the tap does not depend on a late background report.
+          required: [latitude, longitude]
+          properties:
+            latitude: {type: number, minimum: -90, maximum: 90}
+            longitude: {type: number, minimum: -180, maximum: 180}
+            accuracy_meters: {type: number, minimum: 0, exclusiveMinimum: true, maximum: 100000}
+    CoWDriverCannotChargeRequest:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason: {type: string, enum: [WRONG_VEHICLE, WRONG_CONNECTOR, CAR_FULL, CHARGER_FAULT, WRONG_VAN], description: "WRONG_VEHICLE, WRONG_CONNECTOR, CAR_FULL: customer side, billed the door fee. CHARGER_FAULT, WRONG_VAN: operator side, nothing to pay."}
     CoWRoamingCurrentBooking:
       type: object
       required: [booking]
@@ -15894,7 +16071,7 @@ components:
         job:
           type: object
           nullable: true
-          required: [booking_id, offer_id, status, accepted_at, customer, place, car, road_km, minutes_away, quote]
+          required: [booking_id, offer_id, status, accepted_at, customer, place, car, road_km, minutes_away, quote, dispatched_at, arrived_at, wait_ends_at, allowed_actions]
           properties:
             booking_id: {type: string, format: uuid}
             offer_id: {type: string, format: uuid}
@@ -15906,6 +16083,10 @@ components:
             road_km: {type: string, nullable: true}
             minutes_away: {type: integer, nullable: true}
             quote: {$ref: "#/components/schemas/CoWDriverRoamingQuote"}
+            dispatched_at: {type: string, format: date-time, nullable: true}
+            arrived_at: {type: string, format: date-time, nullable: true}
+            wait_ends_at: {type: string, format: date-time, nullable: true, description: "At the door: from this time the Driver may mark a no-show."}
+            allowed_actions: {type: array, items: {type: string, enum: [set_off, arrived, no_show, cannot_charge, release]}}
     CoWDriverRoamingDeclineRequest:
       type: object
       additionalProperties: false

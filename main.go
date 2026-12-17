@@ -317,7 +317,8 @@ func run() error {
 	routes.RegisterDriverFleetRoutes(httpRouter, driverAuthService, fleetService)
 	roamingService := roaming.NewService(gormDB, mapsService, customerAuthService, cfg.Roaming).
 		WithNotifier(notifier).
-		WithCodeBox(credentialSecretBox)
+		WithCodeBox(credentialSecretBox).
+		WithInvoices(invoiceService)
 	routes.RegisterRoamingRoutes(httpRouter, customerAuthService, driverAuthService, roamingService)
 	go roamingService.RunWorker(ctx, roaming.WorkerEvery, platformService, roamingWorkerInstanceKey)
 	server := &http.Server{
