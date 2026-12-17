@@ -48,7 +48,9 @@ type PriceRequest struct {
 	Only map[uuid.UUID]bool
 	// Fresh is the tap's one fresh lookup (rule 28).
 	Fresh bool
-	Now   time.Time
+	// Office: an office assign's lookup, outside the customer's limit.
+	Office bool
+	Now    time.Time
 }
 
 // PriceResult is the priced vans, nearest by road first, and the provider
@@ -108,7 +110,7 @@ func PriceVans(ctx context.Context, database *gorm.DB, plug MapsPlug, request Pr
 	}
 	matrix, err := plug.Matrix(ctx, maps.MatrixRequest{
 		CPOID: request.CPOID, CustomerID: request.CustomerID, Destination: request.Pin, Vans: origins,
-		Fresh: request.Fresh, Limits: request.Zone.Settings.MapsLimits(),
+		Fresh: request.Fresh, Office: request.Office, Limits: request.Zone.Settings.MapsLimits(),
 	})
 	if err != nil {
 		return result, err

@@ -197,8 +197,8 @@ func lockCPO(tx *gorm.DB, cpoID uuid.UUID) error {
 
 // confirmUnderLock repeats rule 6 for the picked vans under the CPO lock and
 // returns each van's Driver.
-func confirmUnderLock(tx *gorm.DB, principal customerauth.Principal, check tapCheck, car Car, now time.Time) (map[uuid.UUID]uuid.UUID, error) {
-	vans, err := cowfleet.RoamingVans(tx, cowfleet.RoamingEligibilityInput{CPOID: principal.CPOID, ZoneID: check.zone.ID,
+func confirmUnderLock(tx *gorm.DB, cpoID uuid.UUID, check tapCheck, car Car, now time.Time) (map[uuid.UUID]uuid.UUID, error) {
+	vans, err := cowfleet.RoamingVans(tx, cowfleet.RoamingEligibilityInput{CPOID: cpoID, ZoneID: check.zone.ID,
 		CarConnectorTypes: car.ConnectorTypes, Settings: check.zone.Settings, Now: now})
 	if err != nil {
 		return nil, err
@@ -257,14 +257,29 @@ func holdFor(check tapCheck, money decimal.Decimal) (decimal.Decimal, error) {
 	return hold.Round(2), nil
 }
 
+// How a van was given (cow_roaming_booking_vans.given_by, rule 9).
+const (
+	GivenByCustomer = "CUSTOMER"
+	GivenByOffice   = "OFFICE"
+)
+
+// giver is who gave the vans of one request: the customer's pick, or CPO
+// staff (office assign) with the staff user.
+type giver struct {
+	by     string
+	userID *uuid.UUID
+}
+
+var byCustomer = giver{by: GivenByCustomer}
+
 // offerVans writes one OFFERED row per picked van and tells each Driver.
-func (service *Service) offerVans(tx *gorm.DB, booking bookingRow, check tapCheck, drivers map[uuid.UUID]uuid.UUID, now time.Time) (time.Time, error) {
+func (service *Service) offerVans(tx *gorm.DB, booking bookingRow, check tapCheck, drivers map[uuid.UUID]uuid.UUID, given giver, now time.Time) (time.Time, error) {
 	expires := now.Add(time.Duration(check.zone.Settings.OfferSeconds) * time.Second)
 	answer := check.priceAnswer.Answer
 	for _, van := range check.vans {
 		row := vanRow{
 			ID: uuid.New(), CPOID: booking.CPOID, BookingID: booking.ID, UnitID: van.Van.UnitID, DriverID: drivers[van.Van.UnitID],
-			GivenBy: "CUSTOMER", State: VanOffered, OfferedAt: now, OfferExpiresAt: expires,
+			GivenBy: given.by, GivenByUserID: given.userID, State: VanOffered, OfferedAt: now, OfferExpiresAt: expires,
 			MapsProvider: answer.Provider, MapsSettingVersion: answer.SettingVersion, MapsMayStoreDistance: answer.MayStoreDistance,
 			CowPriceSheetID: check.zone.Price.PriceSheetID, CowPriceVersion: check.zone.Price.PriceVersion,
 			SlabOrdinal: van.Quote.SlabOrdinal, MinimumCharge: van.Quote.MinimumCharge, VisitFees: van.Quote.VisitFees,
@@ -449,7 +464,7 @@ func (service *Service) CreateBooking(ctx context.Context, principal customeraut
 		if open > 0 {
 			return errBookingOpen
 		}
-		drivers, err := confirmUnderLock(tx, principal, check, search.car, now)
+		drivers, err := confirmUnderLock(tx, principal.CPOID, check, search.car, now)
 		if err != nil {
 			return err
 		}
@@ -475,7 +490,7 @@ func (service *Service) CreateBooking(ctx context.Context, principal customeraut
 			}
 			return fmt.Errorf("create booking: %w", err)
 		}
-		if _, err := service.offerVans(tx, booking, check, drivers, now); err != nil {
+		if _, err := service.offerVans(tx, booking, check, drivers, byCustomer, now); err != nil {
 			return err
 		}
 		hold := holdRow{ID: uuid.New(), CPOID: booking.CPOID, CustomerID: booking.CustomerID, BookingID: booking.ID, WalletID: booking.WalletID,
@@ -578,7 +593,7 @@ func (service *Service) PickAgain(ctx context.Context, principal customerauth.Pr
 		if check.zone.ID != booking.ZoneID {
 			return errSearchForOtherBooking
 		}
-		drivers, err := confirmUnderLock(tx, principal, check, search.car, now)
+		drivers, err := confirmUnderLock(tx, principal.CPOID, check, search.car, now)
 		if err != nil {
 			return err
 		}
@@ -601,7 +616,7 @@ func (service *Service) PickAgain(ctx context.Context, principal customerauth.Pr
 		if err != nil {
 			return err
 		}
-		expires, err := service.offerVans(tx, booking, check, drivers, now)
+		expires, err := service.offerVans(tx, booking, check, drivers, byCustomer, now)
 		if err != nil {
 			return err
 		}

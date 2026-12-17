@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/walletsite"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -426,6 +427,41 @@ func TestCowFixedChargingWithPostgreSQL(t *testing.T) {
 	}
 	notReady(cowfleet.FixedReasonUnitNotActive)
 
+	// Once the charge runs, a wallet row for it is tagged COW_FIXED in the
+	// Zone (no hub, no booking); a row with no charge or booking has no tag.
+	// (The earlier start is put back to acknowledged so HAL's start fact lands.)
+	if err := database.Exec(`UPDATE charging_start_intents SET status = ? WHERE id = ?`, constants.StartIntentStatusProtocolAcknowledged, intent.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	_, fixedCommand, _ := loadStartAttempt(t, database, intent.ID)
+	fixedTransaction := uuid.New()
+	if err := service.MaterializeAuthoritativeStart(ctx, halops.StartEvidence{HALTransactionID: fixedTransaction, HALCommandID: *fixedCommand.HALCommandID,
+		CMSCommandID: fixedCommand.CMSCommandID, CMSStartIntentID: intent.ID, CPOID: f.hub.cpo.ID, CMSChargerID: f.cow.charger.ID, CMSConnectorID: f.cow.connector.ID,
+		ChargerOCPPIdentity: f.cow.charger.OCPPIdentity, OCPPConnectorNumber: f.cow.connector.ConnectorNumber, OCPPTransactionID: 9101, MeterStartWh: 100,
+		ActualStartedAt: time.Now().UTC().Add(-time.Minute).Truncate(time.Second)}); err != nil {
+		t.Fatalf("materialize CoW Fixed start: %v", err)
+	}
+	var fixedSession models.ChargingSession
+	if err := database.First(&fixedSession, "hal_transaction_id = ?", fixedTransaction).Error; err != nil {
+		t.Fatal(err)
+	}
+	chargeRow, topUpRow := uuid.New(), uuid.New()
+	tags, err := walletsite.Tags(database, f.hub.cpo.ID, []walletsite.Ref{{ID: chargeRow, SessionID: &fixedSession.ID}, {ID: topUpRow}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if site, ok := tags[chargeRow]; !ok || site.Kind != walletsite.KindCowFixed || site.ZoneID == nil || *site.ZoneID != f.zone.ID ||
+		site.ZoneName == nil || *site.ZoneName != "Salt Lake" || site.HubID != nil || site.BookingID != nil {
+		t.Fatalf("CoW Fixed site = %+v", tags)
+	}
+	if _, ok := tags[topUpRow]; ok || len(tags) != 1 {
+		t.Fatalf("untagged row got a site: %+v", tags)
+	}
+	// Another CPO never sees this charge's site.
+	if other, err := walletsite.Tags(database, uuid.New(), []walletsite.Ref{{ID: chargeRow, SessionID: &fixedSession.ID}}); err != nil || len(other) != 0 {
+		t.Fatalf("other CPO tags = %+v %v", other, err)
+	}
+
 	// Once a Zone priced a start, migration 000093 DOWN refuses to run.
 	down, err := os.ReadFile("../../db/migrations/000093_cow_fixed_charging.down.sql")
 	if err != nil {
@@ -436,6 +472,7 @@ func TestCowFixedChargingWithPostgreSQL(t *testing.T) {
 	if downErr := tx.Exec(string(down)).Error; downErr == nil || !strings.Contains(downErr.Error(), "000093 down refused") {
 		t.Fatalf("000093 down after a CoW Fixed start = %v, want refusal", downErr)
 	}
+
 }
 
 // TestCowFixedChargingMatrixMatchesHubWithPostgreSQL proves the CoW Fixed

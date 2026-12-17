@@ -57,6 +57,9 @@ const (
 	DriverChargeAfterSession  = "driver.charge_after_session"
 	OfficeBookingFaultClosed  = "cow.booking_fault_closed"
 	OfficeVanMovedEarly       = "cow.van_moved_early"
+	// Office tools (3b Stop C).
+	CustomerBookingOfficeCancelled = "cow.booking_office_cancelled"
+	DriverBookingAssignment        = "driver.booking_assignment"
 )
 
 func fixed(title, body string) func(models.JSONB) (string, string) {

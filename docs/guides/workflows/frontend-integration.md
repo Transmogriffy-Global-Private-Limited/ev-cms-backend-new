@@ -265,7 +265,13 @@ means no diagnostic evidence is retained, not a session error.
   `bill.invoice.status` is READY (`409 invoice_pending` before). Past
   bookings: `GET /api/v1/app/cow/roaming/bookings` (20 a page, cursor
   `before` + `before_id`). Wallet history rows of a booking carry
-  `roaming_booking_id`. While charging, show `charging` (energy so far,
+  `roaming_booking_id`. Every charge or booking row of the wallet history
+  has `site` (`kind` HUB, COW_FIXED or COW_ROAMING, with the hub or Zone
+  name): show it as "where" on the row; top-ups have none. On
+  `cow.booking_office_cancelled` (the operator cancelled; nothing to pay)
+  read the booking and show that it closed. The office can also move an
+  accepted booking to another van: the booking goes back to OFFERED and the
+  code is removed until the new van accepts. While charging, show `charging` (energy so far,
   `restart_until` between charges); when `allowed_actions` has `stop_charge`
   stop with the normal charging stop route and `charging.running.session_id`.
   Cancel is not offered while a charge runs.
@@ -290,7 +296,10 @@ means no diagnostic evidence is retained, not a session error.
   (DONE, VAN_BATTERY_EMPTY, CHARGER_FAULT); after the close (`job.closed_at`)
   ask for `cable_stowed` before `charging.freed_at`. On
   `driver.charge_before_session` / `driver.charge_after_session` ask for the
-  van battery reading.
+  van battery reading. On `driver.booking_assignment` the office changed
+  the Driver's booking (moved it to another van or cancelled it): read
+  `/api/v1/driver/roaming/current` again; the job is gone. An office request
+  arrives as a normal `driver.roaming_offer`.
 - CoW Driver app sign-in: there is no signup and no application screen; CPO
   staff create the Driver. First sign-in (and every forgotten password):
   `POST /api/v1/driver/auth/password/forgot` `{email}` (always 202, no

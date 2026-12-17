@@ -15,7 +15,9 @@ charge" and the money close for bookings that end without charging (rules 10
 to 13 and 17 to 20 for those endings: one debit, one invoice; `000105`;
 `contracts/api/cow-roaming-booking.md`). The code check at the van, charging
 under a booking, restarts and the close after charging are built too (rules
-14 to 17; `000106`). The office tools are not built yet. Values marked "CPO setting" are typed in by the CPO. Never invent slab,
+14 to 17; `000106`). The office tools (board, assign, reassign, cancel,
+problems list, ROAMING settings) are built as backend services; their CPO
+routes come separately. Values marked "CPO setting" are typed in by the CPO. Never invent slab,
 fee or tax values.
 
 ## Terms

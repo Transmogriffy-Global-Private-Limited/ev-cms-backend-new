@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/models"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/walletsite"
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 	"gorm.io/gorm"
@@ -32,8 +33,11 @@ type CustomerWalletTransactionView struct {
 	SessionID       *uuid.UUID `json:"session_id,omitempty"`
 	// RoamingBookingID is set only on a van booking's debit.
 	RoamingBookingID *uuid.UUID `json:"roaming_booking_id,omitempty"`
-	Status           string     `json:"status"`
-	CreatedAt        time.Time  `json:"created_at"`
+	// Site says where the money was spent (hub, CoW van at a fixed spot,
+	// CoW van booking); absent on top-ups and other rows with no site.
+	Site      *walletsite.Site `json:"site,omitempty"`
+	Status    string           `json:"status"`
+	CreatedAt time.Time        `json:"created_at"`
 }
 
 type CustomerWalletTransactionQuery struct {
@@ -97,8 +101,20 @@ func (service *Service) ListCustomerWalletTransactions(ctx context.Context, prin
 	if hasMore {
 		records = records[:query.Limit]
 	}
+	refs := make([]walletsite.Ref, 0, len(records))
+	for _, record := range records {
+		refs = append(refs, walletsite.Ref{ID: record.ID, SessionID: record.SessionID, RoamingBookingID: record.RoamingBookingID})
+	}
+	sites, err := walletsite.Tags(service.database.WithContext(ctx), principal.CPOID, refs)
+	if err != nil {
+		return CustomerWalletTransactionListResponse{}, err
+	}
 	transactions := make([]CustomerWalletTransactionView, 0, len(records))
 	for _, record := range records {
+		var site *walletsite.Site
+		if tag, ok := sites[record.ID]; ok {
+			site = &tag
+		}
 		transactions = append(transactions, CustomerWalletTransactionView{
 			ID:               record.ID,
 			Amount:           record.Amount.StringFixed(2),
@@ -106,6 +122,7 @@ func (service *Service) ListCustomerWalletTransactions(ctx context.Context, prin
 			Description:      record.Description,
 			SessionID:        record.SessionID,
 			RoamingBookingID: record.RoamingBookingID,
+			Site:             site,
 			Status:           string(record.Status),
 			CreatedAt:        record.CreatedAt,
 		})

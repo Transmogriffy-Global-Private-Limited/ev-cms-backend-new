@@ -2,6 +2,7 @@ package customerauth
 
 import (
 	"errors"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/walletsite"
 	"net/http"
 	"testing"
 	"time"
@@ -282,8 +283,21 @@ func TestChargeabilityShowsOpenBookingWithPostgreSQL(t *testing.T) {
 func TestBookingChargeIsNotBilledOnItsOwnWithPostgreSQL(t *testing.T) {
 	t.Run("normal end", func(t *testing.T) {
 		h := newSettlementHarness(t)
-		run, _ := h.startBooked(time.Hour)
+		run, bookingID := h.startBooked(time.Hour)
 		h.complete(&run, 1000)
+		// Wallet site tag: the charge and the booking's own debit are both
+		// COW_ROAMING in the booking's Zone, naming the booking.
+		chargeRow, bookingRow := uuid.New(), uuid.New()
+		tags, err := walletsite.Tags(h.db, h.fixture.cpo.ID, []walletsite.Ref{{ID: chargeRow, SessionID: &run.session.ID}, {ID: bookingRow, RoamingBookingID: &bookingID}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, row := range []uuid.UUID{chargeRow, bookingRow} {
+			if site, ok := tags[row]; !ok || site.Kind != walletsite.KindCowRoaming || site.BookingID == nil || *site.BookingID != bookingID ||
+				site.ZoneID == nil || *site.ZoneID != h.bookingZone() || site.ZoneName == nil || site.HubID != nil {
+				t.Fatalf("booking site = %+v", tags)
+			}
+		}
 		if !run.session.TotalAmount.Equal(decimal.RequireFromString("11.80")) {
 			t.Fatalf("metered amount=%s, want 11.80 recorded for the booking close", run.session.TotalAmount)
 		}

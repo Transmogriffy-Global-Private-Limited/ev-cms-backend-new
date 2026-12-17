@@ -112,8 +112,10 @@ the smallest change that keeps existing behaviour working.
    debit and one invoice per paid booking, booking history; charging under a
    booking (migration `000106`): the code check at the van, Driver start,
    stop with a reason, finish and "cable stowed", restarts, the close after
-   charging with one debit and one invoice, late readings. Still to build:
-   the office tools.
+   charging with one debit and one invoice, late readings; the office tools
+   as backend services (board, assign, reassign, cancel, Driver request
+   counts, problems list, ROAMING settings) and the wallet history `site`
+   tag. Still to build: the CPO routes for the office tools.
    Prerequisites: maps provider pick (the real adapter; the plug, caps,
    counters and alert exist), Driver notifications (rule 31;
    `plans/cow-notifications.md`: event scope, notification core, Driver live

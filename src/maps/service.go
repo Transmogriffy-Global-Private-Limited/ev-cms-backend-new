@@ -86,7 +86,11 @@ type MatrixRequest struct {
 	Vans        []Van
 	// Fresh is the one fresh re-check at a tap (rule 28): only answers
 	// younger than Limits.SameResultFor are reused.
-	Fresh  bool
+	Fresh bool
+	// Office marks a lookup made by CPO staff (office assign): it does not
+	// count toward the customer's lookup limit. Cache reuse and the
+	// provider's own limits still apply.
+	Office bool
 	Limits Limits
 }
 
@@ -299,7 +303,7 @@ func (service *Service) Matrix(ctx context.Context, request MatrixRequest) (Matr
 		service.mu.Unlock()
 		return result, nil
 	}
-	if !service.takeLookupLocked(customerKey{cpoID: request.CPOID, customerID: request.CustomerID}, now, request.Limits) {
+	if !request.Office && !service.takeLookupLocked(customerKey{cpoID: request.CPOID, customerID: request.CustomerID}, now, request.Limits) {
 		service.mu.Unlock()
 		return MatrixResult{}, ErrLookupLimit
 	}

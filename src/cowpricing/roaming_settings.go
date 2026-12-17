@@ -14,7 +14,8 @@ import (
 // code defaults, stored in cow_roaming_settings. A CPO-wide row (zone_id
 // NULL) and per-Zone rows are optional; a NULL column is "not set here", so
 // a Zone falls back to the CPO-wide value and that to the default below.
-// No HTTP route reads or writes them yet; the office routes come later.
+// CPO staff read and change them through roaming_settings_write.go (the
+// office service); no HTTP route serves it yet.
 
 // Defaults of the CPO settings.
 var (

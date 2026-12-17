@@ -1093,8 +1093,13 @@ Requires the authenticated customer bearer token and matching
 transactions in descending `(created_at, id)` keyset order. `limit` is 1–100
 and defaults to 25; `before` and `before_id` must be supplied together. Each
 transaction contains the durable amount, `CREDIT`/`DEBIT` type, description,
-optional charging-session ID, financial status, and creation time. Internal
-idempotency keys and provider credentials are never returned.
+optional charging-session ID, optional van booking ID, financial status, and
+creation time. A charge or van booking row also carries `site`: where the
+money went, worked out when the list is read (`kind` HUB, COW_FIXED or
+COW_ROAMING; `hub_id`/`hub_name` for a hub, `zone_id`/`zone_name` for a CoW
+van, `booking_id` for a van booking; names are the current ones). Top-ups,
+refunds and adjustments have no `site`. Internal idempotency keys and
+provider credentials are never returned.
 
 The route is read-only. Wallet recharge, refund, charging-session settlement,
 and Razorpay provider verification are separate contracts. Errors include

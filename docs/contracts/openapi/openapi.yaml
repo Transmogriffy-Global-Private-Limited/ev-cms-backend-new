@@ -4133,7 +4133,7 @@ paths:
       tags: [App User Wallet]
       operationId: listCustomerWalletTransactions
       summary: List the current customer wallet history
-      description: Returns only wallet transactions for the authenticated CPO-local customer using bounded descending keyset pagination, plus the same current wallet/CPO admission-policy projection as `GET /wallet`.
+      description: Returns only wallet transactions for the authenticated CPO-local customer using bounded descending keyset pagination, plus the same current wallet/CPO admission-policy projection as `GET /wallet` A charge or van booking row carries `site` (HUB, COW_FIXED or COW_ROAMING with the hub or Zone id and name, and the booking id); top-ups and other rows have none.
       security:
         - BearerAuth: []
       parameters:
@@ -12525,6 +12525,24 @@ components:
         roaming_booking_id: {type: string, format: uuid, description: "Present only on a van booking's debit (one debit per booking, no charge session)."}
         status: {type: string, enum: [PENDING, COMPLETED, FAILED, REVERSED]}
         created_at: {type: string, format: date-time}
+        site:
+          $ref: "#/components/schemas/WalletTransactionSite"
+
+    WalletTransactionSite:
+      type: object
+      additionalProperties: false
+      description: >-
+        Where the money of a charge or van booking row went. Absent on rows with no charge and no booking
+        (top-ups, refunds, adjustments). Worked out when the list is read: ids are as recorded, names are
+        the hub's or Zone's name now.
+      required: [kind, hub_id, hub_name, zone_id, zone_name, booking_id]
+      properties:
+        kind: {type: string, enum: [HUB, COW_FIXED, COW_ROAMING], description: "HUB = a hub charger; COW_FIXED = a CoW van parked at its spot; COW_ROAMING = a CoW van booking (its charge, its debit or a late-reading extra)."}
+        hub_id: {type: string, format: uuid, nullable: true, description: "HUB only."}
+        hub_name: {type: string, nullable: true}
+        zone_id: {type: string, format: uuid, nullable: true, description: "COW_FIXED and COW_ROAMING."}
+        zone_name: {type: string, nullable: true}
+        booking_id: {type: string, format: uuid, nullable: true, description: "COW_ROAMING only."}
 
     CustomerWalletTransactionListResponse:
       type: object
@@ -15994,7 +16012,7 @@ components:
         created_at: {type: string, format: date-time}
         status_changed_at: {type: string, format: date-time}
         closed_at: {type: string, format: date-time, nullable: true}
-        close_reason: {type: string, nullable: true, description: "CUSTOMER_CANCELLED, IDLE_AT_VAN_LIST, NO_SHOW, CANNOT_CHARGE, CHARGED (normal close after charging), CHARGED_FAULT (ended on the operator's side) or FAILED_STARTS (3 starts never became a charge)."}
+        close_reason: {type: string, nullable: true, description: "CUSTOMER_CANCELLED, IDLE_AT_VAN_LIST, NO_SHOW, CANNOT_CHARGE, CHARGED (normal close after charging), CHARGED_FAULT (ended on the operator's side), FAILED_STARTS (3 starts never became a charge) or OFFICE_CANCELLED (the operator cancelled the booking before any charge; nothing to pay)."}
         last_outcome: {type: string, nullable: true, enum: [DECLINED, EXPIRED, DRIVER_RELEASED, DRIVER_OFF_SHIFT, null]}
         zone:
           type: object

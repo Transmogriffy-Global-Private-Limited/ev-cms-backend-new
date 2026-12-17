@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/walletsite"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -321,6 +322,16 @@ func TestHubSettlementWithinHoldWithPostgreSQL(t *testing.T) {
 	requireSettled(t, h, run, amount, opening.Sub(amount))
 	if summaries := h.traceSummaries(run); len(summaries) == 0 || summaries[len(summaries)-1] != "Wallet debit and settlement completed" {
 		t.Fatalf("settlement trace summaries=%v", summaries)
+	}
+
+	// The customer's wallet list tags the debit with the hub it was spent at.
+	list, err := h.service.ListCustomerWalletTransactions(h.ctx, run.principal, CustomerWalletTransactionQuery{})
+	if err != nil || len(list.Transactions) != 1 {
+		t.Fatalf("wallet list = %+v %v", list, err)
+	}
+	if site := list.Transactions[0].Site; site == nil || site.Kind != walletsite.KindHub || site.HubID == nil || *site.HubID != *h.fixture.charger.HubID ||
+		site.HubName == nil || *site.HubName != "Admission hub" || site.ZoneID != nil || site.BookingID != nil {
+		t.Fatalf("hub debit site = %+v", list.Transactions[0].Site)
 	}
 
 	// A duplicate completion (HAL retry / recovery read) changes nothing.

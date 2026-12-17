@@ -6,8 +6,8 @@ the Driver's answer, the trip (set off, arrival, no-show wait), every cancel
 with its fee, "cannot charge", the money close for bookings that end without
 charging (one debit, one invoice), the booking history and the timers, and
 charging under a booking: the code check at the van, Driver start, stop,
-finish and "cable stowed", restarts and the close after charging. The office
-tools are not built yet. Rules:
+finish and "cable stowed", restarts and the close after charging, and what
+the office tools (below) change for the customer and the Driver. Rules:
 ADR 0018 (`decisions/0018-cow-roaming-rules.md`). Every route needs the CPO
 CoW grant; the canonical shapes are in the OpenAPI (tags `App User CoW Van
 Booking` and `CoW Driver Van Booking`).
@@ -71,7 +71,8 @@ OpenAPI.
   minutes (`expires_at`); after that, or once a newer search exists, taps
   answer `409 search_expired`.
 - `max_vans_per_request` is the ROAMING setting `multi_offer_max_vans`
-  (default 5, 1 to 10, CPO-wide or per Zone; no route changes it yet).
+  (default 5, 1 to 10, CPO-wide or per Zone; set with the office ROAMING
+  settings, below).
 
 ## Booking request (first tap and pick again)
 
@@ -273,3 +274,54 @@ van charge; `push`), `driver.booking_closed` (the booking closed after
 charging, or the van was freed); office `cow.booking_fault_closed` (closed on
 the operator's side, not by the office itself) and `cow.van_moved_early`
 (once, the van left the place before "cable stowed").
+
+## Office tools
+
+The office side (CPO staff) is a set of backend services; the CPO portal
+routes that call them are added separately and are not in the served API
+yet. What they do, and what the customer and the Driver see:
+
+- Board and detail (`cow.jobs.read`): every booking of the CPO with the
+  customer's name and phone, Zone, status and van; the detail adds the
+  wallet balance, car, place, every van asked with its frozen price, the
+  hold and its changes, charges, bill and late extras. Never the customer's
+  email or 6-digit code.
+- Office assign (`cow.dispatch.override`): only while the booking is back
+  at the van list (PICKING). The office picks one van from a list sorted by
+  straight-line distance (no maps call); the van is priced with one maps
+  lookup that does not count against the customer's lookup limit. The van
+  gets the normal 2-minute `driver.roaming_offer`; accept, decline and
+  timeout work as for a customer pick. The office may pick a van that
+  already declined or missed this booking. The same customer checks apply
+  (`409 wallet_top_up_needed`, an open charge, CoW access).
+- Office reassign (`cow.jobs.reassign`): while ACCEPTED or EN_ROUTE and the
+  van has not arrived. The old van's offer ends (`OFFICE_REASSIGNED`) and
+  its Driver gets `driver.booking_assignment`; the new van gets a 2-minute
+  `driver.roaming_offer` at the old van's frozen price. The booking goes
+  back to OFFERED and the code is removed until the new van accepts. If the
+  new van declines or misses, the booking is back at the van list as usual
+  (hold released, customer told).
+- Office cancel (`cow.jobs.cancel`): from PICKING to ARRIVED, only before
+  the first charge starts (`409 booking_charge_started` after; the office
+  stops the charge instead, which bills F + the energy with M waived).
+  Nothing to pay. The booking closes CANCELLED with `close_reason`
+  `OFFICE_CANCELLED`; the customer gets `cow.booking_office_cancelled`,
+  a Driver with open requests `driver.roaming_offer_withdrawn`, the
+  accepted Driver `driver.booking_assignment`.
+- Driver request counts (`cow.jobs.read`): per Driver over a date range,
+  requests, accepted, declined, missed, and withdrawn apart.
+- Problems list (`cow.jobs.read`, last 7 days by default, at most 92):
+  worked out when read, nothing to tick off: no tap 30 minutes after the
+  no-show wait, van freed without "cable stowed", van left early, en-route
+  fee without maps, 3 failed starts, operator-side "cannot charge", closed
+  on the operator's side, charge capped by the meter check, late extra
+  billed.
+- ROAMING settings (read `cow.system.settings.read`, change
+  `cow.system.settings.manage`): one CPO-wide row and one optional row per
+  Zone; a Zone value wins over the CPO-wide value, which wins over the code
+  default. A save replaces the whole row (a value left out goes back to the
+  level below); replacing needs `expected_version`; every save keeps a
+  version and an audit record.
+
+Every office change writes an audit record with the staff member and, for
+cancel and reassign, the reason.

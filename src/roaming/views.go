@@ -276,6 +276,12 @@ func codeAAD(booking bookingRow) []byte {
 }
 
 func (service *Service) bookingView(tx *gorm.DB, booking bookingRow) (BookingView, error) {
+	return service.bookingViewFor(tx, booking, true)
+}
+
+// bookingViewFor builds the booking screen; withCode false never opens the
+// customer's 6-digit code (the office view).
+func (service *Service) bookingViewFor(tx *gorm.DB, booking bookingRow, withCode bool) (BookingView, error) {
 	view := BookingView{ID: booking.ID, Status: booking.Status, Version: booking.Version, CreatedAt: booking.CreatedAt.UTC(),
 		StatusChangedAt: booking.StatusChangedAt.UTC(), ClosedAt: booking.ClosedAt, CloseReason: booking.CloseReason,
 		LastOutcome: booking.LastOutcome, Offers: []BookingOffer{}, AllowedActions: []string{}, CancelFee: "0.00"}
@@ -358,7 +364,7 @@ func (service *Service) bookingView(tx *gorm.DB, booking bookingRow) (BookingVie
 			break
 		}
 	}
-	if booking.open() && codeShown(booking.Status) {
+	if withCode && booking.open() && codeShown(booking.Status) {
 		if view.Code, err = service.openCode(booking); err != nil {
 			return view, err
 		}
