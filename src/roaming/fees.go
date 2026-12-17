@@ -170,8 +170,8 @@ func (t terms) enRouteMaxBase() decimal.Decimal {
 // M, + F when the en-route flag is on. It returns the slab used.
 func (t terms) enRouteBase(meters int) (decimal.Decimal, int) {
 	ordinal, minimum := t.slabOrdinal, t.minimum
-	if index, slab, ok := slabFor(t.slabs, meters); ok {
-		ordinal, minimum = index+1, slab.MinimumCharge
+	if number, slab, ok := slabFor(t.slabs, meters); ok { // slabFor counts from 1
+		ordinal, minimum = number, slab.MinimumCharge
 	} else if len(t.slabs) > 0 && meters < t.slabs[0].FromMeters {
 		ordinal, minimum = 1, t.slabs[0].MinimumCharge
 	}

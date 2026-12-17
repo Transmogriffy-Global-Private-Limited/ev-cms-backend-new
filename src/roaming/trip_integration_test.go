@@ -147,6 +147,9 @@ func TestEnRouteCancelBillsDrivenSlabOnceWithInvoicePostgres(t *testing.T) {
 	if amount, status := f.holdAmount(booking.ID); status != HoldCaptured || amount != "236.00" {
 		t.Fatalf("hold = %s %s", amount, status)
 	}
+	if slab := f.feeSlab(booking.ID); slab != 1 {
+		t.Fatalf("fee slab = %d, want 1 (the slab of the road driven)", slab)
+	}
 	// A repeat cancel answers the closed booking and debits nothing more.
 	if again, err := service.CancelBooking(bg, customer.principal, booking.ID, CancelRequest{Version: view.Version, AcceptFee: &shown}); err != nil || again.Status != StatusCancelled {
 		t.Fatalf("repeat cancel: %v", err)
@@ -406,6 +409,16 @@ func TestEnRouteCancelWithMapsDownBillsFirstSlabLaterPostgres(t *testing.T) {
 	if countType(f.events(booking.ID), notify.OfficeBookingProblem) != 1 || len(f.debits(booking.ID)) != 1 || f.walletBalance(customer) != "1764.00" {
 		t.Fatal("late bill side effects wrong")
 	}
+	if slab := f.feeSlab(booking.ID); slab != 1 {
+		t.Fatalf("fee slab = %d, want 1 (first slab)", slab)
+	}
+}
+
+// feeSlab is the slab number the bill used (0 when none).
+func (f *fixture) feeSlab(bookingID uuid.UUID) int {
+	var slab int
+	f.must(f.database.Raw(`SELECT coalesce(fee_slab_ordinal, 0) FROM cow_roaming_bookings WHERE id = ?`, bookingID).Scan(&slab).Error)
+	return slab
 }
 
 func customerWalletQuery() customerauth.CustomerWalletTransactionQuery {
