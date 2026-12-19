@@ -631,9 +631,10 @@ func (r *repository) ListWalletTransactions(ctx context.Context, cpoID uuid.UUID
 	return transactions, nil
 }
 
-// ListCustomerUsageWalletTransactions returns only wallet transactions that are
-// tied to a charging session (i.e., actual usage debits) for one customer in
-// one CPO. Recharge/top-up transactions are intentionally excluded.
+// ListCustomerUsageWalletTransactions returns charge and van booking wallet
+// transactions (those with a session_id or a roaming_booking_id) for one
+// customer in one CPO, newest first. Recharge/top-up transactions are
+// intentionally excluded.
 func (r *repository) ListCustomerUsageWalletTransactions(
 	ctx context.Context,
 	cpoID, customerID uuid.UUID,

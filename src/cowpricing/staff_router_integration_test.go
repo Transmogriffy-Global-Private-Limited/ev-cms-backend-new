@@ -284,4 +284,67 @@ func TestCPOZonePricingAndRoamingPolicyRoutesWithPostgreSQL(t *testing.T) {
 	if code, body := call(http.MethodGet, "/api/v1/cpo/cow/zones/not-a-uuid/price-sheets", app, ownerToken, nil); code != http.StatusNotFound || errorCode(body) != "zone_not_found" {
 		t.Fatalf("invalid uuid GET /price-sheets = %d %v, want 404 zone_not_found", code, body)
 	}
+
+	// 7. ROAMING settings routes (5): GET/PUT CPO-wide, GET/PUT Zone, versions.
+	noSettingsManageToken := issueToken(f.staff(ten.cpo.ID, constants.CPORoleViewer, cpopermissions.CowSystemSettingsManage))
+
+	if code, body := call(http.MethodGet, "/api/v1/cpo/cow/roaming-settings", app, ownerToken, nil); code != http.StatusOK || body["effective"] == nil {
+		t.Fatalf("GET /roaming-settings = %d %v, want 200 with effective settings", code, body)
+	}
+	settingsReq := map[string]any{
+		"offer_seconds": 90,
+	}
+	code, savedSettings := call(http.MethodPut, "/api/v1/cpo/cow/roaming-settings", app, ownerToken, settingsReq)
+	if code != http.StatusOK {
+		t.Fatalf("PUT /roaming-settings first save = %d %v, want 200", code, savedSettings)
+	}
+	overrideMap, ok := savedSettings["override"].(map[string]any)
+	if !ok || overrideMap["id"] == nil {
+		t.Fatalf("PUT /roaming-settings missing override row: %v", savedSettings)
+	}
+	settingsID := overrideMap["id"].(string)
+
+	// Stale expected_version -> 409 roaming_settings_version_conflict.
+	if code, body := call(http.MethodPut, "/api/v1/cpo/cow/roaming-settings", app, ownerToken, map[string]any{
+		"expected_version": 99,
+		"offer_seconds":    100,
+	}); code != http.StatusConflict || errorCode(body) != "roaming_settings_version_conflict" {
+		t.Fatalf("stale PUT /roaming-settings = %d %v, want 409 roaming_settings_version_conflict", code, body)
+	}
+
+	// Invalid offer_seconds -> 400 invalid_roaming_settings.
+	if code, body := call(http.MethodPut, "/api/v1/cpo/cow/roaming-settings", app, ownerToken, map[string]any{
+		"expected_version": 1,
+		"offer_seconds":    5,
+	}); code != http.StatusBadRequest || errorCode(body) != "invalid_roaming_settings" {
+		t.Fatalf("invalid offer_seconds PUT /roaming-settings = %d %v, want 400 invalid_roaming_settings", code, body)
+	}
+
+	// Role without cow.system.settings.manage -> 403.
+	if code, _ := call(http.MethodPut, "/api/v1/cpo/cow/roaming-settings", app, noSettingsManageToken, map[string]any{
+		"offer_seconds": 90,
+	}); code != http.StatusForbidden {
+		t.Fatalf("denied cow.system.settings.manage PUT /roaming-settings = %d, want 403", code)
+	}
+
+	// GET/PUT Zone settings on another CPO's zone -> 404 zone_not_found.
+	otherZoneSettingsPath := "/api/v1/cpo/cow/zones/" + otherZone.ID.String() + "/roaming-settings"
+	if code, body := call(http.MethodGet, otherZoneSettingsPath, app, ownerToken, nil); code != http.StatusNotFound || errorCode(body) != "zone_not_found" {
+		t.Fatalf("other CPO zone GET /roaming-settings = %d %v, want 404 zone_not_found", code, body)
+	}
+	if code, body := call(http.MethodPut, otherZoneSettingsPath, app, ownerToken, map[string]any{
+		"offer_seconds": 90,
+	}); code != http.StatusNotFound || errorCode(body) != "zone_not_found" {
+		t.Fatalf("other CPO zone PUT /roaming-settings = %d %v, want 404 zone_not_found", code, body)
+	}
+
+	// Versions 200 with items, and unknown settings_id -> 404 roaming_settings_not_found.
+	if code, body := call(http.MethodGet, "/api/v1/cpo/cow/roaming-settings/"+settingsID+"/versions", app, ownerToken, nil); code != http.StatusOK {
+		t.Fatalf("GET /roaming-settings/{id}/versions = %d %v, want 200", code, body)
+	} else if items, ok := body["items"].([]any); !ok || len(items) == 0 {
+		t.Fatalf("GET /roaming-settings/{id}/versions missing items: %v", body)
+	}
+	if code, body := call(http.MethodGet, "/api/v1/cpo/cow/roaming-settings/"+uuid.NewString()+"/versions", app, ownerToken, nil); code != http.StatusNotFound || errorCode(body) != "roaming_settings_not_found" {
+		t.Fatalf("unknown settings_id GET /versions = %d %v, want 404 roaming_settings_not_found", code, body)
+	}
 }

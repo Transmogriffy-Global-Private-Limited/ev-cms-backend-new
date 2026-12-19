@@ -2174,8 +2174,10 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {description: "Booking not found", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
-        "409": {description: "Version conflict, action not allowed, van unavailable, or customer unavailable/charging", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "409": {description: "booking_changed, booking_action_not_allowed, van_not_available, wallet_top_up_needed, customer_unavailable, customer_charging_open, or zone_not_selling", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "429": {description: "lookup_limit_reached", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
         "500": {$ref: "#/components/responses/InternalError"}
+        "503": {description: "maps_unavailable (try again in a minute)", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
 
   /api/v1/cpo/cow/roaming/bookings/{booking_id}/reassign:
     post:
@@ -2339,7 +2341,6 @@ paths:
           schema: {type: string, format: uuid}
       responses:
         "200": {description: Zone ROAMING settings, content: {application/json: {schema: {$ref: "#/components/schemas/CoWRoamingSettingsView"}}}}
-        "400": {description: "Invalid zone_id", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {description: "Zone not found", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
@@ -2362,7 +2363,7 @@ paths:
             schema: {$ref: "#/components/schemas/CoWRoamingSettingsRequest"}
       responses:
         "200": {description: Updated Zone ROAMING settings, content: {application/json: {schema: {$ref: "#/components/schemas/CoWRoamingSettingsView"}}}}
-        "400": {description: "Invalid zone_id or settings payload", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "400": {description: "Invalid settings payload", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {description: "Zone not found", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
@@ -13672,10 +13673,9 @@ components:
         usage_wallet_transactions:
           type: array
           description: |
-            Session-bound ("usage") wallet transactions for this customer,
-            newest first. Only transactions with a `session_id` are returned;
-            recharge/top-up transactions are intentionally excluded. Present
-            only on the single-customer detail endpoint.
+            Charge and van booking wallet transactions (those with a
+            `session_id` or a `roaming_booking_id`), newest first; top-ups
+            excluded. Present only on the single-customer detail endpoint.
           items:
             $ref: "#/components/schemas/WalletTransactionView"
         last_login_at:
@@ -18735,9 +18735,9 @@ components:
         reason: {type: string}
         total: {type: string, nullable: true}
 
-    CoWRoamingOfficeBoardItem:
+    CoWRoamingOfficeBookingBase:
       type: object
-      required: [id, status, version, created_at, status_changed_at, closed_at, close_reason, zone, customer, van, open_offers, bill, problems]
+      required: [id, status, version, created_at, status_changed_at, closed_at, close_reason, zone, customer, van, open_offers, problems]
       properties:
         id: {type: string, format: uuid}
         status: {type: string, enum: [PICKING, OFFERED, ACCEPTED, EN_ROUTE, ARRIVED, CHARGING, COMPLETED, CANCELLED, NO_SHOW, ABANDONED, FAILED]}
@@ -18758,13 +18758,20 @@ components:
           allOf:
             - $ref: "#/components/schemas/CoWRoamingOfficeVanRef"
         open_offers: {type: integer}
-        bill:
-          nullable: true
-          allOf:
-            - $ref: "#/components/schemas/CoWRoamingOfficeBillSummary"
         problems:
           type: array
           items: {$ref: "#/components/schemas/CoWRoamingOfficeProblem"}
+
+    CoWRoamingOfficeBoardItem:
+      allOf:
+        - $ref: "#/components/schemas/CoWRoamingOfficeBookingBase"
+        - type: object
+          required: [bill]
+          properties:
+            bill:
+              nullable: true
+              allOf:
+                - $ref: "#/components/schemas/CoWRoamingOfficeBillSummary"
 
     CoWRoamingOfficeBoardPage:
       type: object
@@ -18844,7 +18851,7 @@ components:
 
     CoWRoamingOfficeBookingDetail:
       allOf:
-        - $ref: "#/components/schemas/CoWRoamingOfficeBoardItem"
+        - $ref: "#/components/schemas/CoWRoamingOfficeBookingBase"
         - type: object
           required: [customer_wallet_balance, last_outcome, pick_by, wait_ends_at, car, place, vans, hold, hold_changes, charging, charges, cannot_charge_reason, stopped_by, stop_reason, stop_note, bill, wallet_transaction_id, late_debits, allowed_actions]
           properties:
@@ -18854,17 +18861,18 @@ components:
             wait_ends_at: {type: string, format: date-time, nullable: true}
             car:
               type: object
+              required: [vehicle_number, battery_capacity_wh, connector_types]
               properties:
-                id: {type: string, format: uuid}
-                label: {type: string}
-                connector_type: {type: string}
-                battery_capacity_kwh: {type: string, nullable: true}
+                vehicle_number: {type: string}
+                battery_capacity_wh: {type: integer, format: int64, nullable: true}
+                connector_types: {type: array, items: {type: string}}
             place: {$ref: "#/components/schemas/CoWRoamingPlace"}
             vans:
               type: array
               items: {$ref: "#/components/schemas/CoWRoamingOfficeVanRow"}
             hold:
               type: object
+              required: [amount, status]
               properties:
                 status: {type: string}
                 amount: {type: string}
