@@ -298,11 +298,11 @@ func TestCPOZonePricingAndRoamingPolicyRoutesWithPostgreSQL(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("PUT /roaming-settings first save = %d %v, want 200", code, savedSettings)
 	}
-	overrideMap, ok := savedSettings["override"].(map[string]any)
-	if !ok || overrideMap["id"] == nil {
-		t.Fatalf("PUT /roaming-settings missing override row: %v", savedSettings)
+	defaultMap, ok := savedSettings["cpo_default"].(map[string]any)
+	if !ok || defaultMap["id"] == nil {
+		t.Fatalf("PUT /roaming-settings missing cpo_default row: %v", savedSettings)
 	}
-	settingsID := overrideMap["id"].(string)
+	settingsID := defaultMap["id"].(string)
 
 	// Stale expected_version -> 409 roaming_settings_version_conflict.
 	if code, body := call(http.MethodPut, "/api/v1/cpo/cow/roaming-settings", app, ownerToken, map[string]any{
