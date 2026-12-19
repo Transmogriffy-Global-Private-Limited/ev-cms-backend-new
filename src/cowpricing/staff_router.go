@@ -27,8 +27,8 @@ func requirePrincipal(ctx *gin.Context) (auth.Principal, bool) {
 	return principal, true
 }
 
-// RegisterCPORoutes mounts the 13 CPO staff CoW Zone pricing and Roaming
-// policy routes on group (normally /api/v1/cpo/cow).
+// RegisterCPORoutes mounts the 18 CPO staff CoW Zone pricing, Roaming policy,
+// and ROAMING settings routes on group (normally /api/v1/cpo/cow).
 func RegisterCPORoutes(group *gin.RouterGroup, authService *auth.Service, service *Service) {
 	if group == nil || authService == nil || service == nil {
 		return
@@ -238,6 +238,76 @@ func RegisterCPORoutes(group *gin.RouterGroup, authService *auth.Service, servic
 			return
 		}
 		page, err := service.ListRoamingPolicyVersions(ctx.Request.Context(), principal, policyID, limit, ctx.Query("cursor"))
+		respondStatus(ctx, http.StatusOK, page, err)
+	})
+
+	// Roaming settings (5)
+	settingsRead.GET("/roaming-settings", func(ctx *gin.Context) {
+		principal, ok := requirePrincipal(ctx)
+		if !ok {
+			return
+		}
+		view, err := service.GetCPORoamingSettings(ctx.Request.Context(), principal)
+		respondStatus(ctx, http.StatusOK, view, err)
+	})
+
+	settingsManage.PUT("/roaming-settings", func(ctx *gin.Context) {
+		principal, ok := requirePrincipal(ctx)
+		if !ok {
+			return
+		}
+		var req RoamingSettingsRequest
+		if !DecodeJSON(ctx, &req) {
+			return
+		}
+		view, err := service.PutCPORoamingSettings(ctx.Request.Context(), principal, req)
+		respondStatus(ctx, http.StatusOK, view, err)
+	})
+
+	settingsRead.GET("/zones/:zone_id/roaming-settings", func(ctx *gin.Context) {
+		principal, ok := requirePrincipal(ctx)
+		if !ok {
+			return
+		}
+		zoneID, ok := ZoneIDParam(ctx)
+		if !ok {
+			return
+		}
+		view, err := service.GetZoneRoamingSettings(ctx.Request.Context(), principal, zoneID)
+		respondStatus(ctx, http.StatusOK, view, err)
+	})
+
+	settingsManage.PUT("/zones/:zone_id/roaming-settings", func(ctx *gin.Context) {
+		principal, ok := requirePrincipal(ctx)
+		if !ok {
+			return
+		}
+		zoneID, ok := ZoneIDParam(ctx)
+		if !ok {
+			return
+		}
+		var req RoamingSettingsRequest
+		if !DecodeJSON(ctx, &req) {
+			return
+		}
+		view, err := service.PutZoneRoamingSettings(ctx.Request.Context(), principal, zoneID, req)
+		respondStatus(ctx, http.StatusOK, view, err)
+	})
+
+	settingsRead.GET("/roaming-settings/:settings_id/versions", func(ctx *gin.Context) {
+		principal, ok := requirePrincipal(ctx)
+		if !ok {
+			return
+		}
+		settingsID, ok := SettingsIDParam(ctx)
+		if !ok {
+			return
+		}
+		limit, ok := ParseLimit(ctx)
+		if !ok {
+			return
+		}
+		page, err := service.ListRoamingSettingsVersions(ctx.Request.Context(), principal, settingsID, limit, ctx.Query("cursor"))
 		respondStatus(ctx, http.StatusOK, page, err)
 	})
 }

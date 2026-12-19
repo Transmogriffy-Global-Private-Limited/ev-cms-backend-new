@@ -35,6 +35,7 @@ import (
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/platformops"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/ratingaggregate"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/security"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/walletsite"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -6496,22 +6497,9 @@ func (service *Service) GetCustomer(
 		return view, fmt.Errorf("load customer usage wallet transactions: %w", err)
 	}
 
-	views := make([]WalletTransactionView, 0, len(usageTxs))
-	for _, tx := range usageTxs {
-		views = append(views, WalletTransactionView{
-			ID:              tx.ID,
-			CustomerID:      tx.CustomerID,
-			CustomerName:    tx.CustomerName,
-			CustomerEmail:   tx.CustomerEmail,
-			Amount:          tx.Amount,
-			Currency:        tx.Currency,
-			TransactionType: string(tx.TransactionType),
-			Status:          string(tx.Status),
-			Description:     &tx.Description,
-			SessionID:       tx.SessionID,
-			RechargeOrderID: tx.RechargeOrderID,
-			CreatedAt:       tx.CreatedAt,
-		})
+	views, err := walletTransactionViews(ctx, service.database, *principal.CPOID, usageTxs)
+	if err != nil {
+		return view, err
 	}
 	view.UsageWalletTransactions = views
 
@@ -8735,22 +8723,9 @@ func (service *Service) ListWalletTransactions(
 		transactions = transactions[:query.Limit]
 	}
 
-	result := make([]WalletTransactionView, 0, len(transactions))
-	for _, tx := range transactions {
-		result = append(result, WalletTransactionView{
-			ID:              tx.ID,
-			CustomerID:      tx.CustomerID,
-			CustomerName:    tx.CustomerName,
-			CustomerEmail:   tx.CustomerEmail,
-			Amount:          tx.Amount,
-			Currency:        tx.Currency,
-			TransactionType: string(tx.TransactionType), // Assuming this field exists in the model
-			Status:          string(tx.Status),          // Assuming this field exists in the model
-			Description:     &tx.Description,            // Assuming this field exists in the model
-			SessionID:       tx.SessionID,
-			RechargeOrderID: tx.RechargeOrderID,
-			CreatedAt:       tx.CreatedAt,
-		})
+	result, err := walletTransactionViews(ctx, service.database, *principal.CPOID, transactions)
+	if err != nil {
+		return WalletTransactionListResponse{}, err
 	}
 
 	response := WalletTransactionListResponse{
@@ -8766,6 +8741,46 @@ func (service *Service) ListWalletTransactions(
 	}
 
 	return response, nil
+}
+
+func walletTransactionViews(ctx context.Context, database *gorm.DB, cpoID uuid.UUID, rows []WalletTransactionDetail) ([]WalletTransactionView, error) {
+	views := make([]WalletTransactionView, 0, len(rows))
+	refs := make([]walletsite.Ref, 0, len(rows))
+	for _, tx := range rows {
+		views = append(views, WalletTransactionView{
+			ID:               tx.ID,
+			CustomerID:       tx.CustomerID,
+			CustomerName:     tx.CustomerName,
+			CustomerEmail:    tx.CustomerEmail,
+			Amount:           tx.Amount,
+			Currency:         tx.Currency,
+			TransactionType:  string(tx.TransactionType),
+			Status:           string(tx.Status),
+			Description:      &tx.Description,
+			SessionID:        tx.SessionID,
+			RoamingBookingID: tx.RoamingBookingID,
+			RechargeOrderID:  tx.RechargeOrderID,
+			CreatedAt:        tx.CreatedAt,
+		})
+		refs = append(refs, walletsite.Ref{
+			ID:               tx.ID,
+			SessionID:        tx.SessionID,
+			RoamingBookingID: tx.RoamingBookingID,
+		})
+	}
+	if database != nil && len(refs) > 0 {
+		sites, err := walletsite.Tags(database.WithContext(ctx), cpoID, refs)
+		if err != nil {
+			return nil, fmt.Errorf("load wallet transaction sites: %w", err)
+		}
+		for i := range views {
+			if site, ok := sites[views[i].ID]; ok {
+				s := site
+				views[i].Site = &s
+			}
+		}
+	}
+	return views, nil
 }
 
 // GetHubAnalytics returns aggregate analytics plus the full charger list (with connectors and live data) for a specific hub.

@@ -214,3 +214,12 @@ func RegisterRoamingRoutes(router *gin.Engine, customerAuthService *customerauth
 		roaming.RegisterDriverRoutes(router.Group("/api/v1/driver"), driverAuthService, roamingService)
 	}
 }
+
+// RegisterCPORoamingRoutes mounts the CPO staff van booking office routes
+// under /api/v1/cpo/cow/roaming using its own router.Group.
+func RegisterCPORoamingRoutes(router *gin.Engine, authService *auth.Service, roamingService *roaming.Service) {
+	if router == nil || authService == nil || roamingService == nil {
+		return
+	}
+	roaming.RegisterCPORoutes(router.Group("/api/v1/cpo/cow/roaming"), authService, roamingService)
+}

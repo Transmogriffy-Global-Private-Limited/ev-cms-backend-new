@@ -70,6 +70,10 @@ func PolicyIDParam(ctx *gin.Context) (uuid.UUID, bool) {
 	return idParam(ctx, "policy_id", errPolicyNotFound)
 }
 
+func SettingsIDParam(ctx *gin.Context) (uuid.UUID, bool) {
+	return idParam(ctx, "settings_id", errSettingsNotFound)
+}
+
 func idParam(ctx *gin.Context, name string, notFound error) (uuid.UUID, bool) {
 	id, err := uuid.Parse(ctx.Param(name))
 	if err != nil || id == uuid.Nil {

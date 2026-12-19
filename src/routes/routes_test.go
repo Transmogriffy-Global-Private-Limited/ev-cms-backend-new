@@ -222,6 +222,19 @@ func TestCredentialRoutesAreRegisteredAndProtected(t *testing.T) {
 		{http.MethodGet, "/api/v1/cpo/gsts"},
 		{http.MethodGet, "/api/v1/cpo/gsts/00000000-0000-0000-0000-000000000001"},
 		{http.MethodPatch, "/api/v1/cpo/gsts/00000000-0000-0000-0000-000000000001"},
+		{http.MethodGet, "/api/v1/cpo/cow/roaming/bookings"},
+		{http.MethodGet, "/api/v1/cpo/cow/roaming/bookings/00000000-0000-0000-0000-000000000001"},
+		{http.MethodGet, "/api/v1/cpo/cow/roaming/bookings/00000000-0000-0000-0000-000000000001/van-choices"},
+		{http.MethodPost, "/api/v1/cpo/cow/roaming/bookings/00000000-0000-0000-0000-000000000001/assign"},
+		{http.MethodPost, "/api/v1/cpo/cow/roaming/bookings/00000000-0000-0000-0000-000000000001/reassign"},
+		{http.MethodPost, "/api/v1/cpo/cow/roaming/bookings/00000000-0000-0000-0000-000000000001/cancel"},
+		{http.MethodGet, "/api/v1/cpo/cow/roaming/problems"},
+		{http.MethodGet, "/api/v1/cpo/cow/roaming/driver-offer-counts"},
+		{http.MethodGet, "/api/v1/cpo/cow/roaming-settings"},
+		{http.MethodPut, "/api/v1/cpo/cow/roaming-settings"},
+		{http.MethodGet, "/api/v1/cpo/cow/zones/00000000-0000-0000-0000-000000000001/roaming-settings"},
+		{http.MethodPut, "/api/v1/cpo/cow/zones/00000000-0000-0000-0000-000000000001/roaming-settings"},
+		{http.MethodGet, "/api/v1/cpo/cow/roaming-settings/00000000-0000-0000-0000-000000000001/versions"},
 		{http.MethodGet, "/api/v1/app/me"},
 		{http.MethodPatch, "/api/v1/app/profile"},
 		{http.MethodPost, "/api/v1/app/vehicles"},
@@ -477,7 +490,9 @@ func newCredentialRouteTestRouterWithLog(
 	RegisterCPOFleetRoutes(router, authService, fleetService)
 	RegisterCPOPricingRoutes(router, authService, cowpricing.NewService(nil))
 	RegisterDriverFleetRoutes(router, driverAuthService, fleetService)
-	RegisterRoamingRoutes(router, customerAuthService, driverAuthService, roaming.NewService(nil, nil, customerAuthService, config.Roaming{}))
+	roamingService := roaming.NewService(nil, nil, customerAuthService, config.Roaming{})
+	RegisterRoamingRoutes(router, customerAuthService, driverAuthService, roamingService)
+	RegisterCPORoamingRoutes(router, authService, roamingService)
 	return router
 }
 

@@ -8,6 +8,7 @@ import (
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/constants"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/invoice"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/liveops"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/walletsite"
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 )
@@ -1072,18 +1073,20 @@ type WalletTransactionListQuery struct {
 
 // WalletTransactionView represents a wallet transaction for the CPO admin view.
 type WalletTransactionView struct {
-	ID              uuid.UUID       `json:"id"`
-	CustomerID      uuid.UUID       `json:"customer_id"`
-	CustomerName    string          `json:"customer_name"`
-	CustomerEmail   string          `json:"customer_email"`
-	Amount          decimal.Decimal `json:"amount"`
-	Currency        string          `json:"currency"`
-	TransactionType string          `json:"transaction_type"` // e.g., "DEBIT", "CREDIT"
-	Status          string          `json:"status"`           // e.g., "SUCCESS", "FAILED", "PENDING"
-	Description     *string         `json:"description,omitempty"`
-	SessionID       *uuid.UUID      `json:"session_id,omitempty"`
-	RechargeOrderID *uuid.UUID      `json:"recharge_order_id,omitempty"`
-	CreatedAt       time.Time       `json:"created_at"`
+	ID               uuid.UUID        `json:"id"`
+	CustomerID       uuid.UUID        `json:"customer_id"`
+	CustomerName     string           `json:"customer_name"`
+	CustomerEmail    string           `json:"customer_email"`
+	Amount           decimal.Decimal  `json:"amount"`
+	Currency         string           `json:"currency"`
+	TransactionType  string           `json:"transaction_type"` // e.g., "DEBIT", "CREDIT"
+	Status           string           `json:"status"`           // e.g., "SUCCESS", "FAILED", "PENDING"
+	Description      *string          `json:"description,omitempty"`
+	SessionID        *uuid.UUID       `json:"session_id,omitempty"`
+	RoamingBookingID *uuid.UUID       `json:"roaming_booking_id,omitempty"`
+	Site             *walletsite.Site `json:"site,omitempty"`
+	RechargeOrderID  *uuid.UUID       `json:"recharge_order_id,omitempty"`
+	CreatedAt        time.Time        `json:"created_at"`
 }
 
 // WalletTransactionListResponse is the paginated list of wallet transaction views.

@@ -647,7 +647,7 @@ func (r *repository) ListCustomerUsageWalletTransactions(
 		Joins("JOIN customers ON customers.id = wallets.customer_id").
 		Where("wallet_transactions.cpo_id = ?", cpoID).
 		Where("customers.id = ?", customerID).
-		Where("wallet_transactions.session_id IS NOT NULL") // usage only
+		Where("(wallet_transactions.session_id IS NOT NULL OR wallet_transactions.roaming_booking_id IS NOT NULL)") // usage only
 
 	if limit > 0 {
 		db = db.Limit(limit)

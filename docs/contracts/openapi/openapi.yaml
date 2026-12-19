@@ -2064,6 +2064,337 @@ paths:
         "404": {description: "Roaming policy not found", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
         "500": {$ref: "#/components/responses/InternalError"}
 
+  /api/v1/cpo/cow/roaming/bookings:
+    get:
+      tags: [CPO Operations - CoW Fleet]
+      operationId: listCPOCowRoamingBookings
+      summary: List CoW van bookings for the office board
+      description: "Requires `cow.jobs.read`, an active CPO, and an enabled CoW module grant. Returns bookings newest first with optional filters and keyset pagination (`before` and `before_id` must be sent together). Never returns customer email or the 6-digit booking code."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - name: zone_id
+          in: query
+          schema: {type: string, format: uuid}
+        - name: status
+          in: query
+          description: "Empty (all), `OPEN`, `CLOSED`, or a single booking status."
+          schema: {type: string, enum: [OPEN, CLOSED, PICKING, OFFERED, ACCEPTED, EN_ROUTE, ARRIVED, CHARGING, COMPLETED, CANCELLED, NO_SHOW, ABANDONED, FAILED]}
+        - name: driver_id
+          in: query
+          schema: {type: string, format: uuid}
+        - name: customer_id
+          in: query
+          schema: {type: string, format: uuid}
+        - name: from
+          in: query
+          description: "RFC3339 inclusive start timestamp on `created_at`."
+          schema: {type: string, format: date-time}
+        - name: to
+          in: query
+          description: "RFC3339 exclusive end timestamp on `created_at`."
+          schema: {type: string, format: date-time}
+        - name: before
+          in: query
+          description: "Keyset cursor timestamp; send together with `before_id`."
+          schema: {type: string, format: date-time}
+        - name: before_id
+          in: query
+          description: "Keyset cursor UUID; send together with `before`."
+          schema: {type: string, format: uuid}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 25}
+      responses:
+        "200": {description: Paginated booking board, content: {application/json: {schema: {$ref: "#/components/schemas/CoWRoamingOfficeBoardPage"}}}}
+        "400": {description: "Invalid query parameter", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/cpo/cow/roaming/bookings/{booking_id}:
+    get:
+      tags: [CPO Operations - CoW Fleet]
+      operationId: getCPOCowRoamingBooking
+      summary: Get full office detail for one CoW van booking
+      description: "Requires `cow.jobs.read`, an active CPO, and an enabled CoW module grant. Returns vans tried, frozen quotes, wallet hold and changes, charges, bill, problems, and `allowed_actions`. Never returns customer email or the 6-digit booking code."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - name: booking_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "200": {description: Office booking detail, content: {application/json: {schema: {$ref: "#/components/schemas/CoWRoamingOfficeBookingDetail"}}}}
+        "400": {description: "Invalid booking_id", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {description: "Booking not found", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/cpo/cow/roaming/bookings/{booking_id}/van-choices:
+    get:
+      tags: [CPO Operations - CoW Fleet]
+      operationId: listCPOCowRoamingBookingVanChoices
+      summary: List candidate vans the office can assign or reassign to a booking
+      description: "Requires `cow.jobs.read`, an active CPO, and an enabled CoW module grant. Sorted by straight-line distance with no maps lookup consumed. Includes ineligible vans with the first reason they cannot take the booking."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - name: booking_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "200": {description: Candidate vans for the booking, content: {application/json: {schema: {$ref: "#/components/schemas/CoWRoamingOfficeVanChoices"}}}}
+        "400": {description: "Invalid booking_id", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {description: "Booking not found", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/cpo/cow/roaming/bookings/{booking_id}/assign:
+    post:
+      tags: [CPO Operations - CoW Fleet]
+      operationId: assignCPOCowRoamingBooking
+      summary: Assign a booking in PICKING status to one van
+      description: "Requires `cow.dispatch.override`, an active CPO, and an enabled CoW module grant. Performs one fresh maps lookup without counting toward the customer's limit and sends a standard 2-minute offer marked `OFFICE`. Repeating the same assign while that offer runs returns the booking as-is."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - name: booking_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CoWRoamingOfficeAssignRequest"}
+      responses:
+        "200": {description: Updated office booking detail, content: {application/json: {schema: {$ref: "#/components/schemas/CoWRoamingOfficeBookingDetail"}}}}
+        "400": {description: "Invalid request payload or booking_id", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {description: "Booking not found", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "409": {description: "Version conflict, action not allowed, van unavailable, or customer unavailable/charging", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/cpo/cow/roaming/bookings/{booking_id}/reassign:
+    post:
+      tags: [CPO Operations - CoW Fleet]
+      operationId: reassignCPOCowRoamingBooking
+      summary: Reassign an accepted booking to another van before arrival
+      description: "Requires `cow.jobs.reassign`, an active CPO, and an enabled CoW module grant. Moves a booking to another eligible van before the current van arrives."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - name: booking_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CoWRoamingOfficeReassignRequest"}
+      responses:
+        "200": {description: Updated office booking detail, content: {application/json: {schema: {$ref: "#/components/schemas/CoWRoamingOfficeBookingDetail"}}}}
+        "400": {description: "Invalid request payload or booking_id", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {description: "Booking not found", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "409": {description: "Version conflict, same van, action not allowed, or van unavailable", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/cpo/cow/roaming/bookings/{booking_id}/cancel:
+    post:
+      tags: [CPO Operations - CoW Fleet]
+      operationId: cancelCPOCowRoamingBooking
+      summary: Cancel a booking from the office before charging starts
+      description: "Requires `cow.jobs.cancel`, an active CPO, and an enabled CoW module grant. Cancels free for the customer only before the first charge starts. After charging has started, returns `409 booking_charge_started` (use `POST /api/v1/cpo/charging-sessions/{session_id}/close` instead)."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - name: booking_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CoWRoamingOfficeCancelRequest"}
+      responses:
+        "200": {description: Updated office booking detail, content: {application/json: {schema: {$ref: "#/components/schemas/CoWRoamingOfficeBookingDetail"}}}}
+        "400": {description: "Invalid request payload or booking_id", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {description: "Booking not found", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "409": {description: "Version conflict, action not allowed, or charge already started", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/cpo/cow/roaming/problems:
+    get:
+      tags: [CPO Operations - CoW Fleet]
+      operationId: listCPOCowRoamingProblems
+      summary: List CoW van bookings needing office attention
+      description: "Requires `cow.jobs.read`, an active CPO, and an enabled CoW module grant. Computed at read time across bookings created in `[from, to)` (default last 7 days, max 92 days)."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - name: zone_id
+          in: query
+          schema: {type: string, format: uuid}
+        - name: kind
+          in: query
+          schema: {type: string, enum: [STUCK_AFTER_WAIT, VAN_NOT_STOWED, VAN_MOVED_EARLY, FEE_WITHOUT_MAPS, FAILED_STARTS, CPO_SIDE_CANNOT_CHARGE, FAULT_CLOSED, ENERGY_CAPPED, LATE_EXTRA_BILLED]}
+        - name: from
+          in: query
+          schema: {type: string, format: date-time}
+        - name: to
+          in: query
+          schema: {type: string, format: date-time}
+        - name: before
+          in: query
+          schema: {type: string, format: date-time}
+        - name: before_id
+          in: query
+          schema: {type: string, format: uuid}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 25}
+      responses:
+        "200": {description: Paginated problem bookings, content: {application/json: {schema: {$ref: "#/components/schemas/CoWRoamingOfficeBoardPage"}}}}
+        "400": {description: "Invalid query parameter", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/cpo/cow/roaming/driver-offer-counts:
+    get:
+      tags: [CPO Operations - CoW Fleet]
+      operationId: getCPOCowRoamingDriverOfferCounts
+      summary: Get per-Driver ROAMING offer counts over a date range
+      description: "Requires `cow.jobs.read`, an active CPO, and an enabled CoW module grant. `from` and `to` are required (max 92 days). `withdrawn` is reported separately and never counted against the Driver."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema: {type: string, format: date-time}
+        - name: to
+          in: query
+          required: true
+          schema: {type: string, format: date-time}
+        - name: zone_id
+          in: query
+          schema: {type: string, format: uuid}
+        - name: driver_id
+          in: query
+          schema: {type: string, format: uuid}
+      responses:
+        "200": {description: Driver offer counts, content: {application/json: {schema: {$ref: "#/components/schemas/CoWRoamingOfficeOfferCounts"}}}}
+        "400": {description: "Invalid query parameter", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/cpo/cow/roaming-settings:
+    get:
+      tags: [CPO Operations - CoW Pricing]
+      operationId: getCPOCowRoamingSettings
+      summary: Get CPO-wide ROAMING settings and effective values
+      description: "Requires `cow.system.settings.read`, an active CPO, and an enabled CoW module grant."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      responses:
+        "200": {description: CPO-wide ROAMING settings, content: {application/json: {schema: {$ref: "#/components/schemas/CoWRoamingSettingsView"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "500": {$ref: "#/components/responses/InternalError"}
+    put:
+      tags: [CPO Operations - CoW Pricing]
+      operationId: putCPOCowRoamingSettings
+      summary: Save CPO-wide ROAMING settings
+      description: "Requires `cow.system.settings.manage`, an active CPO, and an enabled CoW module grant. Replaces the full CPO-wide row; null or absent values fall back to code defaults. `expected_version` is required when updating an existing row."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CoWRoamingSettingsRequest"}
+      responses:
+        "200": {description: Updated CPO-wide ROAMING settings, content: {application/json: {schema: {$ref: "#/components/schemas/CoWRoamingSettingsView"}}}}
+        "400": {description: "Invalid settings payload", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "409": {description: "Version conflict", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/cpo/cow/zones/{zone_id}/roaming-settings:
+    get:
+      tags: [CPO Operations - CoW Pricing]
+      operationId: getZoneCowRoamingSettings
+      summary: Get Zone ROAMING settings override and effective values
+      description: "Requires `cow.system.settings.read`, an active CPO, and an enabled CoW module grant."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - name: zone_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "200": {description: Zone ROAMING settings, content: {application/json: {schema: {$ref: "#/components/schemas/CoWRoamingSettingsView"}}}}
+        "400": {description: "Invalid zone_id", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {description: "Zone not found", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+    put:
+      tags: [CPO Operations - CoW Pricing]
+      operationId: putZoneCowRoamingSettings
+      summary: Save Zone ROAMING settings override
+      description: "Requires `cow.system.settings.manage`, an active CPO, and an enabled CoW module grant. Replaces the full Zone override row; null or absent values fall back to CPO-wide settings and then code defaults."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - name: zone_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CoWRoamingSettingsRequest"}
+      responses:
+        "200": {description: Updated Zone ROAMING settings, content: {application/json: {schema: {$ref: "#/components/schemas/CoWRoamingSettingsView"}}}}
+        "400": {description: "Invalid zone_id or settings payload", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {description: "Zone not found", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "409": {description: "Version conflict", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/cpo/cow/roaming-settings/{settings_id}/versions:
+    get:
+      tags: [CPO Operations - CoW Pricing]
+      operationId: listCoWRoamingSettingsVersions
+      summary: List paginated version history for a ROAMING settings row
+      description: "Requires `cow.system.settings.read`, an active CPO, and an enabled CoW module grant."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - name: settings_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 25}
+        - name: cursor
+          in: query
+          schema: {type: string}
+      responses:
+        "200": {description: Paginated ROAMING settings versions, content: {application/json: {schema: {$ref: "#/components/schemas/CoWRoamingSettingsVersionPage"}}}}
+        "400": {description: "Invalid settings_id, limit, or cursor", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {description: "ROAMING settings row not found", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+
   /api/v1/cpo/support:
     get:
       tags: [CPO Operations - Account & Notifications]
@@ -16462,10 +16793,18 @@ components:
           type: string
           format: uuid
           nullable: true
+        roaming_booking_id:
+          type: string
+          format: uuid
+          nullable: true
         recharge_order_id:
           type: string
           format: uuid
           nullable: true
+        site:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/WalletTransactionSite"
         created_at:
           type: string
           format: date-time
@@ -18350,6 +18689,368 @@ components:
               safety_buffer_amount: {type: string}
               en_route_cancel_charges_visit_fees: {type: boolean}
               no_show_charges_visit_fees: {type: boolean}
+              changed_by_user_id: {type: string, format: uuid}
+              changed_at: {type: string, format: date-time}
+        next_cursor: {type: string, nullable: true}
+
+    CoWRoamingOfficePerson:
+      type: object
+      additionalProperties: false
+      required: [id, name, phone]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        phone: {type: string, nullable: true}
+
+    CoWRoamingOfficeVanRef:
+      type: object
+      additionalProperties: false
+      required: [offer_id, unit_id, unit_code, driver, given_by, state]
+      properties:
+        offer_id: {type: string, format: uuid}
+        unit_id: {type: string, format: uuid}
+        unit_code: {type: string}
+        driver:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/CoWRoamingOfficePerson"
+        given_by: {type: string}
+        state: {type: string}
+
+    CoWRoamingOfficeProblem:
+      type: object
+      additionalProperties: false
+      required: [kind, at, detail]
+      properties:
+        kind: {type: string, enum: [STUCK_AFTER_WAIT, VAN_NOT_STOWED, VAN_MOVED_EARLY, FEE_WITHOUT_MAPS, FAILED_STARTS, CPO_SIDE_CANNOT_CHARGE, FAULT_CLOSED, ENERGY_CAPPED, LATE_EXTRA_BILLED]}
+        at: {type: string, format: date-time, nullable: true}
+        detail: {type: string, nullable: true}
+
+    CoWRoamingOfficeBillSummary:
+      type: object
+      additionalProperties: false
+      required: [status, reason, total]
+      properties:
+        status: {type: string}
+        reason: {type: string}
+        total: {type: string, nullable: true}
+
+    CoWRoamingOfficeBoardItem:
+      type: object
+      required: [id, status, version, created_at, status_changed_at, closed_at, close_reason, zone, customer, van, open_offers, bill, problems]
+      properties:
+        id: {type: string, format: uuid}
+        status: {type: string, enum: [PICKING, OFFERED, ACCEPTED, EN_ROUTE, ARRIVED, CHARGING, COMPLETED, CANCELLED, NO_SHOW, ABANDONED, FAILED]}
+        version: {type: integer, format: int64}
+        created_at: {type: string, format: date-time}
+        status_changed_at: {type: string, format: date-time}
+        closed_at: {type: string, format: date-time, nullable: true}
+        close_reason: {type: string, nullable: true}
+        zone:
+          type: object
+          required: [id, name]
+          properties:
+            id: {type: string, format: uuid}
+            name: {type: string}
+        customer: {$ref: "#/components/schemas/CoWRoamingOfficePerson"}
+        van:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/CoWRoamingOfficeVanRef"
+        open_offers: {type: integer}
+        bill:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/CoWRoamingOfficeBillSummary"
+        problems:
+          type: array
+          items: {$ref: "#/components/schemas/CoWRoamingOfficeProblem"}
+
+    CoWRoamingOfficeBoardPage:
+      type: object
+      additionalProperties: false
+      required: [items, next_before, next_before_id, has_more]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/CoWRoamingOfficeBoardItem"}
+        next_before: {type: string, format: date-time, nullable: true}
+        next_before_id: {type: string, format: uuid, nullable: true}
+        has_more: {type: boolean}
+
+    CoWRoamingOfficeVanRow:
+      type: object
+      required: [offer_id, unit_id, unit_code, driver, given_by, given_by_user_id, state, offered_at, offer_expires_at, responded_at, decline_reason, dispatched_at, arrived_at, cable_stowed_at, moved_early_at, ended_at, end_reason, road_km, spare_wh, quote]
+      properties:
+        offer_id: {type: string, format: uuid}
+        unit_id: {type: string, format: uuid}
+        unit_code: {type: string}
+        driver:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/CoWRoamingOfficePerson"
+        given_by: {type: string}
+        given_by_user_id: {type: string, format: uuid, nullable: true}
+        state: {type: string}
+        offered_at: {type: string, format: date-time}
+        offer_expires_at: {type: string, format: date-time}
+        responded_at: {type: string, format: date-time, nullable: true}
+        decline_reason: {type: string, nullable: true}
+        dispatched_at: {type: string, format: date-time, nullable: true}
+        arrived_at: {type: string, format: date-time, nullable: true}
+        cable_stowed_at: {type: string, format: date-time, nullable: true}
+        moved_early_at: {type: string, format: date-time, nullable: true}
+        ended_at: {type: string, format: date-time, nullable: true}
+        end_reason: {type: string, nullable: true}
+        road_km: {type: string, nullable: true}
+        spare_wh: {type: integer, format: int64}
+        quote: {$ref: "#/components/schemas/CoWRoamingOfferQuote"}
+
+    CoWRoamingOfficeHoldChange:
+      type: object
+      additionalProperties: false
+      required: [change, old_amount, new_amount, offer_id, reason, at]
+      properties:
+        change: {type: string}
+        old_amount: {type: string}
+        new_amount: {type: string}
+        offer_id: {type: string, format: uuid, nullable: true}
+        reason: {type: string}
+        at: {type: string, format: date-time}
+
+    CoWRoamingOfficeCharge:
+      type: object
+      additionalProperties: false
+      required: [session_id, charger_id, status, started_at, ended_at, energy_wh, closed_by, ocpp_stop_reason, late_status]
+      properties:
+        session_id: {type: string, format: uuid}
+        charger_id: {type: string, format: uuid}
+        status: {type: string}
+        started_at: {type: string, format: date-time}
+        ended_at: {type: string, format: date-time, nullable: true}
+        energy_wh: {type: integer, format: int64}
+        closed_by: {type: string, nullable: true}
+        ocpp_stop_reason: {type: string, nullable: true}
+        late_status: {type: string, nullable: true}
+
+    CoWRoamingOfficeLateDebit:
+      type: object
+      additionalProperties: false
+      required: [wallet_transaction_id, amount, at]
+      properties:
+        wallet_transaction_id: {type: string, format: uuid}
+        amount: {type: string}
+        at: {type: string, format: date-time}
+
+    CoWRoamingOfficeBookingDetail:
+      allOf:
+        - $ref: "#/components/schemas/CoWRoamingOfficeBoardItem"
+        - type: object
+          required: [customer_wallet_balance, last_outcome, pick_by, wait_ends_at, car, place, vans, hold, hold_changes, charging, charges, cannot_charge_reason, stopped_by, stop_reason, stop_note, bill, wallet_transaction_id, late_debits, allowed_actions]
+          properties:
+            customer_wallet_balance: {type: string}
+            last_outcome: {type: string, nullable: true}
+            pick_by: {type: string, format: date-time, nullable: true}
+            wait_ends_at: {type: string, format: date-time, nullable: true}
+            car:
+              type: object
+              properties:
+                id: {type: string, format: uuid}
+                label: {type: string}
+                connector_type: {type: string}
+                battery_capacity_kwh: {type: string, nullable: true}
+            place: {$ref: "#/components/schemas/CoWRoamingPlace"}
+            vans:
+              type: array
+              items: {$ref: "#/components/schemas/CoWRoamingOfficeVanRow"}
+            hold:
+              type: object
+              properties:
+                status: {type: string}
+                amount: {type: string}
+            hold_changes:
+              type: array
+              items: {$ref: "#/components/schemas/CoWRoamingOfficeHoldChange"}
+            charging:
+              nullable: true
+              allOf:
+                - $ref: "#/components/schemas/CoWRoamingCharging"
+            charges:
+              type: array
+              items: {$ref: "#/components/schemas/CoWRoamingOfficeCharge"}
+            cannot_charge_reason: {type: string, nullable: true}
+            stopped_by: {type: string, nullable: true}
+            stop_reason: {type: string, nullable: true}
+            stop_note: {type: string, nullable: true}
+            bill:
+              nullable: true
+              allOf:
+                - $ref: "#/components/schemas/CoWRoamingBill"
+            wallet_transaction_id: {type: string, format: uuid, nullable: true}
+            late_debits:
+              type: array
+              items: {$ref: "#/components/schemas/CoWRoamingOfficeLateDebit"}
+            allowed_actions:
+              type: array
+              items: {type: string, enum: [assign, reassign, cancel, stop_charge]}
+
+    CoWRoamingOfficeVanChoice:
+      type: object
+      additionalProperties: false
+      required: [unit_id, unit_code, driver, eligible, reason, straight_meters, spare_wh, position_at, battery_at, on_this_booking]
+      properties:
+        unit_id: {type: string, format: uuid}
+        unit_code: {type: string}
+        driver:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/CoWRoamingOfficePerson"
+        eligible: {type: boolean}
+        reason: {type: string, nullable: true}
+        straight_meters: {type: integer, nullable: true}
+        spare_wh: {type: integer, format: int64}
+        position_at: {type: string, format: date-time, nullable: true}
+        battery_at: {type: string, format: date-time, nullable: true}
+        on_this_booking: {type: string, nullable: true}
+
+    CoWRoamingOfficeVanChoices:
+      type: object
+      additionalProperties: false
+      required: [booking_id, status, vans]
+      properties:
+        booking_id: {type: string, format: uuid}
+        status: {type: string}
+        vans:
+          type: array
+          items: {$ref: "#/components/schemas/CoWRoamingOfficeVanChoice"}
+
+    CoWRoamingOfficeAssignRequest:
+      type: object
+      additionalProperties: false
+      required: [version, unit_id]
+      properties:
+        version: {type: integer, format: int64, minimum: 1}
+        unit_id: {type: string, format: uuid}
+
+    CoWRoamingOfficeReassignRequest:
+      type: object
+      additionalProperties: false
+      required: [version, unit_id]
+      properties:
+        version: {type: integer, format: int64, minimum: 1}
+        unit_id: {type: string, format: uuid}
+        reason: {type: string, nullable: true, maxLength: 500}
+
+    CoWRoamingOfficeCancelRequest:
+      type: object
+      additionalProperties: false
+      required: [version, reason]
+      properties:
+        version: {type: integer, format: int64, minimum: 1}
+        reason: {type: string, minLength: 1, maxLength: 500}
+
+    CoWRoamingOfficeOfferCount:
+      type: object
+      additionalProperties: false
+      required: [driver, offers, accepted, declined, missed, withdrawn]
+      properties:
+        driver: {$ref: "#/components/schemas/CoWRoamingOfficePerson"}
+        offers: {type: integer}
+        accepted: {type: integer}
+        declined: {type: integer}
+        missed: {type: integer}
+        withdrawn: {type: integer}
+
+    CoWRoamingOfficeOfferCounts:
+      type: object
+      additionalProperties: false
+      required: [from, to, items]
+      properties:
+        from: {type: string, format: date-time}
+        to: {type: string, format: date-time}
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/CoWRoamingOfficeOfferCount"}
+
+    CoWRoamingSettingsValues:
+      type: object
+      properties:
+        loss_percent: {type: string, nullable: true}
+        spare_floor_wh: {type: integer, format: int64, nullable: true}
+        minimum_charge_check: {type: boolean, nullable: true}
+        minimum_charge_margin_percent: {type: string, nullable: true}
+        offer_seconds: {type: integer, nullable: true}
+        gps_interval_seconds: {type: integer, nullable: true}
+        gps_stale_seconds: {type: integer, nullable: true}
+        shift_start_battery_percent: {type: integer, nullable: true}
+        same_answer_seconds: {type: integer, nullable: true}
+        customer_lookups: {type: integer, nullable: true}
+        customer_lookup_window_minutes: {type: integer, nullable: true}
+        multi_offer_max_vans: {type: integer, nullable: true}
+
+    CoWRoamingSettingsRequest:
+      allOf:
+        - type: object
+          properties:
+            expected_version: {type: integer, format: int64, minimum: 1}
+        - $ref: "#/components/schemas/CoWRoamingSettingsValues"
+
+    CoWRoamingSettingsRowView:
+      allOf:
+        - type: object
+          required: [id, scope, zone_id, version, created_by_user_id, updated_by_user_id, created_at, updated_at]
+          properties:
+            id: {type: string, format: uuid}
+            scope: {type: string, enum: [CPO, ZONE]}
+            zone_id: {type: string, format: uuid, nullable: true}
+            version: {type: integer, format: int64}
+            created_by_user_id: {type: string, format: uuid}
+            updated_by_user_id: {type: string, format: uuid}
+            created_at: {type: string, format: date-time}
+            updated_at: {type: string, format: date-time}
+        - $ref: "#/components/schemas/CoWRoamingSettingsValues"
+
+    CoWRoamingEffectiveSetting:
+      type: object
+      additionalProperties: false
+      required: [value, source]
+      properties:
+        value: {}
+        source: {type: string, enum: [ZONE, CPO, DEFAULT]}
+
+    CoWRoamingSettingsView:
+      type: object
+      additionalProperties: false
+      required: [zone_id, override, cpo_default, effective]
+      properties:
+        zone_id: {type: string, format: uuid, nullable: true}
+        override:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/CoWRoamingSettingsRowView"
+        cpo_default:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/CoWRoamingSettingsRowView"
+        effective:
+          type: object
+          additionalProperties: {$ref: "#/components/schemas/CoWRoamingEffectiveSetting"}
+
+    CoWRoamingSettingsVersionPage:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [version, zone_id, values, changed_by_user_id, changed_at]
+            properties:
+              version: {type: integer, format: int64}
+              zone_id: {type: string, format: uuid, nullable: true}
+              values: {type: object, additionalProperties: true}
               changed_by_user_id: {type: string, format: uuid}
               changed_at: {type: string, format: date-time}
         next_cursor: {type: string, nullable: true}

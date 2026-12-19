@@ -320,6 +320,7 @@ func run() error {
 		WithCodeBox(credentialSecretBox).
 		WithInvoices(invoiceService)
 	routes.RegisterRoamingRoutes(httpRouter, customerAuthService, driverAuthService, roamingService)
+	routes.RegisterCPORoamingRoutes(httpRouter, authService, roamingService)
 	go roamingService.RunWorker(ctx, roaming.WorkerEvery, platformService, roamingWorkerInstanceKey)
 	server := &http.Server{
 		Addr:              cfg.HTTPAddress,

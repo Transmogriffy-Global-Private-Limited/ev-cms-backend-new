@@ -372,6 +372,15 @@ means no diagnostic evidence is retained, not a session error.
   hide the other actions. It is a snapshot, so still handle `409 unit_busy`:
   show the message, keep the form, and let the user retry once the session has
   finished.
+- CoW (CPO portal) ROAMING office routes: manage van bookings under
+  `/api/v1/cpo/cow/roaming/*` (board, detail, van choices, assign, reassign,
+  cancel, problems, driver offer counts) and ROAMING settings under
+  `/api/v1/cpo/cow/roaming-settings`, `/api/v1/cpo/cow/zones/{zone_id}/roaming-settings`,
+  and `/api/v1/cpo/cow/roaming-settings/{settings_id}/versions`. Never expect
+  customer email or the 6-digit booking code in office views; stop an active
+  van charge via `POST /api/v1/cpo/charging-sessions/{session_id}/close`.
+  CPO wallet transaction lists now include optional `roaming_booking_id` and
+  `site` (`HUB`, `COW_FIXED`, or `COW_ROAMING`) for charge and booking rows.
 
 ## 8. SuperAdmin specifics
 
