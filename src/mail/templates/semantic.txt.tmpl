@@ -155,3 +155,9 @@ Enter both in the driver app. They expire {{.ExpiresAt}}. Receiving this email h
 {{if .ActionURL}}
 Reset password: {{.ActionURL}}
 {{end}}{{end}}
+{{define "CUSTOMER_ACCOUNT_DELETED"}}Hi {{.RecipientName}},
+
+Your {{.CPOName}} charging account was deleted on {{.OccurredAt}}, as you asked. Your personal details were erased; invoices are kept as the law requires.
+
+If you did not ask for this, contact {{.CPOName}} support.
+{{end}}

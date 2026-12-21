@@ -65,6 +65,7 @@ func RegisterRoutes(group *gin.RouterGroup, service *Service) {
 	protected.Use(service.Authenticate(), RequireAppID())
 	protected.GET("/me", handler.me)
 	protected.PATCH("/profile", handler.updateProfile)
+	protected.POST("/account/delete", handler.deleteAccount)
 	protected.GET("/cow/availability", handler.cowAvailability)
 	protected.GET("/cow/chargers/:charger_id", handler.getCowCharger)
 	protected.GET("/cow/fixed-units", handler.listCowFixedUnits)
@@ -963,6 +964,26 @@ func (handler *Handler) updateProfile(ctx *gin.Context) {
 	ctx.JSON(http.StatusOK, profile)
 }
 
+// deleteAccount deletes the signed-in customer's account (password
+// confirmed). 204 on success; 409 account_not_deletable lists every reason.
+func (handler *Handler) deleteAccount(ctx *gin.Context) {
+	principal, ok := CurrentPrincipal(ctx)
+	if !ok {
+		writeError(ctx, errUnauthorized)
+		return
+	}
+	var request DeleteAccountRequest
+	if err := decodeJSON(ctx, &request); err != nil {
+		writeError(ctx, invalidRequest(err))
+		return
+	}
+	if err := handler.service.DeleteAccount(ctx.Request.Context(), principal, request, requestMetadata(ctx)); err != nil {
+		writeError(ctx, err)
+		return
+	}
+	ctx.Status(http.StatusNoContent)
+}
+
 func (handler *Handler) listHubs(ctx *gin.Context) {
 	principal, ok := CurrentPrincipal(ctx)
 	if !ok {
@@ -1588,6 +1609,12 @@ func requestMetadata(ctx *gin.Context) RequestMetadata {
 }
 
 func writeError(ctx *gin.Context, err error) {
+	var refused *LockOutRefusedError
+	if errors.As(err, &refused) {
+		cmsmiddleware.LogHandledError(ctx, "customer_auth", refused.Code, refused.Status(), err)
+		ctx.JSON(refused.Status(), refused.Body())
+		return
+	}
 	var apiError *APIError
 	if errors.As(err, &apiError) {
 		cmsmiddleware.LogHandledError(

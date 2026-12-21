@@ -519,6 +519,13 @@ type CPOAdminCustomerView struct {
 	// NEW: usage-only wallet transactions (session-bound debits)
 	UsageWalletTransactions []WalletTransactionView `json:"usage_wallet_transactions,omitempty"`
 
+	// The current block (status BLOCKED only): the internal reason, when and
+	// by which staff member. DeletedAt is set when status is DELETED.
+	BlockedReason   *string    `json:"blocked_reason,omitempty"`
+	BlockedAt       *time.Time `json:"blocked_at,omitempty"`
+	BlockedByUserID *uuid.UUID `json:"blocked_by_user_id,omitempty"`
+	DeletedAt       *time.Time `json:"deleted_at,omitempty"`
+
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 }

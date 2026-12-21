@@ -6386,7 +6386,7 @@ func (service *Service) ListCustomers(
 	if query.Status != nil && !query.Status.Valid() {
 		return CPOAdminCustomerListResponse{}, invalid(
 			"status",
-			"Status must be ACTIVE or BLOCKED.",
+			"Status must be ACTIVE, BLOCKED or DELETED.",
 		)
 	}
 	if (query.Before == nil) != (query.BeforeID == nil) {
@@ -6610,6 +6610,10 @@ func cpoAdminCustomerView(record models.Customer, aggregates *CustomerAggregates
 		IsVerified:        record.IsVerified,
 		LastLoginAt:       record.LastLoginAt,
 		UsergroupAssigned: record.UserGroupID != nil,
+		BlockedReason:     record.BlockedReason,
+		BlockedAt:         record.BlockedAt,
+		BlockedByUserID:   record.BlockedByUserID,
+		DeletedAt:         record.DeletedAt,
 		CreatedAt:         record.CreatedAt,
 		UpdatedAt:         record.UpdatedAt,
 	}

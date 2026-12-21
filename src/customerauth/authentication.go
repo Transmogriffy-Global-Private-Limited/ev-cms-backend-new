@@ -30,6 +30,9 @@ var (
 	errInvalidRefresh     = &APIError{http.StatusUnauthorized, "invalid_refresh_token", "The refresh token is invalid."}
 	errUnauthorized       = &APIError{http.StatusUnauthorized, "unauthorized", "Customer authentication is required."}
 	errForbidden          = &APIError{http.StatusForbidden, "forbidden", "This customer session cannot access the operation."}
+	// errCustomerBlocked answers only the right password of a blocked
+	// account; a wrong password still gets errInvalidCredentials.
+	errCustomerBlocked = &APIError{http.StatusForbidden, "customer_blocked", "This account is blocked. Please contact support."}
 )
 
 func (service *Service) Login(ctx context.Context, appID string, request LoginRequest, metadata RequestMetadata) (ChallengeResponse, error) {
@@ -67,6 +70,10 @@ func (service *Service) Login(ctx context.Context, appID string, request LoginRe
 		return ChallengeResponse{}, fmt.Errorf("verify customer password: %w", verifyErr)
 	}
 	now := service.now()
+	if find.Error == nil && matches && customer.Status == constants.CustomerStatusBlocked &&
+		(customer.LockedUntil == nil || !customer.LockedUntil.After(now)) {
+		return ChallengeResponse{}, errCustomerBlocked
+	}
 	if find.Error != nil || !matches || customer.Status != constants.CustomerStatusActive ||
 		(customer.LockedUntil != nil && customer.LockedUntil.After(now)) {
 		if find.Error == nil && !matches {
@@ -90,6 +97,11 @@ func (service *Service) Login(ctx context.Context, appID string, request LoginRe
 			return fmt.Errorf("verify locked customer password: %w", err)
 		}
 		now := service.now()
+		if lockedMatches && lockedCustomer.Status == constants.CustomerStatusBlocked &&
+			(lockedCustomer.LockedUntil == nil || !lockedCustomer.LockedUntil.After(now)) {
+			outcome = errCustomerBlocked
+			return nil
+		}
 		if !lockedMatches || lockedCustomer.Status != constants.CustomerStatusActive ||
 			(lockedCustomer.LockedUntil != nil && lockedCustomer.LockedUntil.After(now)) {
 			outcome = errInvalidCredentials

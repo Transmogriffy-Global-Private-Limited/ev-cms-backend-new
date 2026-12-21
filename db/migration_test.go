@@ -195,9 +195,10 @@ func TestChargerOperationGetConfigurationMigrationPreservesBoundedKindCatalog(t 
 func TestMailOutboxTemplateCatalogMigrationMatchesApplication(t *testing.T) {
 	t.Parallel()
 
-	// Migration 84 is the latest catalogue owner (migration 72 plus the CoW
-	// Driver OTP templates); migration 72's rollback guard still applies.
-	upBody, err := migrationFiles.ReadFile("migrations/000084_cow_driver_auth.up.sql")
+	// Migration 110 is the latest catalogue owner (migration 84 plus the
+	// customer account-deleted mail); the rollback guards of migrations 72,
+	// 84 and 110 still apply.
+	upBody, err := migrationFiles.ReadFile("migrations/000110_wallet_accounts.up.sql")
 	if err != nil {
 		t.Fatalf("read mail outbox template-catalog up migration: %v", err)
 	}
@@ -208,6 +209,19 @@ func TestMailOutboxTemplateCatalogMigrationMatchesApplication(t *testing.T) {
 	driverDownBody, err := migrationFiles.ReadFile("migrations/000084_cow_driver_auth.down.sql")
 	if err != nil {
 		t.Fatalf("read driver mail template-catalog down migration: %v", err)
+	}
+	accountsDownBody, err := migrationFiles.ReadFile("migrations/000110_wallet_accounts.down.sql")
+	if err != nil {
+		t.Fatalf("read account-deleted mail template-catalog down migration: %v", err)
+	}
+	for _, required := range []string{
+		"cannot roll back migration 110 while deleted customers, office wallet actions or account-deleted mails exist",
+		"template = 'CUSTOMER_ACCOUNT_DELETED'",
+		"'DRIVER_SIGNUP_OTP','DRIVER_LOGIN_OTP','DRIVER_PASSWORD_RESET_OTP')) NOT VALID",
+	} {
+		if !strings.Contains(string(accountsDownBody), required) {
+			t.Errorf("migration 110 down is missing %q", required)
+		}
 	}
 	upSQL, downSQL := string(upBody), string(downBody)
 	for _, required := range []string{
