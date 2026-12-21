@@ -38,14 +38,19 @@ Supported templates and payload fields:
 | `CUSTOMER_CPO_SUPPORT_TICKET_CREATED` | recipient name, CPO name, ticket subject, current status, occurred time, CPO customer-support action URL |
 | `CUSTOMER_CPO_SUPPORT_TICKET_REPLY` | recipient name, CPO name, ticket subject, current status, occurred time, recipient-channel action URL |
 | `CUSTOMER_CPO_SUPPORT_TICKET_STATUS_CHANGED` | recipient name, CPO name, ticket subject, current status, occurred time, User App action URL |
+| `CUSTOMER_ACCOUNT_DELETED` | recipient name, CPO name, occurred time (sent to the old address when a customer deletes their own account) |
 
-Migration `000058_reconcile_mail_outbox_template_catalog` makes this exact
-current catalogue the `chk_mail_outbox_template` rule for every newly inserted
-or updated row. It is added `NOT VALID` only to preserve historical rows that
-were accepted by the obsolete catalogues; the migration neither deletes nor
-rewrites those rows. Historical stale names cannot be newly enqueued by the
-current application, which validates against the same 24-name catalogue before
-encrypting and inserting a job.
+Migration `000058_reconcile_mail_outbox_template_catalog` first made the
+catalogue the `chk_mail_outbox_template` rule for every newly inserted or
+updated row; later migrations replaced it with the current list (`000084` added
+the Driver OTP templates `DRIVER_SIGNUP_OTP`, `DRIVER_LOGIN_OTP` and
+`DRIVER_PASSWORD_RESET_OTP`, see `contracts/api/cow-driver-authentication.md`;
+`000110` added `CUSTOMER_ACCOUNT_DELETED`). Each is added `NOT VALID` only to
+preserve historical rows that were accepted by the obsolete catalogues; the
+migrations neither delete nor rewrite those rows. Historical stale names cannot
+be newly enqueued by the current application, which validates against the same
+31-name catalogue (`src/mail/templates.go`) before encrypting and inserting a
+job.
 
 The JSON payload is encrypted with AES-256-GCM and authenticated using:
 

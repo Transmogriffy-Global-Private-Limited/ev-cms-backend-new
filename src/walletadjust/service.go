@@ -246,10 +246,11 @@ func (service *Service) write(tx *gorm.DB, principal auth.Principal, wallet mode
 		return View{}, fmt.Errorf("audit wallet adjustment: %w", err)
 	}
 	customerID := wallet.CustomerID
+	// Feed records carry no money: the app reads the amount from the wallet.
 	if err := service.notifier.Publish(tx, notify.Notice{Type: notify.CustomerWalletAdjusted, CPOID: cpoID, CustomerID: &customerID,
 		ResourceID: adjustment.ID.String(), Data: models.JSONB{"wallet_adjustment_id": adjustment.ID.String(),
 			"wallet_transaction_id": transaction.ID.String(), "kind": constants.WalletRowKind(request.Action),
-			"direction": request.Direction, "amount": amount.StringFixed(2), "reason_label": label}}); err != nil {
+			"direction": request.Direction, "reason_label": label}}); err != nil {
 		return View{}, fmt.Errorf("tell the customer: %w", err)
 	}
 	return view(adjustment), nil

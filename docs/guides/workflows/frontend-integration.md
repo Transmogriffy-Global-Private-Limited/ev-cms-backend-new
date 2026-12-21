@@ -321,6 +321,17 @@ means no diagnostic evidence is retained, not a session error.
   `POST /api/v1/app/inbox/read-all` for "mark all read". On the live feed
   event `customer.inbox_message`, refresh the list or badge. Messages cannot
   be deleted.
+- Account delete (customer app): `POST /api/v1/app/account/delete`
+  `{password}`; `204` = deleted, sign the user out. `403 invalid_password`.
+  `409 account_not_deletable` carries `error.reasons`, a list; show one line
+  per reason (open charge, open booking, unpaid booking bill, money held,
+  money left in the wallet, money owed, top-up in progress, open dispute).
+  Login answers `403 customer_blocked` when the operator blocked the account
+  (show "account blocked, contact support"). A start or booking can answer
+  `403 customer_not_active`. Wallet rows made by the operator carry `kind`
+  (`OFFICE_CREDIT` / `OFFICE_CORRECTION`) and `reason_label`; inbox messages
+  `customer.wallet_adjusted` (`resource_type` `WALLET_ADJUSTMENT`, open the
+  wallet) and `customer.account_unblocked` (`CUSTOMER`).
 - CoW Driver app sign-in: there is no signup and no application screen; CPO
   staff create the Driver. First sign-in (and every forgotten password):
   `POST /api/v1/driver/auth/password/forgot` `{email}` (always 202, no

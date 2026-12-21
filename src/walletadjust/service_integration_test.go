@@ -218,7 +218,7 @@ func TestOfficeCreditWritesEverythingOnceWithPostgreSQL(t *testing.T) {
 	if err := f.db.First(&event, "customer_id = ? AND event_type = ?", f.customer, notify.CustomerWalletAdjusted).Error; err != nil {
 		t.Fatalf("feed event: %v", err)
 	}
-	if event.Data["amount"] != "50.50" || event.Data["kind"] != "OFFICE_CREDIT" || event.Data["note"] != nil {
+	if event.Data["amount"] != nil || event.Data["kind"] != "OFFICE_CREDIT" || event.Data["note"] != nil {
 		t.Fatalf("feed data=%v", event.Data)
 	}
 

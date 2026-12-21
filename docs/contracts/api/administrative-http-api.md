@@ -69,6 +69,51 @@ wording and never staff-typed text, money or addresses. They are kept; there
 is no delete. Each new message also emits `customer.inbox_message` to that
 customer's feed so the app can refresh its badge.
 
+Customer accounts and office wallet actions (migration `000110`):
+
+- `customers.status` is `ACTIVE`, `BLOCKED` or `DELETED`. A BLOCKED customer
+  who types the right password gets `403 customer_blocked` at login (wrong
+  password, lockout and DELETED accounts still get `invalid_credentials`).
+  Every other customer route already refuses a non-ACTIVE account.
+- `POST /api/v1/app/account/delete` `{password}` deletes the signed-in
+  customer's own account at once (`204`). Wrong password `403
+  invalid_password`. Refused with `409 account_not_deletable` while anything
+  is open; `error.reasons` lists every reason at once (`CHARGING_OPEN`,
+  `BOOKING_OPEN`, `BOOKING_BILL_UNPAID`, `MONEY_HELD`, `WALLET_HAS_MONEY`,
+  `WALLET_OWES_MONEY`, `TOP_UP_IN_PROGRESS` for a top-up started in the last
+  30 minutes, `DISPUTE_OPEN`). The delete ends every sign-in, erases name,
+  email (a `deleted-<id>@deleted.invalid` placeholder, so the real address can
+  sign up again), phone, password, vehicles, saved addresses, favourites, the
+  inbox and the text of ratings, and queues mail `CUSTOMER_ACCOUNT_DELETED` to
+  the old address. Sessions, bookings, wallet rows, invoices (as issued),
+  support tickets and the audit log stay. Audit `CUSTOMER_ACCOUNT_DELETED`.
+- A charge start and a van booking (create, pick again) re-read the
+  customer's status after locking the wallet and refuse with `403
+  customer_not_active` if the account was blocked or deleted meanwhile.
+- Office engines for the CPO routes (routes not registered yet):
+  `walletadjust.Service.Adjust` (permission `wallets.adjust`) adds money
+  (`CREDIT_OFFICE`) or corrects the balance (`CORRECTION`, CREDIT or DEBIT)
+  with a reason category, a 5-500 character staff note, an optional dispute of
+  the same customer and an `Idempotency-Key`; a DEBIT may not take usable
+  money (balance minus held money) below zero (`409
+  correction_exceeds_available`). It writes one COMPLETED wallet row and one
+  `wallet_adjustments` row, audit `CUSTOMER_WALLET_ADJUSTED`, and tells the
+  customer (`customer.wallet_adjusted`, saved to the inbox).
+  `customerblock.Service` Block (permission `customers.block`, reason 5-500
+  characters; refused with `409 customer_has_open_items` and the same
+  `reasons` as the delete, minus the wallet, top-up and dispute ones) ends
+  every sign-in; Unblock returns the account to ACTIVE and tells the customer
+  (`customer.account_unblocked`). Audits `CUSTOMER_BLOCKED` /
+  `CUSTOMER_UNBLOCKED`. Both permissions are Owner and Admin by default and
+  can be granted to other staff by override.
+- Wallet rows: the customer wallet list shows `kind` (`OFFICE_CREDIT` or
+  `OFFICE_CORRECTION`) and `reason_label` on office rows, never the staff
+  note. CPO wallet lists add `wallet_adjustment_id`, `kind`,
+  `reason_category`, `reason_label`, `note`, `created_by_user_id`,
+  `created_by_name` and `support_ticket_id` on office rows. CPO customer views
+  add `blocked_reason`, `blocked_at`, `blocked_by_user_id` (BLOCKED) and
+  `deleted_at` (DELETED).
+
 ## CMS HAL Operational Projections
 
 Live operational REST snapshots are derived solely from committed CMS HAL
@@ -3102,7 +3147,7 @@ Query parameters:
 
 - `q`: case-insensitive substring search across customer name, email, and
   phone; at most 200 characters.
-- `status`: exact `ACTIVE` or `BLOCKED`.
+- `status`: exact `ACTIVE`, `BLOCKED` or `DELETED`.
 - `limit`: 1 through 200, default 50.
 - `before`: RFC3339 creation timestamp for keyset pagination.
 - `before_id`: UUID tie-breaker to be paired with `before`.
@@ -3138,7 +3183,7 @@ paths:
           maxLength: 200
         - name: "status"
           in: "query"
-          description: "Filter by customer status (ACTIVE or BLOCKED)"
+          description: "Filter by customer status (ACTIVE, BLOCKED or DELETED)"
           required: false
           type: "string"
         - name: "limit"
@@ -4101,7 +4146,7 @@ the final absent-score segment. `created_at` uses the legacy `before` pair;
 CoW is a CMS-only module (migrations `000080` to `000093`, `000096`, `000100` and `000102` to `000106`). It is off by
 default for every CPO and is switched on by Platform. The detail of every
 operation is in its CoW contract and in the canonical OpenAPI; this section
-only maps the surface. The canonical OpenAPI has 402 operations in total.
+only maps the surface. The canonical OpenAPI has 403 operations in total.
 
 | Plane | Operations | Contracts |
 |---|---|---|

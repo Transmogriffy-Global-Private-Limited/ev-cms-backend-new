@@ -160,6 +160,7 @@ Migration files:
 | CMS HAL charging consumer | `charging_start_intents`, `wallet_holds`, `hal_command_records`, `hal_fact_receipts`, `hal_charger_mappings`, `hal_charger_runtime`, `hal_connector_runtime`, and scheduler-only `charging_reconciliation_cursors` |
 | Charger status history (uptime) | `charger_connection_history` (one row per real change of a charger's online, offline or unknown state) and `connector_status_history` (one row per real change of a connector's OCPP status); written by the HAL fact projection in the transaction that advances `hal_charger_runtime` / `hal_connector_runtime`; a repeat of the same status is not stored; rows go with their charger or connector on delete |
 | Disputes | `support_tickets.dispute_reason` plus one of `charging_session_id`, `roaming_booking_id`, `wallet_transaction_id` on a customer ticket; session and booking keys include `(cpo_id, customer_id)`, so only the customer's own item fits; one open (`OPEN`/`IN_PROGRESS`) dispute per item by partial unique index |
+| Office wallet actions | `wallet_adjustments` (one office credit or correction: action, direction, amount, reason category, staff note, optional dispute, staff member); 1:1 with its `wallet_transactions` row, which links back through `wallet_adjustment_id` |
 | Customer inbox | `customer_inbox_messages` (one saved message for one customer: type, fixed title and line, optional resource, `read_at`); tenant-composite key to the customer, removed with the customer; kept with no delete |
 | Durable operational notification | `operational_events`, scoped to a CPO and optionally a customer or a CoW Driver |
 
@@ -276,6 +277,16 @@ Migration files:
   `wallet_transactions` `(cpo_id, id)` (the wallet owner is checked by the
   service), and three partial unique indexes for one open dispute per item.
   The down migration refuses once any dispute exists.
+- Migration `000110` lets `customers.status` be `DELETED` (with `deleted_at`,
+  CHECK that the two go together) and adds the block fields
+  `blocked_reason`, `blocked_at`, `blocked_by_user_id` (only on a BLOCKED
+  row); adds `wallet_adjustments` (tenant-composite keys to the wallet, its
+  wallet row and the customer's own support ticket; a CREDIT_OFFICE is always
+  a CREDIT; note 5-500 characters) and `wallet_transactions.wallet_adjustment_id`
+  (a row with it has no session, booking or top-up link); and adds
+  `CUSTOMER_ACCOUNT_DELETED` to the `mail_outbox` template CHECK (`NOT VALID`).
+  The down migration refuses once a deleted customer, an office wallet action
+  or an account-deleted mail exists.
 
 ## Migration Behavior
 

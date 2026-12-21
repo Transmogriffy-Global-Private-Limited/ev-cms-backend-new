@@ -257,7 +257,7 @@ paths:
         "201": {description: "The new booking, waiting for the Drivers", content: {application/json: {schema: {$ref: "#/components/schemas/CoWRoamingBooking"}}}}
         "400": {description: "`invalid_request`, `idempotency_key_required`, `invalid_unit_ids`, `van_not_in_search` or `too_many_vans`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
         "401": {$ref: "#/components/responses/Unauthorized"}
-        "403": {description: "`cow_unavailable`, `cpo_subscription_expired` or `cpo_app_id_mismatch`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "403": {description: "`cow_unavailable`, `cpo_subscription_expired`, `cpo_app_id_mismatch` or `customer_not_active` (the account was blocked or deleted while the booking was being made)", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
         "409": {description: "`search_expired`, `van_just_taken`, `quote_changed`, `wallet_top_up_needed`, `roaming_booking_open`, `charging_session_already_open` or `idempotency_key_reused`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
         "429": {description: "`lookup_limit_reached`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
         "500": {$ref: "#/components/responses/InternalError"}
@@ -329,7 +329,7 @@ paths:
         "200": {description: "The booking, waiting for the new Drivers", content: {application/json: {schema: {$ref: "#/components/schemas/CoWRoamingBooking"}}}}
         "400": {description: "`invalid_request`, `idempotency_key_required`, `version_required`, `invalid_unit_ids`, `van_not_in_search` or `too_many_vans`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
         "401": {$ref: "#/components/responses/Unauthorized"}
-        "403": {description: "`cow_unavailable`, `cpo_subscription_expired` or `cpo_app_id_mismatch`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "403": {description: "`cow_unavailable`, `cpo_subscription_expired`, `cpo_app_id_mismatch` or `customer_not_active` (the account was blocked or deleted while the booking was being made)", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
         "404": {description: "`booking_not_found`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
         "409": {description: "`booking_changed` (stale version; read the booking again), `booking_action_not_allowed`, `search_expired`, `van_just_taken`, `quote_changed`, `wallet_top_up_needed`, `charging_session_already_open` or `idempotency_key_reused`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
         "429": {description: "`lookup_limit_reached`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
@@ -2481,7 +2481,7 @@ paths:
       operationId: listCustomerInbox
       summary: The customer's saved messages, newest first, with the unread count
       description: |
-        20 messages a page. A message is saved for every van booking message that has a title and line (the same text as its push copy) and for every staff reply and status change on the customer's support tickets. Messages stay (the live feed expires after its retention); there is no delete. `resource_type` and `resource_id` name what the message is about (`COW_BOOKING` or `SUPPORT_TICKET` today): open that screen. `unread_count` counts the whole inbox. For the next page send `before` and `before_id` from `next_before` and `next_before_id`.
+        20 messages a page. A message is saved for every van booking message that has a title and line (the same text as its push copy) and for every staff reply and status change on the customer's support tickets. Messages stay (the live feed expires after its retention); there is no delete. `resource_type` and `resource_id` name what the message is about (`COW_BOOKING`, `SUPPORT_TICKET`, `WALLET_ADJUSTMENT` (open the wallet) or `CUSTOMER` (the account itself) today): open that screen. `unread_count` counts the whole inbox. For the next page send `before` and `before_id` from `next_before` and `next_before_id`.
 
         Why it is needed: the live feed (`GET /api/v1/app/operations/events`) is not durable and a closed app misses it; the inbox is the customer's lasting record of messages. Each new message also sends `customer.inbox_message` on the live feed so the app can update its badge at once.
       security: [{BearerAuth: [], CPOAppID: []}]
@@ -2525,6 +2525,27 @@ paths:
         "200": {description: Messages marked read, content: {application/json: {schema: {$ref: "#/components/schemas/CustomerInboxReadAll"}}}}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {description: "`cpo_app_id_mismatch` or an inactive account", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+  /api/v1/app/account/delete:
+    post:
+      tags: [User App]
+      operationId: deleteCustomerAccount
+      summary: Delete the signed-in customer's own account
+      description: |
+        The customer confirms with their password. The delete is immediate and final: every sign-in of the account ends, the name, email, phone, password, vehicles, saved addresses, favourites and inbox are erased, and the text of the customer's ratings is cleared. Charging sessions, van bookings, wallet rows and invoices stay (invoices keep the details they were issued with). The same email can sign up again as a new, empty account. A confirmation email goes to the old address.
+
+        Refused with 409 `account_not_deletable` while anything is open; `error.reasons` lists every reason at once: `CHARGING_OPEN` (a start or session is open), `BOOKING_OPEN` (a van booking is open), `BOOKING_BILL_UNPAID` (a van booking bill is still unpaid), `MONEY_HELD` (money is held for a charge or booking), `WALLET_HAS_MONEY` (balance above zero; spend it or ask the operator), `WALLET_OWES_MONEY` (balance below zero; top up), `TOP_UP_IN_PROGRESS` (a top-up started in the last 30 minutes is not finished), `DISPUTE_OPEN` (a dispute is open or in progress).
+
+        Why it is needed: customers must be able to close their own account; history and invoices are kept for the operator's records.
+      security: [{BearerAuth: [], CPOAppID: []}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/CustomerAccountDeleteRequest"}}}}
+      responses:
+        "204": {description: Account deleted; the session used for this call has ended.}
+        "400": {$ref: "#/components/responses/InvalidRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {description: "`invalid_password`, `cpo_app_id_mismatch` or an inactive account", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "409": {description: "`account_not_deletable`: `error.reasons` lists every open item", content: {application/json: {schema: {$ref: "#/components/schemas/CustomerLockOutRefusedError"}}}}
+        "429": {$ref: "#/components/responses/RateLimited"}
         "500": {$ref: "#/components/responses/InternalError"}
   /api/v1/cpo/customer-support/tickets:
     get:
@@ -3589,7 +3610,10 @@ paths:
       description: |
         Resolves the active CPO by app ID, validates that CPO's customer account
         password, status, and lockout state, then durably queues a login OTP.
-        Invalid account, password, lockout, and status collapse to
+        Invalid account, password and lockout collapse to
+        `invalid_credentials`. A BLOCKED account with the right password
+        (and not locked out) gets `403 customer_blocked` so the app can say
+        the account is blocked; a DELETED account no longer exists and gets
         `invalid_credentials`.
       parameters:
         - $ref: "#/components/parameters/CPOAppIDHeader"
@@ -3615,7 +3639,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
         "403":
-          description: "`signup_unavailable` — app ID does not resolve an active CPO."
+          description: "`signup_unavailable` — app ID does not resolve an active CPO; `customer_blocked` — the password is right but the operator blocked this account."
           content:
             application/json:
               schema:
@@ -6856,7 +6880,7 @@ paths:
           required: false
           schema:
             type: string
-            enum: [ACTIVE, BLOCKED]
+            enum: [ACTIVE, BLOCKED, DELETED]
       responses:
         "200":
           description: A paginated list of customers.
@@ -9829,7 +9853,7 @@ paths:
         "202": {description: Durable start intent accepted for delivery or reconciliation, content: {application/json: {schema: {$ref: "#/components/schemas/ChargingStartResponse"}}}}
         "400": {$ref: "#/components/responses/InvalidRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
-        "403": {description: "`cpo_app_id_mismatch`, wrong session plane, or `cpo_subscription_expired` for a new start.", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "403": {description: "`cpo_app_id_mismatch`, wrong session plane, `cpo_subscription_expired` for a new start, or `customer_not_active` (the account was blocked or deleted while the start was being made).", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
         "404": {description: Customer charger or connector was not found.}
         "409": {description: "`connector_not_available`, `charging_session_already_open` (this customer already has an open start or session on another connector; one open session per account), `roaming_booking_open` (this customer has an open van booking; finish or cancel it first), `wallet_minimum_balance_not_met`, or `insufficient_wallet_balance` prevents a new start; an active intent can also own the connector. CoW Unit chargers only: `cow_unit_not_available` or `zone_gst_unavailable`.", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
         "503": {description: "`hal_unavailable` or `charger_mapping_unavailable`: HAL or the required exact charger mapping is temporarily unavailable; no active start intent is created for a preflight mapping failure.", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
@@ -12627,7 +12651,7 @@ components:
           format: uuid
         status:
           type: string
-          enum: [ACTIVE, BLOCKED]
+          enum: [ACTIVE, BLOCKED, DELETED]
         user_group_id:
           type: string
           format: uuid
@@ -12945,6 +12969,8 @@ components:
         created_at: {type: string, format: date-time}
         site:
           $ref: "#/components/schemas/WalletTransactionSite"
+        kind: {type: string, enum: [OFFICE_CREDIT, OFFICE_CORRECTION], description: "Present only on a row made by the operator's office: OFFICE_CREDIT adds money; OFFICE_CORRECTION fixes the balance (CREDIT or DEBIT)."}
+        reason_label: {type: string, description: "Office rows only: the reason shown to the customer, e.g. \"Refund for a charge or booking\". The office's internal note is never shown."}
 
     WalletTransactionSite:
       type: object
@@ -13743,7 +13769,8 @@ components:
           nullable: true
         status:
           type: string
-          enum: [ACTIVE, BLOCKED]
+          enum: [ACTIVE, BLOCKED, DELETED]
+          description: DELETED = the customer deleted the account; name, email and phone are then placeholders.
         is_verified:
           type: boolean
         usergroup_assigned:
@@ -13768,6 +13795,21 @@ components:
           type: string
           format: date-time
           nullable: true
+        blocked_reason:
+          type: string
+          description: BLOCKED only. The office's internal reason; never shown to the customer.
+        blocked_at:
+          type: string
+          format: date-time
+          description: BLOCKED only.
+        blocked_by_user_id:
+          type: string
+          format: uuid
+          description: BLOCKED only. The staff member who blocked the customer.
+        deleted_at:
+          type: string
+          format: date-time
+          description: DELETED only.
         created_at:
           type: string
           format: date-time
@@ -14661,6 +14703,29 @@ components:
       properties:
         type: {type: string, enum: [CHARGING_SESSION, ROAMING_BOOKING, WALLET_TRANSACTION]}
         id: {type: string, format: uuid}
+    CustomerAccountDeleteRequest:
+      type: object
+      additionalProperties: false
+      required: [password]
+      properties:
+        password: {type: string, minLength: 1, maxLength: 1024, description: The account's current password.}
+    CustomerLockOutRefusedError:
+      type: object
+      additionalProperties: false
+      required: [error]
+      description: Refusal of an account delete (`account_not_deletable`) or of an office block (`customer_has_open_items`). `reasons` lists every open item at once.
+      properties:
+        error:
+          type: object
+          additionalProperties: false
+          required: [code, message, reasons]
+          properties:
+            code: {type: string, enum: [account_not_deletable, customer_has_open_items]}
+            message: {type: string}
+            reasons:
+              type: array
+              minItems: 1
+              items: {type: string, enum: [CHARGING_OPEN, BOOKING_OPEN, BOOKING_BILL_UNPAID, MONEY_HELD, WALLET_HAS_MONEY, WALLET_OWES_MONEY, TOP_UP_IN_PROGRESS, DISPUTE_OPEN]}
     SupportDisputeOpenError:
       type: object
       additionalProperties: false
@@ -16587,7 +16652,7 @@ components:
         type: {type: string, description: "The message type: a van booking message type (for example cow.booking_accepted), support.ticket_reply or support.ticket_status_changed"}
         title: {type: string, maxLength: 120}
         body: {type: string, maxLength: 500}
-        resource_type: {type: string, description: "COW_BOOKING or SUPPORT_TICKET"}
+        resource_type: {type: string, description: "COW_BOOKING, SUPPORT_TICKET, WALLET_ADJUSTMENT or CUSTOMER"}
         resource_id: {type: string, description: The booking or ticket id}
         created_at: {type: string, format: date-time}
         read_at: {type: string, format: date-time, nullable: true}
@@ -17000,6 +17065,32 @@ components:
           nullable: true
           allOf:
             - $ref: "#/components/schemas/WalletTransactionSite"
+        wallet_adjustment_id:
+          type: string
+          format: uuid
+          description: Office rows only (all fields from here to `support_ticket_id` are absent on other rows).
+        kind:
+          type: string
+          enum: [OFFICE_CREDIT, OFFICE_CORRECTION]
+        reason_category:
+          type: string
+          enum: [GOODWILL, CHARGE_REFUND, BILLING_MISTAKE, PAID_NOT_CREDITED, RETURNED_OUTSIDE_APP, WRITE_OFF, OTHER]
+        reason_label:
+          type: string
+          description: The reason as the customer sees it.
+        note:
+          type: string
+          description: The staff member's internal note (office only; the customer never sees it).
+        created_by_user_id:
+          type: string
+          format: uuid
+        created_by_name:
+          type: string
+          description: The staff member's name now.
+        support_ticket_id:
+          type: string
+          format: uuid
+          description: The customer's dispute this action answers, when one was named.
         created_at:
           type: string
           format: date-time

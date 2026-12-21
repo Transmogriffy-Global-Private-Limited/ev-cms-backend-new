@@ -80,7 +80,11 @@ use `CurrentCustomerID`. No app-user request resolves a global `users` row.
   encrypted email supplies the recovery ID, code, and expiry required by
   reset/resend. Pre-fix emails without an ID must be replaced by a new request.
 - A blocked customer or suspended CPO invalidates customer access on the next
-  request because PostgreSQL authority is revalidated.
+  request because PostgreSQL authority is revalidated. Blocking (by CPO staff)
+  and deleting (by the customer) also end every session at once. A blocked
+  customer with the right password gets `403 customer_blocked` at login; a
+  deleted account no longer exists (`invalid_credentials`), and its email can
+  sign up again as a new account.
 - Customer signup/login/recovery mail jobs carry their owning `cpo_id` for
   tenant-safe operations and deliberately leave administrative `user_id`
   empty.

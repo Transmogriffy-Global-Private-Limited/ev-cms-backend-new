@@ -137,6 +137,8 @@ Current event types:
 | `driver.booking_assignment` | `COW_BOOKING` | one Driver: the office moved the Driver's accepted booking to another van or cancelled it (`booking_id`, `offer_id`) |
 | `cow.booking_office_cancelled` | `COW_BOOKING` | the booking's customer: the operator cancelled the booking (`booking_id`, `status`, `version`) |
 | `customer.inbox_message` | `CUSTOMER_INBOX_MESSAGE` | the message's customer: a new inbox message was saved (`message_type`); read `GET /api/v1/app/inbox` for the text and `unread_count` |
+| `customer.wallet_adjusted` | `WALLET_ADJUSTMENT` | the wallet's customer: the operator's office added money or corrected the balance (`wallet_adjustment_id`, `wallet_transaction_id`, `kind`, `direction`, `reason_label`); no amount and no staff note: read the wallet for the money. Also saved to the inbox |
+| `customer.account_unblocked` | `CUSTOMER` | the customer: the operator unblocked the account. Also saved to the inbox |
 
 On the Driver stream, a Driver message meant as a push message
 (`driver.duty_ended`, `driver.duty_ending_soon`, `driver.account_*`,
@@ -150,8 +152,9 @@ second frame `event: push` with the same `id`; its data is
 short English title and line. Nothing extra is stored: replay from
 `Last-Event-ID` repeats both frames. The User App general feed does the same
 for `cow.booking_accepted`, `cow.booking_declined`,
-`cow.booking_driver_cancelled`, `cow.booking_charging_changed` and
-`cow.booking_office_cancelled`. Office streams never carry `push` frames.
+`cow.booking_driver_cancelled`, `cow.booking_charging_changed`,
+`cow.booking_office_cancelled`, `customer.wallet_adjusted` and
+`customer.account_unblocked`. Office streams never carry `push` frames.
 
 Every Driver-scoped CoW record's `data` carries `driver_id` (and `unit_id`
 for Unit records), because the Driver scope itself is not serialized.
