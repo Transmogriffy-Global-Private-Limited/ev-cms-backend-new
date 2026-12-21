@@ -314,7 +314,7 @@ means no diagnostic evidence is retained, not a session error.
   portal) get the same fields on the existing customer ticket routes.
 - Customer inbox: `GET /api/v1/app/inbox` lists saved messages, 20 a page,
   newest first (send `before` and `before_id` from `next_before` and
-  `next_before_id` for more), each with `title`, `body`, `message_type`,
+  `next_before_id` for more), each with `title`, `body`, `type`,
   `resource_type` / `resource_id` (open the booking or support ticket),
   `created_at` and `read_at` (null while unread). Show `unread_count` as the
   badge. `POST /api/v1/app/inbox/{message_id}/read` when a message is opened,
