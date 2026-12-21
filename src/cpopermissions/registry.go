@@ -23,6 +23,8 @@ const (
 	TariffsRead            = "tariffs.read"
 	TariffsManage          = "tariffs.manage"
 	CustomersRead          = "customers.read"
+	CustomersBlock         = "customers.block"
+	WalletsAdjust          = "wallets.adjust"
 	ChargingSessionsRead   = "charging_sessions.read"
 	ChargingSessionsClose  = "charging_sessions.close"
 	ChargingTracesRead     = "charging_traces.read"
@@ -58,6 +60,8 @@ var catalog = append([]Definition{
 	{TariffsRead, "tariffs", "View tariffs", "View tariffs, GST, user groups, and commercial configuration."},
 	{TariffsManage, "tariffs", "Manage tariffs", "Change tariffs, GST, and customer-group commercial configuration."},
 	{CustomersRead, "customers", "View customers", "View CPO-local customers, wallets, and customer transaction history."},
+	{CustomersBlock, "customers", "Block customers", "Block a customer (ends every login, refuses new ones) and unblock them."},
+	{WalletsAdjust, "wallets", "Adjust customer wallets", "Add money to a customer wallet or correct its amount, with a reason; every action is logged and the customer is told."},
 	{ChargingSessionsRead, "charging_sessions", "View charging sessions", "View CPO charging-session and charger-transaction projections."},
 	{ChargingSessionsClose, "charging_sessions", "Close charging sessions", "Close a stuck charging session by hand: stop it, bill it on the last accepted meter value, and settle an ended session awaiting reconciliation."},
 	{ChargingTracesRead, "charging_traces", "View charging traces", "View diagnostic CMS and HAL transaction evidence for a CPO charging session."},

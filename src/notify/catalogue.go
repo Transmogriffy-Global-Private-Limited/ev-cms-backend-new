@@ -8,6 +8,10 @@ const (
 	ResourceDutySession = "COW_DRIVER_DUTY_SESSION"
 	ResourceUnit        = "COW_UNIT"
 	ResourceBooking     = "COW_BOOKING"
+	// ResourceWalletAdjustment: an office wallet credit or correction.
+	ResourceWalletAdjustment = "WALLET_ADJUSTMENT"
+	// ResourceCustomer: the customer's own account.
+	ResourceCustomer = "CUSTOMER"
 )
 
 // Message types in use today. Driver types go to that Driver's live stream;
@@ -60,6 +64,9 @@ const (
 	// Office tools (3b Stop C).
 	CustomerBookingOfficeCancelled = "cow.booking_office_cancelled"
 	DriverBookingAssignment        = "driver.booking_assignment"
+	// Wallet + accounts.
+	CustomerWalletAdjusted   = "customer.wallet_adjusted"
+	CustomerAccountUnblocked = "customer.account_unblocked"
 )
 
 func fixed(title, body string) func(models.JSONB) (string, string) {
@@ -88,6 +95,15 @@ func dutyEndedText(data models.JSONB) (string, string) {
 	}
 }
 
+// walletAdjustedText never names the amount (push copies carry no money);
+// the wallet row shows it.
+func walletAdjustedText(data models.JSONB) (string, string) {
+	if text(data, "direction") == "DEBIT" {
+		return "Wallet corrected", "The operator corrected your wallet balance. Open your wallet for details."
+	}
+	return "Money added to your wallet", "The operator added money to your wallet. Open your wallet for details."
+}
+
 func unitChangedText(data models.JSONB) (string, string) {
 	switch text(data, "change") {
 	case "ZONE_ASSIGNED":
@@ -112,9 +128,14 @@ var (
 	roamingDrv   = []Part{PartVanBooking, PartDriverStream}
 	roamingCust  = []Part{PartVanBooking, PartCustomerStream}
 	roamingOffic = []Part{PartVanBooking, PartOfficeStream}
+	customerPath = []Part{PartCustomerStream}
 )
 
 var catalogue = map[string]Kind{
+	// Customer account and wallet.
+	CustomerWalletAdjusted:   {Type: CustomerWalletAdjusted, ResourceType: ResourceWalletAdjustment, Audience: AudienceCustomer, Push: true, Parts: customerPath, Text: walletAdjustedText},
+	CustomerAccountUnblocked: {Type: CustomerAccountUnblocked, ResourceType: ResourceCustomer, Audience: AudienceCustomer, Push: true, Parts: customerPath, Text: fixed("Account active again", "Your account is active again. You can sign in and charge.")},
+
 	// Driver, in use.
 	DriverDutyEnded:         {Type: DriverDutyEnded, ResourceType: ResourceDutySession, Audience: AudienceDriver, Push: true, Parts: driverPath, Text: dutyEndedText},
 	DriverDutyEndingSoon:    {Type: DriverDutyEndingSoon, ResourceType: ResourceDutySession, Audience: AudienceDriver, Push: true, Parts: driverPath, Text: fixed("Shift ends soon", "Your shift ends in 15 minutes.")},

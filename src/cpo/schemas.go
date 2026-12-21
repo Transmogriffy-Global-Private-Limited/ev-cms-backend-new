@@ -1086,7 +1086,18 @@ type WalletTransactionView struct {
 	RoamingBookingID *uuid.UUID       `json:"roaming_booking_id,omitempty"`
 	Site             *walletsite.Site `json:"site,omitempty"`
 	RechargeOrderID  *uuid.UUID       `json:"recharge_order_id,omitempty"`
-	CreatedAt        time.Time        `json:"created_at"`
+	// Office credit or correction (all absent on other rows): kind
+	// OFFICE_CREDIT or OFFICE_CORRECTION, the reason, the internal staff
+	// note, who did it and the dispute it answers.
+	WalletAdjustmentID *uuid.UUID `json:"wallet_adjustment_id,omitempty"`
+	Kind               string     `json:"kind,omitempty"`
+	ReasonCategory     string     `json:"reason_category,omitempty"`
+	ReasonLabel        string     `json:"reason_label,omitempty"`
+	Note               string     `json:"note,omitempty"`
+	CreatedByUserID    *uuid.UUID `json:"created_by_user_id,omitempty"`
+	CreatedByName      string     `json:"created_by_name,omitempty"`
+	SupportTicketID    *uuid.UUID `json:"support_ticket_id,omitempty"`
+	CreatedAt          time.Time  `json:"created_at"`
 }
 
 // WalletTransactionListResponse is the paginated list of wallet transaction views.

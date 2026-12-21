@@ -8768,6 +8768,11 @@ func walletTransactionViews(ctx context.Context, database *gorm.DB, cpoID uuid.U
 			RoamingBookingID: tx.RoamingBookingID,
 		})
 	}
+	if database != nil {
+		if err := attachOfficeWalletActions(ctx, database, cpoID, rows, views); err != nil {
+			return nil, err
+		}
+	}
 	if database != nil && len(refs) > 0 {
 		sites, err := walletsite.Tags(database.WithContext(ctx), cpoID, refs)
 		if err != nil {
@@ -8781,6 +8786,55 @@ func walletTransactionViews(ctx context.Context, database *gorm.DB, cpoID uuid.U
 		}
 	}
 	return views, nil
+}
+
+// attachOfficeWalletActions fills the office credit/correction fields of
+// the rows that are office actions (views[i] belongs to rows[i]).
+func attachOfficeWalletActions(ctx context.Context, database *gorm.DB, cpoID uuid.UUID, rows []WalletTransactionDetail, views []WalletTransactionView) error {
+	ids := make([]uuid.UUID, 0)
+	for _, row := range rows {
+		if row.WalletAdjustmentID != nil {
+			ids = append(ids, *row.WalletAdjustmentID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	type officeAction struct {
+		models.WalletAdjustment
+		CreatedByName string `gorm:"column:created_by_name"`
+	}
+	var actions []officeAction
+	if err := database.WithContext(ctx).Table("wallet_adjustments").
+		Select("wallet_adjustments.*, users.full_name AS created_by_name").
+		Joins("JOIN users ON users.id = wallet_adjustments.created_by_user_id").
+		Where("wallet_adjustments.cpo_id = ? AND wallet_adjustments.id IN ?", cpoID, ids).
+		Scan(&actions).Error; err != nil {
+		return fmt.Errorf("load office wallet actions: %w", err)
+	}
+	byID := make(map[uuid.UUID]officeAction, len(actions))
+	for _, action := range actions {
+		byID[action.ID] = action
+	}
+	for i, row := range rows {
+		if row.WalletAdjustmentID == nil {
+			continue
+		}
+		action, ok := byID[*row.WalletAdjustmentID]
+		if !ok {
+			continue
+		}
+		createdBy := action.CreatedByUserID
+		views[i].WalletAdjustmentID = row.WalletAdjustmentID
+		views[i].Kind = constants.WalletRowKind(action.Action)
+		views[i].ReasonCategory = action.ReasonCategory
+		views[i].ReasonLabel = constants.WalletAdjustmentReasonLabel(action.ReasonCategory)
+		views[i].Note = action.Note
+		views[i].CreatedByUserID = &createdBy
+		views[i].CreatedByName = action.CreatedByName
+		views[i].SupportTicketID = action.SupportTicketID
+	}
+	return nil
 }
 
 // GetHubAnalytics returns aggregate analytics plus the full charger list (with connectors and live data) for a specific hub.

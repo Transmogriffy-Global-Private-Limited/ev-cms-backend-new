@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/constants"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/models"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/walletsite"
 	"github.com/google/uuid"
@@ -35,9 +36,13 @@ type CustomerWalletTransactionView struct {
 	RoamingBookingID *uuid.UUID `json:"roaming_booking_id,omitempty"`
 	// Site says where the money was spent (hub, CoW van at a fixed spot,
 	// CoW van booking); absent on top-ups and other rows with no site.
-	Site      *walletsite.Site `json:"site,omitempty"`
-	Status    string           `json:"status"`
-	CreatedAt time.Time        `json:"created_at"`
+	Site *walletsite.Site `json:"site,omitempty"`
+	// Kind is OFFICE_CREDIT or OFFICE_CORRECTION on a row made by the
+	// operator's office, with the reason's label; absent on other rows.
+	Kind        string    `json:"kind,omitempty"`
+	ReasonLabel string    `json:"reason_label,omitempty"`
+	Status      string    `json:"status"`
+	CreatedAt   time.Time `json:"created_at"`
 }
 
 type CustomerWalletTransactionQuery struct {
@@ -109,13 +114,25 @@ func (service *Service) ListCustomerWalletTransactions(ctx context.Context, prin
 	if err != nil {
 		return CustomerWalletTransactionListResponse{}, err
 	}
+	office, err := officeWalletActions(service.database.WithContext(ctx), principal.CPOID, records)
+	if err != nil {
+		return CustomerWalletTransactionListResponse{}, err
+	}
 	transactions := make([]CustomerWalletTransactionView, 0, len(records))
 	for _, record := range records {
 		var site *walletsite.Site
 		if tag, ok := sites[record.ID]; ok {
 			site = &tag
 		}
+		var kind, label string
+		if record.WalletAdjustmentID != nil {
+			if action, ok := office[*record.WalletAdjustmentID]; ok {
+				kind, label = constants.WalletRowKind(action.Action), constants.WalletAdjustmentReasonLabel(action.ReasonCategory)
+			}
+		}
 		transactions = append(transactions, CustomerWalletTransactionView{
+			Kind:             kind,
+			ReasonLabel:      label,
 			ID:               record.ID,
 			Amount:           record.Amount.StringFixed(2),
 			TransactionType:  string(record.TransactionType),
@@ -138,6 +155,29 @@ func (service *Service) ListCustomerWalletTransactions(ctx context.Context, prin
 		response.NextBeforeID = &last.ID
 	}
 	return response, nil
+}
+
+// officeWalletActions loads the office actions behind the listed rows (the
+// staff note is never read here).
+func officeWalletActions(database *gorm.DB, cpoID uuid.UUID, records []models.WalletTransaction) (map[uuid.UUID]models.WalletAdjustment, error) {
+	ids := make([]uuid.UUID, 0)
+	for _, record := range records {
+		if record.WalletAdjustmentID != nil {
+			ids = append(ids, *record.WalletAdjustmentID)
+		}
+	}
+	result := make(map[uuid.UUID]models.WalletAdjustment, len(ids))
+	if len(ids) == 0 {
+		return result, nil
+	}
+	var rows []models.WalletAdjustment
+	if err := database.Select("id", "action", "reason_category").Where("cpo_id = ? AND id IN ?", cpoID, ids).Find(&rows).Error; err != nil {
+		return nil, fmt.Errorf("load office wallet actions: %w", err)
+	}
+	for _, row := range rows {
+		result[row.ID] = row
+	}
+	return result, nil
 }
 
 func validateCustomerWalletTransactionQuery(query *CustomerWalletTransactionQuery) error {

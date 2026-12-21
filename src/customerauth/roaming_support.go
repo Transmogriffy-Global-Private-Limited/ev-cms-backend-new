@@ -90,3 +90,10 @@ func BookingMoney(tx *gorm.DB, cpoID, customerID, walletID uuid.UUID, lock bool)
 	}
 	return available, nil
 }
+
+// OutstandingWalletHolds is the money held on a wallet now: charging start
+// holds (HELD, RECONCILING) plus van booking holds (HELD). Office wallet
+// corrections may not take it away.
+func OutstandingWalletHolds(tx *gorm.DB, walletID uuid.UUID) (decimal.Decimal, error) {
+	return outstandingWalletHolds(tx, walletID)
+}

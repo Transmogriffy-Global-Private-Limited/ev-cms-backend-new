@@ -28,8 +28,10 @@ func TestCatalogueRowsAreComplete(t *testing.T) {
 				t.Fatalf("%s: Driver types start with driver.", name)
 			}
 		case AudienceOffice, AudienceCustomer:
-			if !strings.HasPrefix(name, "cow.") {
-				t.Fatalf("%s: office and customer CoW types start with cow.", name)
+			// Customer account and wallet types (not CoW) start with customer.
+			account := kind.Audience == AudienceCustomer && !strings.HasPrefix(kind.ResourceType, "COW_") && strings.HasPrefix(name, "customer.")
+			if !strings.HasPrefix(name, "cow.") && !account {
+				t.Fatalf("%s: office and customer CoW types start with cow., customer account types with customer.", name)
 			}
 		default:
 			t.Fatalf("%s: unknown audience %q", name, kind.Audience)
