@@ -136,6 +136,7 @@ Current event types:
 | `cow.booking_fault_closed`, `cow.van_moved_early` | `COW_BOOKING` | staff-only: a booking closed on the operator's side after charging; the van left the place before "cable stowed" (`booking_id`, `status`) |
 | `driver.booking_assignment` | `COW_BOOKING` | one Driver: the office moved the Driver's accepted booking to another van or cancelled it (`booking_id`, `offer_id`) |
 | `cow.booking_office_cancelled` | `COW_BOOKING` | the booking's customer: the operator cancelled the booking (`booking_id`, `status`, `version`) |
+| `customer.inbox_message` | `CUSTOMER_INBOX_MESSAGE` | the message's customer: a new inbox message was saved (`message_type`); read `GET /api/v1/app/inbox` for the text and `unread_count` |
 
 On the Driver stream, a Driver message meant as a push message
 (`driver.duty_ended`, `driver.duty_ending_soon`, `driver.account_*`,

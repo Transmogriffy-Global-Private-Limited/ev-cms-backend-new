@@ -304,6 +304,15 @@ means no diagnostic evidence is retained, not a session error.
   `before_id` from `next_before` and `next_before_id` for more); show the
   Zone, van, times, `end_reason`, km and `charges` / `energy_wh`. There is no
   money and no customer detail on a past job.
+- Customer inbox: `GET /api/v1/app/inbox` lists saved messages, 20 a page,
+  newest first (send `before` and `before_id` from `next_before` and
+  `next_before_id` for more), each with `title`, `body`, `message_type`,
+  `resource_type` / `resource_id` (open the booking or support ticket),
+  `created_at` and `read_at` (null while unread). Show `unread_count` as the
+  badge. `POST /api/v1/app/inbox/{message_id}/read` when a message is opened,
+  `POST /api/v1/app/inbox/read-all` for "mark all read". On the live feed
+  event `customer.inbox_message`, refresh the list or badge. Messages cannot
+  be deleted.
 - CoW Driver app sign-in: there is no signup and no application screen; CPO
   staff create the Driver. First sign-in (and every forgotten password):
   `POST /api/v1/driver/auth/password/forgot` `{email}` (always 202, no

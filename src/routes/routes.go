@@ -2,6 +2,7 @@ package routes
 
 import (
 	"context"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/inbox"
 	"io"
 	"net/http"
 	"time"
@@ -213,6 +214,14 @@ func RegisterRoamingRoutes(router *gin.Engine, customerAuthService *customerauth
 	if driverAuthService != nil {
 		roaming.RegisterDriverRoutes(router.Group("/api/v1/driver"), driverAuthService, roamingService)
 	}
+}
+
+// RegisterInboxRoutes mounts the customer inbox under /api/v1/app/inbox.
+func RegisterInboxRoutes(router *gin.Engine, customerAuthService *customerauth.Service, inboxService *inbox.Service) {
+	if router == nil || customerAuthService == nil || inboxService == nil {
+		return
+	}
+	inbox.RegisterCustomerRoutes(router.Group("/api/v1/app"), customerAuthService, inboxService)
 }
 
 // RegisterCPORoamingRoutes mounts the CPO staff van booking office routes

@@ -88,6 +88,31 @@ type Notice struct {
 type Publisher struct {
 	events *operationalrealtime.Service
 	on     func(Part) bool
+	inbox  InboxSaver
+}
+
+// InboxMessage is the saved copy of a customer message that has a title and
+// line (the customer inbox, src/inbox).
+type InboxMessage struct {
+	CPOID        uuid.UUID
+	CustomerID   uuid.UUID
+	Type         string
+	Title        string
+	Body         string
+	ResourceType string
+	ResourceID   string
+}
+
+// InboxSaver saves a customer message in the caller's transaction.
+type InboxSaver interface {
+	SaveInbox(tx *gorm.DB, message InboxMessage) error
+}
+
+// WithInbox makes every published customer message that has a title and
+// line also land in the customer's inbox, in the same transaction.
+func (publisher *Publisher) WithInbox(inbox InboxSaver) *Publisher {
+	publisher.inbox = inbox
+	return publisher
 }
 
 func New(events *operationalrealtime.Service) *Publisher {
@@ -129,11 +154,18 @@ func (publisher *Publisher) Publish(tx *gorm.DB, notice Notice) error {
 	if kind.Audience == AudienceDriver && notice.DriverID == nil {
 		return fmt.Errorf("notify: %s needs a Driver", notice.Type)
 	}
-	_, err := publisher.events.Emit(tx, operationalrealtime.Input{
+	if _, err := publisher.events.Emit(tx, operationalrealtime.Input{
 		CPOID: notice.CPOID, CustomerID: notice.CustomerID, DriverID: notice.DriverID,
 		Type: notice.Type, ResourceType: kind.ResourceType, ResourceID: notice.ResourceID, Data: notice.Data,
-	})
-	return err
+	}); err != nil {
+		return err
+	}
+	if publisher.inbox == nil || kind.Audience != AudienceCustomer || kind.Text == nil || notice.CustomerID == nil {
+		return nil
+	}
+	title, body := kind.Text(notice.Data)
+	return publisher.inbox.SaveInbox(tx, InboxMessage{CPOID: notice.CPOID, CustomerID: *notice.CustomerID, Type: notice.Type,
+		Title: title, Body: body, ResourceType: kind.ResourceType, ResourceID: notice.ResourceID})
 }
 
 // DriverTypes lists the Driver message types whose whole path is on, sorted.

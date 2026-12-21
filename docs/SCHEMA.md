@@ -159,6 +159,7 @@ Migration files:
 | `AuditLog` | `audit_logs`; `cpo_id` is nullable for platform events |
 | CMS HAL charging consumer | `charging_start_intents`, `wallet_holds`, `hal_command_records`, `hal_fact_receipts`, `hal_charger_mappings`, `hal_charger_runtime`, `hal_connector_runtime`, and scheduler-only `charging_reconciliation_cursors` |
 | Charger status history (uptime) | `charger_connection_history` (one row per real change of a charger's online, offline or unknown state) and `connector_status_history` (one row per real change of a connector's OCPP status); written by the HAL fact projection in the transaction that advances `hal_charger_runtime` / `hal_connector_runtime`; a repeat of the same status is not stored; rows go with their charger or connector on delete |
+| Customer inbox | `customer_inbox_messages` (one saved message for one customer: type, fixed title and line, optional resource, `read_at`); tenant-composite key to the customer, removed with the customer; kept with no delete |
 | Durable operational notification | `operational_events`, scoped to a CPO and optionally a customer or a CoW Driver |
 
 ## Important Data Corrections
@@ -264,6 +265,9 @@ Migration files:
   nothing twice; foreign keys are tenant-composite and cascade on charger or
   connector delete. The down migration refuses once any history exists,
   because history cannot be rebuilt.
+- Migration `000108` adds `customer_inbox_messages`, keyed
+  `(cpo_id, customer_id)` to `customers`, with a page index and a partial
+  unread index. The down migration refuses once any message exists.
 
 ## Migration Behavior
 

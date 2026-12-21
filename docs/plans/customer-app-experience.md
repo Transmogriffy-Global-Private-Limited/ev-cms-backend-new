@@ -408,10 +408,12 @@ evidence.
 
 ## Slice 9 — Customer Notifications and Realtime Refinement
 
-After durable session and billing events exist, add CPO-scoped customer inbox
-notifications and optional realtime invalidations for session, wallet, and
-receipt changes. Define event IDs, replay, reconnect, authorization, retention,
-and REST snapshot recovery before adding a socket.
+Built (migration `000108`): the saved customer inbox, `GET
+/api/v1/app/inbox` plus mark-read routes, filled with van booking messages and
+support staff replies and status changes, with the `customer.inbox_message`
+live badge event on the existing customer feed. Remaining: optional realtime
+invalidations for wallet and receipt changes, on the existing feed's event
+IDs, replay and REST recovery rules.
 
 ## Deferred Account Features
 

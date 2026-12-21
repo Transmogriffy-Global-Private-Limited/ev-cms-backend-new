@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/notify"
 	"net/http"
 	"strings"
 	"time"
@@ -26,10 +27,18 @@ type Service struct {
 	outbox         *cmsmail.Outbox
 	platformEvents *platformops.Service
 	frontend       config.FrontendLinks
+	inbox          notify.InboxSaver
 }
 
 func NewService(database *gorm.DB) *Service {
 	return &Service{database: database, now: func() time.Time { return time.Now().UTC() }}
+}
+
+// WithInbox makes staff replies and status changes on a customer ticket also
+// land in the customer's inbox (src/inbox), in the same transaction.
+func (service *Service) WithInbox(inbox notify.InboxSaver) *Service {
+	service.inbox = inbox
+	return service
 }
 
 func (service *Service) WithNotificationDelivery(outbox *cmsmail.Outbox, platformEvents *platformops.Service, frontend config.FrontendLinks) *Service {

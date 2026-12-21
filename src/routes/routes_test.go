@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/inbox"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -493,6 +494,7 @@ func newCredentialRouteTestRouterWithLog(
 	roamingService := roaming.NewService(nil, nil, customerAuthService, config.Roaming{})
 	RegisterRoamingRoutes(router, customerAuthService, driverAuthService, roamingService)
 	RegisterCPORoamingRoutes(router, authService, roamingService)
+	RegisterInboxRoutes(router, customerAuthService, inbox.NewService(nil))
 	return router
 }
 

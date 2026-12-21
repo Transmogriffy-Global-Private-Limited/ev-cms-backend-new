@@ -3,6 +3,7 @@ package support
 import (
 	"context"
 	"fmt"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/notify"
 	"strings"
 	"time"
 
@@ -304,6 +305,9 @@ func (s *Service) customerReply(ctx context.Context, cpoID, customerID, userID u
 			}
 		}
 		if asCPO {
+			if err := s.saveCustomerInbox(tx, cpoID, t.CustomerID, id, InboxTicketReply, "Support replied", "New reply on: "+t.Subject); err != nil {
+				return err
+			}
 			return s.notifyCustomerCPO(tx, id, "CUSTOMER_CPO_SUPPORT_TICKET_REPLY", false, now)
 		}
 		return s.notifyCustomerCPO(tx, id, "CUSTOMER_CPO_SUPPORT_TICKET_REPLY", true, now)
@@ -328,10 +332,12 @@ func (s *Service) SetCPOCustomerStatus(ctx context.Context, p auth.Principal, id
 	now := s.now()
 	err := s.database.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var t struct {
-			ID     uuid.UUID
-			Status string
+			ID         uuid.UUID
+			Status     string
+			CustomerID uuid.UUID
+			Subject    string
 		}
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Table("support_tickets").Select("id,status").Where("id=? AND cpo_id=? AND channel=?", id, *p.CPOID, customerCPOChannel).Scan(&t).Error; err != nil {
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Table("support_tickets").Select("id,status,customer_id,subject").Where("id=? AND cpo_id=? AND channel=?", id, *p.CPOID, customerCPOChannel).Scan(&t).Error; err != nil {
 			return err
 		}
 		if t.ID == uuid.Nil {
@@ -353,12 +359,45 @@ func (s *Service) SetCPOCustomerStatus(ctx context.Context, p auth.Principal, id
 		if err := tx.Exec(`INSERT INTO support_ticket_events (id,ticket_id,event_type,actor_scope,actor_user_id,previous_status,next_status,reason,created_at) VALUES (?,?,'STATUS_CHANGED','CPO',?,?,?,?,?)`, uuid.New(), id, p.UserID, t.Status, status, r.Reason, now).Error; err != nil {
 			return err
 		}
+		if err := s.saveCustomerInbox(tx, *p.CPOID, t.CustomerID, id, InboxTicketStatus, ticketStatusTitle(status), t.Subject); err != nil {
+			return err
+		}
 		return s.notifyCustomerCPO(tx, id, "CUSTOMER_CPO_SUPPORT_TICKET_STATUS_CHANGED", false, now)
 	})
 	if err != nil {
 		return CustomerTicketView{}, err
 	}
 	return s.GetCPOCustomer(ctx, p, id)
+}
+
+// Inbox message types for customer tickets (resource SUPPORT_TICKET).
+const (
+	InboxTicketReply  = "support.ticket_reply"
+	InboxTicketStatus = "support.ticket_status_changed"
+)
+
+// saveCustomerInbox puts a staff reply or status change in the customer's
+// inbox. The text is fixed wording plus the customer's own subject, never
+// what staff typed.
+func (s *Service) saveCustomerInbox(tx *gorm.DB, cpoID, customerID, ticketID uuid.UUID, messageType, title, body string) error {
+	if s.inbox == nil {
+		return nil
+	}
+	return s.inbox.SaveInbox(tx, notify.InboxMessage{CPOID: cpoID, CustomerID: customerID, Type: messageType, Title: title, Body: body,
+		ResourceType: "SUPPORT_TICKET", ResourceID: ticketID.String()})
+}
+
+func ticketStatusTitle(status string) string {
+	switch status {
+	case "IN_PROGRESS":
+		return "Support is working on it"
+	case "RESOLVED":
+		return "Ticket resolved"
+	case "CLOSED":
+		return "Ticket closed"
+	default:
+		return "Ticket reopened"
+	}
 }
 
 // notifyCustomerCPO persists only bounded metadata in the encrypted mail outbox.

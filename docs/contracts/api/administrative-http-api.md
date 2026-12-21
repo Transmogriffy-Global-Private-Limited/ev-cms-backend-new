@@ -41,6 +41,18 @@ bounded idempotency key. Customer views contain only CUSTOMER/CPO author scope;
 CPO views may contain the minimal owning customer identity. Mail intents are
 transactional encrypted outbox records and never contain the message body.
 
+Customer inbox (migration `000108`): `GET /api/v1/app/inbox` (20 a page,
+newest first, `before`/`before_id` cursor, with `unread_count`), `POST
+/api/v1/app/inbox/{message_id}/read` and `POST /api/v1/app/inbox/read-all`,
+customer `Bearer` + matching `X-CPO-App-ID`, owner-only (another customer's
+message is `404 message_not_found`). Messages are written by the backend in
+the same transaction as the change they describe: each User App message that
+has a push copy (see `realtime/operational-events.md`), and a CPO staff reply
+or status change on the customer's support ticket. They carry fixed English
+wording and never staff-typed text, money or addresses. They are kept; there
+is no delete. Each new message also emits `customer.inbox_message` to that
+customer's feed so the app can refresh its badge.
+
 ## CMS HAL Operational Projections
 
 Live operational REST snapshots are derived solely from committed CMS HAL
@@ -4073,7 +4085,7 @@ the final absent-score segment. `created_at` uses the legacy `before` pair;
 CoW is a CMS-only module (migrations `000080` to `000093`, `000096`, `000100` and `000102` to `000106`). It is off by
 default for every CPO and is switched on by Platform. The detail of every
 operation is in its CoW contract and in the canonical OpenAPI; this section
-only maps the surface. The canonical OpenAPI has 399 operations in total.
+only maps the surface. The canonical OpenAPI has 402 operations in total.
 
 | Plane | Operations | Contracts |
 |---|---|---|

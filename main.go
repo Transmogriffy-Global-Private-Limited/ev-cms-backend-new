@@ -22,6 +22,7 @@ import (
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/driverdocs"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/driverduty"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/halops"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/inbox"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/integrations"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/invoice"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/liveops"
@@ -128,6 +129,8 @@ func run() error {
 	platformService.WithHALFactRequeuer(halOperations)
 	liveOperations := liveops.New(gormDB, cfg.HAL)
 	operationalEvents := operationalrealtime.New(gormDB, cfg.Platform)
+	inboxWriter := inbox.NewWriter(operationalEvents)
+	supportService.WithInbox(inboxWriter)
 	platformService.WithExpectedWorkers([]platformops.WorkerSpec{
 		{Name: "platform-maintenance", InstanceKey: platformMaintenanceInstanceKey, Required: true, Enabled: true},
 		{Name: "hal-reconciler", InstanceKey: halReconcilerInstanceKey, Required: true, Enabled: halOperations.Available()},
@@ -294,7 +297,8 @@ func run() error {
 		cfg.LogLevel == config.LogLevelDebug,
 		superadminService,
 	)
-	notifier := notify.New(operationalEvents)
+	notifier := notify.New(operationalEvents).WithInbox(inboxWriter)
+	routes.RegisterInboxRoutes(httpRouter, customerAuthService, inbox.NewService(gormDB))
 	dutyService := driverduty.NewService(gormDB).WithNotifier(notifier)
 	if len(cfg.DriverDocuments.Key) > 0 {
 		documentStore, err := driverdocs.NewDocumentStore(cfg.DriverDocuments.StorageRoot, cfg.DriverDocuments.KeyID, cfg.DriverDocuments.Key)

@@ -65,6 +65,15 @@ SMTP failure after commit is retried by the outbox and does not roll back the
 ticket. Payloads contain CPO name, subject, status, time, and a configured
 navigation URL, never the message body.
 
+A CPO reply or status change also saves one message in the customer's inbox
+(`GET /api/v1/app/inbox`), in the same transaction: `support.ticket_reply`
+("Support replied", "New reply on: <subject>") or
+`support.ticket_status_changed` ("Support is working on it", "Ticket
+resolved", "Ticket closed" or "Ticket reopened"), with `resource_type`
+`SUPPORT_TICKET` and the ticket ID. The staff reply text and status reason
+never go in the inbox. A repeated reply key or repeated status adds nothing;
+the customer's own actions add nothing.
+
 After an ambiguous mutation response, refetch ticket detail and retry only with
 the same idempotency key. After reconnect, REST list/detail is authoritative;
 there is no customer-support SSE. Invalid UUID/cursor/input returns 400;

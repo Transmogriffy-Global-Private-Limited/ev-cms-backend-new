@@ -127,8 +127,8 @@ the smallest change that keeps existing behaviour working.
    reconciliation, Driver job view, schedules, mode policy, reports,
    notifications, incidents, Driver compensation reporting.
 3. Customer app remaining slices (`plans/customer-app-experience.md`):
-   customer access credentials (RFID/idTag) and group policy, customer inbox
-   notifications.
+   customer access credentials (RFID/idTag) and group policy (the customer
+   inbox is built, `WI-20261221-basics`).
 4. SuperAdmin control plane remaining slice (`plans/superadmin-control-plane.md`):
    residue, recovery, concurrency and operational verification.
 
