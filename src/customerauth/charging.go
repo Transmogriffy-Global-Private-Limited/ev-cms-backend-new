@@ -552,6 +552,11 @@ func (service *Service) admitChargingStart(ctx context.Context, principal Princi
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&wallet, "id = ? AND cpo_id = ? AND customer_id = ?", principal.Wallet.ID, principal.CPOID, principal.CustomerID).Error; err != nil {
 			return err
 		}
+		// A block or account delete takes this wallet lock before it changes
+		// the status: re-read it now that the lock is ours.
+		if err := requireActiveCustomerUnderLock(tx, principal.CPOID, principal.CustomerID); err != nil {
+			return err
+		}
 		if booking != nil {
 			// The booking start: the booking itself (locked) decides.
 			if err := booking.Admit(tx); err != nil {

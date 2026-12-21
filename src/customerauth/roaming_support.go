@@ -47,6 +47,8 @@ func ChargingSessionAlreadyOpen() *APIError { return chargingSessionAlreadyOpen(
 // CPO minimum balance, or with nothing usable, it is zero. With lock, the
 // wallet row and then the CPO wallet policy row are locked FOR UPDATE, in the
 // start path's order, so a start and a booking cannot both spend the money.
+// With lock, a customer who is no longer ACTIVE is refused (403
+// customer_not_active).
 func BookingMoney(tx *gorm.DB, cpoID, customerID, walletID uuid.UUID, lock bool) (decimal.Decimal, error) {
 	query := tx
 	if lock {
@@ -55,6 +57,13 @@ func BookingMoney(tx *gorm.DB, cpoID, customerID, walletID uuid.UUID, lock bool)
 	var wallet models.Wallet
 	if err := query.First(&wallet, "id = ? AND cpo_id = ? AND customer_id = ?", walletID, cpoID, customerID).Error; err != nil {
 		return decimal.Zero, fmt.Errorf("load wallet: %w", err)
+	}
+	if lock {
+		// A block or account delete takes this wallet lock before it changes
+		// the status (403 customer_not_active once it has).
+		if err := requireActiveCustomerUnderLock(tx, cpoID, customerID); err != nil {
+			return decimal.Zero, err
+		}
 	}
 	settings := models.Settings{CPOID: cpoID}
 	settingsQuery := tx

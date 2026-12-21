@@ -39,11 +39,14 @@ type CustomerStatus string
 const (
 	CustomerStatusActive  CustomerStatus = "ACTIVE"
 	CustomerStatusBlocked CustomerStatus = "BLOCKED"
+	// CustomerStatusDeleted is final: the customer deleted their account and
+	// its personal details were erased (000110).
+	CustomerStatusDeleted CustomerStatus = "DELETED"
 )
 
 func (status CustomerStatus) Valid() bool {
 	switch status {
-	case CustomerStatusActive, CustomerStatusBlocked:
+	case CustomerStatusActive, CustomerStatusBlocked, CustomerStatusDeleted:
 		return true
 	default:
 		return false

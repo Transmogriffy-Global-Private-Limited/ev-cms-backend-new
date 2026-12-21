@@ -14,7 +14,7 @@ func TestStatusValidation(t *testing.T) {
 	if !MembershipStatusRevoked.Valid() || MembershipStatus("PENDING").Valid() {
 		t.Fatal("unexpected membership status validation result")
 	}
-	if !CustomerStatusBlocked.Valid() || CustomerStatus("SUSPENDED").Valid() {
+	if !CustomerStatusBlocked.Valid() || !CustomerStatusDeleted.Valid() || CustomerStatus("SUSPENDED").Valid() {
 		t.Fatal("unexpected customer status validation result")
 	}
 	if !ChargerStatusSuspended.Valid() || ChargerStatus("BROKEN").Valid() {

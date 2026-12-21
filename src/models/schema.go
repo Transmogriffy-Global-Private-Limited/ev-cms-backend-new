@@ -175,27 +175,34 @@ type UserGroup struct {
 // Customer is a CPO-local app-user account. It owns its credentials and must
 // never share authentication state with a global administrative User.
 type Customer struct {
-	ID                  uuid.UUID                 `gorm:"type:uuid;primaryKey;default:gen_random_uuid()" json:"id"`
-	CPOID               uuid.UUID                 `gorm:"type:uuid;not null;index" json:"cpo_id"`
-	CPO                 CPO                       `gorm:"foreignKey:CPOID;constraint:OnUpdate:CASCADE,OnDelete:RESTRICT" json:"cpo,omitempty"`
-	Email               string                    `gorm:"type:varchar(320);not null" json:"email"`
-	PasswordHash        string                    `gorm:"type:varchar(255);not null" json:"-"`
-	FullName            string                    `gorm:"type:varchar(255);not null" json:"full_name"`
-	Phone               *string                   `gorm:"type:varchar(32)" json:"phone,omitempty"`
-	IsVerified          bool                      `gorm:"not null;default:false" json:"is_verified"`
-	FailedLoginAttempts int                       `gorm:"not null;default:0" json:"-"`
-	LockedUntil         *time.Time                `gorm:"type:timestamptz" json:"-"`
-	PasswordChangedAt   time.Time                 `gorm:"type:timestamptz;not null" json:"password_changed_at"`
-	LastLoginAt         *time.Time                `gorm:"type:timestamptz" json:"last_login_at,omitempty"`
-	UserGroupID         *uuid.UUID                `gorm:"type:uuid;index" json:"user_group_id,omitempty"`
-	UserGroup           *UserGroup                `gorm:"foreignKey:UserGroupID;constraint:OnUpdate:CASCADE,OnDelete:RESTRICT" json:"user_group,omitempty"`
-	Status              constants.CustomerStatus  `gorm:"type:varchar(20);not null;default:'ACTIVE'" json:"status"`
-	Wallet              *Wallet                   `gorm:"foreignKey:CustomerID" json:"wallet,omitempty"`
-	FavoriteHubs        []CustomerFavoriteHub     `gorm:"foreignKey:CustomerID" json:"favorite_hubs,omitempty"`
-	FavoriteChargers    []CustomerFavoriteCharger `gorm:"foreignKey:CustomerID" json:"favorite_chargers,omitempty"`
-	CreatedAt           time.Time                 `gorm:"not null" json:"created_at"`
-	UpdatedAt           time.Time                 `gorm:"not null" json:"updated_at"`
-	Ratings             []CustomerRating          `gorm:"foreignKey:CustomerID" json:"ratings,omitempty"`
+	ID                  uuid.UUID                `gorm:"type:uuid;primaryKey;default:gen_random_uuid()" json:"id"`
+	CPOID               uuid.UUID                `gorm:"type:uuid;not null;index" json:"cpo_id"`
+	CPO                 CPO                      `gorm:"foreignKey:CPOID;constraint:OnUpdate:CASCADE,OnDelete:RESTRICT" json:"cpo,omitempty"`
+	Email               string                   `gorm:"type:varchar(320);not null" json:"email"`
+	PasswordHash        string                   `gorm:"type:varchar(255);not null" json:"-"`
+	FullName            string                   `gorm:"type:varchar(255);not null" json:"full_name"`
+	Phone               *string                  `gorm:"type:varchar(32)" json:"phone,omitempty"`
+	IsVerified          bool                     `gorm:"not null;default:false" json:"is_verified"`
+	FailedLoginAttempts int                      `gorm:"not null;default:0" json:"-"`
+	LockedUntil         *time.Time               `gorm:"type:timestamptz" json:"-"`
+	PasswordChangedAt   time.Time                `gorm:"type:timestamptz;not null" json:"password_changed_at"`
+	LastLoginAt         *time.Time               `gorm:"type:timestamptz" json:"last_login_at,omitempty"`
+	UserGroupID         *uuid.UUID               `gorm:"type:uuid;index" json:"user_group_id,omitempty"`
+	UserGroup           *UserGroup               `gorm:"foreignKey:UserGroupID;constraint:OnUpdate:CASCADE,OnDelete:RESTRICT" json:"user_group,omitempty"`
+	Status              constants.CustomerStatus `gorm:"type:varchar(20);not null;default:'ACTIVE'" json:"status"`
+	// DeletedAt is set exactly when Status is DELETED (000110). It is a plain
+	// time, not a GORM soft-delete marker: deleted customers stay readable.
+	DeletedAt *time.Time `gorm:"type:timestamptz" json:"-"`
+	// The current block (000110), set only while Status is BLOCKED.
+	BlockedReason    *string                   `gorm:"type:varchar(500)" json:"-"`
+	BlockedAt        *time.Time                `gorm:"type:timestamptz" json:"-"`
+	BlockedByUserID  *uuid.UUID                `gorm:"type:uuid" json:"-"`
+	Wallet           *Wallet                   `gorm:"foreignKey:CustomerID" json:"wallet,omitempty"`
+	FavoriteHubs     []CustomerFavoriteHub     `gorm:"foreignKey:CustomerID" json:"favorite_hubs,omitempty"`
+	FavoriteChargers []CustomerFavoriteCharger `gorm:"foreignKey:CustomerID" json:"favorite_chargers,omitempty"`
+	CreatedAt        time.Time                 `gorm:"not null" json:"created_at"`
+	UpdatedAt        time.Time                 `gorm:"not null" json:"updated_at"`
+	Ratings          []CustomerRating          `gorm:"foreignKey:CustomerID" json:"ratings,omitempty"`
 }
 
 type Hub struct {
@@ -693,15 +700,17 @@ type WalletTransaction struct {
 	Session         *ChargingSession `gorm:"foreignKey:SessionID;constraint:OnUpdate:CASCADE,OnDelete:RESTRICT" json:"session,omitempty"`
 	RechargeOrderID *uuid.UUID       `gorm:"type:uuid;index" json:"recharge_order_id,omitempty"`
 	// RoamingBookingID: a CoW van booking's debit (000105).
-	RoamingBookingID *uuid.UUID                      `gorm:"type:uuid" json:"roaming_booking_id,omitempty"`
-	RechargeOrder    *WalletRechargeOrder            `gorm:"foreignKey:RechargeOrderID;constraint:OnUpdate:CASCADE,OnDelete:RESTRICT" json:"recharge_order,omitempty"`
-	Amount           decimal.Decimal                 `gorm:"type:numeric(14,2);not null" json:"amount"`
-	TransactionType  constants.WalletTransactionType `gorm:"type:varchar(20);not null" json:"transaction_type"`
-	Description      string                          `gorm:"type:varchar(255);not null;default:''" json:"description"`
-	IdempotencyKey   *string                         `gorm:"type:varchar(100)" json:"idempotency_key,omitempty"`
-	Status           constants.FinancialStatus       `gorm:"type:varchar(20);not null;default:'PENDING'" json:"status"`
-	CreatedAt        time.Time                       `gorm:"not null" json:"created_at"`
-	UpdatedAt        time.Time                       `gorm:"not null" json:"updated_at"`
+	RoamingBookingID *uuid.UUID `gorm:"type:uuid" json:"roaming_booking_id,omitempty"`
+	// WalletAdjustmentID: an office credit or correction (000110).
+	WalletAdjustmentID *uuid.UUID                      `gorm:"type:uuid" json:"wallet_adjustment_id,omitempty"`
+	RechargeOrder      *WalletRechargeOrder            `gorm:"foreignKey:RechargeOrderID;constraint:OnUpdate:CASCADE,OnDelete:RESTRICT" json:"recharge_order,omitempty"`
+	Amount             decimal.Decimal                 `gorm:"type:numeric(14,2);not null" json:"amount"`
+	TransactionType    constants.WalletTransactionType `gorm:"type:varchar(20);not null" json:"transaction_type"`
+	Description        string                          `gorm:"type:varchar(255);not null;default:''" json:"description"`
+	IdempotencyKey     *string                         `gorm:"type:varchar(100)" json:"idempotency_key,omitempty"`
+	Status             constants.FinancialStatus       `gorm:"type:varchar(20);not null;default:'PENDING'" json:"status"`
+	CreatedAt          time.Time                       `gorm:"not null" json:"created_at"`
+	UpdatedAt          time.Time                       `gorm:"not null" json:"updated_at"`
 }
 
 type Payment struct {
