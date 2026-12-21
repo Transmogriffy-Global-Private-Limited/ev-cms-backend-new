@@ -14,6 +14,7 @@ import (
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cowpricing"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cpo"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/customerauth"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/customerblock"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/driverauth"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/driverduty"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/halops"
@@ -24,6 +25,7 @@ import (
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/subscriptions"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/superadmin"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/support"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/walletadjust"
 	"github.com/gin-gonic/gin"
 )
 
@@ -231,4 +233,12 @@ func RegisterCPORoamingRoutes(router *gin.Engine, authService *auth.Service, roa
 		return
 	}
 	roaming.RegisterCPORoutes(router.Group("/api/v1/cpo/cow/roaming"), authService, roamingService)
+}
+
+func RegisterCPOCustomerAccountRoutes(router *gin.Engine, authService *auth.Service, wallets *walletadjust.Service, blocks *customerblock.Service) {
+	if router == nil || authService == nil || wallets == nil || blocks == nil {
+		return
+	}
+	walletadjust.RegisterCPORoutes(router.Group("/api/v1/cpo"), authService, wallets)
+	customerblock.RegisterCPORoutes(router.Group("/api/v1/cpo"), authService, blocks)
 }

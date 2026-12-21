@@ -90,22 +90,28 @@ Customer accounts and office wallet actions (migration `000110`):
 - A charge start and a van booking (create, pick again) re-read the
   customer's status after locking the wallet and refuse with `403
   customer_not_active` if the account was blocked or deleted meanwhile.
-- Office engines for the CPO routes (routes not registered yet):
-  `walletadjust.Service.Adjust` (permission `wallets.adjust`) adds money
-  (`CREDIT_OFFICE`) or corrects the balance (`CORRECTION`, CREDIT or DEBIT)
-  with a reason category, a 5-500 character staff note, an optional dispute of
-  the same customer and an `Idempotency-Key`; a DEBIT may not take usable
-  money (balance minus held money) below zero (`409
-  correction_exceeds_available`). It writes one COMPLETED wallet row and one
-  `wallet_adjustments` row, audit `CUSTOMER_WALLET_ADJUSTED`, and tells the
-  customer (`customer.wallet_adjusted`, saved to the inbox).
-  `customerblock.Service` Block (permission `customers.block`, reason 5-500
-  characters; refused with `409 customer_has_open_items` and the same
-  `reasons` as the delete, minus the wallet, top-up and dispute ones) ends
-  every sign-in; Unblock returns the account to ACTIVE and tells the customer
-  (`customer.account_unblocked`). Audits `CUSTOMER_BLOCKED` /
-  `CUSTOMER_UNBLOCKED`. Both permissions are Owner and Admin by default and
-  can be granted to other staff by override.
+- Office customer account and wallet routes:
+  - `POST /api/v1/cpo/customers/{customer_id}/wallet-adjustments`
+    (permission `wallets.adjust`, required `Idempotency-Key` header) adds
+    money (`CREDIT_OFFICE`) or corrects the balance (`CORRECTION`, `CREDIT`
+    or `DEBIT`) with a reason category, a 5-500 character staff note, and an
+    optional dispute of the same customer; returns `201` on create and `200`
+    with `replayed: true` on idempotent replay. A DEBIT may not take usable
+    money (balance minus held money) below zero (`409
+    correction_exceeds_available`). Writes one COMPLETED wallet row and one
+    `wallet_adjustments` row, audit `CUSTOMER_WALLET_ADJUSTED`, and tells the
+    customer (`customer.wallet_adjusted`, saved to the inbox).
+  - `POST /api/v1/cpo/customers/{customer_id}/block` (permission
+    `customers.block`, reason 5-500 characters; refused with `409
+    customer_has_open_items` and `error.reasons` containing any of
+    `CHARGING_OPEN`, `BOOKING_OPEN`, `BOOKING_BILL_UNPAID`, `MONEY_HELD`)
+    ends every sign-in and writes audit `CUSTOMER_BLOCKED`.
+  - `POST /api/v1/cpo/customers/{customer_id}/unblock` (permission
+    `customers.block`, no body) returns the account to `ACTIVE`, tells the
+    customer (`customer.account_unblocked`), and writes audit
+    `CUSTOMER_UNBLOCKED`.
+  Both permissions are Owner and Admin by default and can be granted to other
+  staff by override.
 - Wallet rows: the customer wallet list shows `kind` (`OFFICE_CREDIT` or
   `OFFICE_CORRECTION`) and `reason_label` on office rows, never the staff
   note. CPO wallet lists add `wallet_adjustment_id`, `kind`,
