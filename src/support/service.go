@@ -51,6 +51,9 @@ func (service *Service) WithNotificationDelivery(outbox *cmsmail.Outbox, platfor
 type CreateRequest struct {
 	Subject string `json:"subject"`
 	Body    string `json:"body"`
+	// Customer tickets only: a dispute names one item and a reason.
+	Link          *DisputeLink `json:"link,omitempty"`
+	DisputeReason string       `json:"dispute_reason,omitempty"`
 }
 type ReplyRequest struct {
 	Body           string `json:"body"`
@@ -86,6 +89,7 @@ type ListQuery struct {
 	CPOID      *uuid.UUID
 	CustomerID *uuid.UUID
 	Search     string
+	Kind       string
 }
 
 type TicketListPage struct {
@@ -100,7 +104,7 @@ func (service *Service) Create(ctx context.Context, principal auth.Principal, re
 		return TicketView{}, err
 	}
 	request.Subject, request.Body = strings.TrimSpace(request.Subject), strings.TrimSpace(request.Body)
-	if request.Subject == "" || len(request.Subject) > 200 || request.Body == "" || len(request.Body) > 10000 {
+	if request.Link != nil || request.DisputeReason != "" || request.Subject == "" || len(request.Subject) > 200 || request.Body == "" || len(request.Body) > 10000 {
 		return TicketView{}, invalid()
 	}
 	now := service.now()

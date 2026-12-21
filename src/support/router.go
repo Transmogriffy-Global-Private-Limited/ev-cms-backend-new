@@ -126,6 +126,10 @@ func listQuery(c *gin.Context) (ListQuery, error) {
 	query := ListQuery{
 		Status: strings.TrimSpace(c.Query("status")),
 		Search: strings.TrimSpace(c.Query("q")),
+		Kind:   strings.ToUpper(strings.TrimSpace(c.Query("kind"))),
+	}
+	if query.Kind != "" && query.Kind != KindDispute && query.Kind != KindGeneral {
+		return ListQuery{}, &auth.APIError{Status: http.StatusBadRequest, Code: "invalid_kind", Message: "Kind must be DISPUTE or GENERAL."}
 	}
 	if raw := strings.TrimSpace(c.Query("limit")); raw != "" {
 		limit, err := strconv.Atoi(raw)
@@ -165,6 +169,11 @@ func listQuery(c *gin.Context) (ListQuery, error) {
 	return normalizeListQuery(query)
 }
 func write(c *gin.Context, status int, v any, e error) {
+	var open *DisputeOpenError
+	if errors.As(e, &open) {
+		c.JSON(http.StatusConflict, disputeOpenBody(open))
+		return
+	}
 	if e != nil {
 		a, ok := e.(*auth.APIError)
 		if ok {

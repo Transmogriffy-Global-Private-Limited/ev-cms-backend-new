@@ -1,6 +1,7 @@
 package support
 
 import (
+	"errors"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/auth"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/customerauth"
 	cmsmiddleware "github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/middleware"
@@ -122,6 +123,11 @@ func customerDecode(c *gin.Context, v any) bool {
 func customerWrite(c *gin.Context, status int, v any, e error) {
 	if e == nil {
 		c.JSON(status, v)
+		return
+	}
+	var open *DisputeOpenError
+	if errors.As(e, &open) {
+		c.JSON(http.StatusConflict, disputeOpenBody(open))
 		return
 	}
 	if api, ok := e.(*auth.APIError); ok {

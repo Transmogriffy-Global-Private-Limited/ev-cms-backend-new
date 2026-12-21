@@ -2,6 +2,7 @@ package support
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/notify"
 	"strings"
@@ -43,27 +44,51 @@ type CustomerEventView struct {
 	ActorUserID    *uuid.UUID `json:"actor_user_id,omitempty"`
 }
 type CustomerTicketView struct {
-	ID         uuid.UUID             `json:"id"`
-	CPOID      uuid.UUID             `json:"cpo_id"`
-	CustomerID uuid.UUID             `json:"customer_id"`
-	Subject    string                `json:"subject"`
-	Status     string                `json:"status"`
-	ClosedAt   *time.Time            `json:"closed_at,omitempty"`
-	CreatedAt  time.Time             `json:"created_at"`
-	UpdatedAt  time.Time             `json:"updated_at"`
-	Customer   *CustomerIdentityView `json:"customer,omitempty" gorm:"-"`
-	Messages   []CustomerMessageView `json:"messages" gorm:"-"`
-	Events     []CustomerEventView   `json:"events" gorm:"-"`
+	ID                  uuid.UUID             `json:"id"`
+	CPOID               uuid.UUID             `json:"cpo_id"`
+	CustomerID          uuid.UUID             `json:"customer_id"`
+	Subject             string                `json:"subject"`
+	Status              string                `json:"status"`
+	Kind                string                `json:"kind" gorm:"-"`
+	DisputeReason       *string               `json:"dispute_reason,omitempty"`
+	Link                *DisputeLink          `json:"link,omitempty" gorm:"-"`
+	ChargingSessionID   *uuid.UUID            `json:"-"`
+	RoamingBookingID    *uuid.UUID            `json:"-"`
+	WalletTransactionID *uuid.UUID            `json:"-"`
+	ClosedAt            *time.Time            `json:"closed_at,omitempty"`
+	CreatedAt           time.Time             `json:"created_at"`
+	UpdatedAt           time.Time             `json:"updated_at"`
+	Customer            *CustomerIdentityView `json:"customer,omitempty" gorm:"-"`
+	Messages            []CustomerMessageView `json:"messages" gorm:"-"`
+	Events              []CustomerEventView   `json:"events" gorm:"-"`
 }
 type CustomerTicketSummary struct {
-	ID         uuid.UUID             `json:"id"`
-	CustomerID uuid.UUID             `json:"customer_id,omitempty"`
-	Subject    string                `json:"subject"`
-	Status     string                `json:"status"`
-	UpdatedAt  time.Time             `json:"updated_at"`
-	CreatedAt  time.Time             `json:"created_at"`
-	Customer   *CustomerIdentityView `json:"customer,omitempty" gorm:"-"`
+	ID                  uuid.UUID             `json:"id"`
+	CustomerID          uuid.UUID             `json:"customer_id,omitempty"`
+	Subject             string                `json:"subject"`
+	Status              string                `json:"status"`
+	Kind                string                `json:"kind" gorm:"-"`
+	DisputeReason       *string               `json:"dispute_reason,omitempty"`
+	Link                *DisputeLink          `json:"link,omitempty" gorm:"-"`
+	ChargingSessionID   *uuid.UUID            `json:"-"`
+	RoamingBookingID    *uuid.UUID            `json:"-"`
+	WalletTransactionID *uuid.UUID            `json:"-"`
+	UpdatedAt           time.Time             `json:"updated_at"`
+	CreatedAt           time.Time             `json:"created_at"`
+	Customer            *CustomerIdentityView `json:"customer,omitempty" gorm:"-"`
 }
+
+// fillDispute sets kind and link from the stored link columns.
+func fillDispute(kind *string, link **DisputeLink, reason *string, session, booking, wallet *uuid.UUID) {
+	*link = disputeLinkColumns{DisputeReason: reason, ChargingSessionID: session, RoamingBookingID: booking, WalletTransactionID: wallet}.link()
+	*kind = KindGeneral
+	if *link != nil {
+		*kind = KindDispute
+	}
+}
+
+const disputeSelect = ",support_tickets.dispute_reason,support_tickets.charging_session_id,support_tickets.roaming_booking_id,support_tickets.wallet_transaction_id"
+
 type CustomerTicketPage struct {
 	Tickets      []CustomerTicketSummary `json:"tickets"`
 	NextBefore   *time.Time              `json:"next_before,omitempty"`
@@ -90,12 +115,29 @@ func (s *Service) CreateCustomer(ctx context.Context, p customerauth.Principal, 
 	if err := validCustomerRequest(r); err != nil {
 		return CustomerTicketView{}, err
 	}
+	dispute, err := normalizeDispute(r)
+	if err != nil {
+		return CustomerTicketView{}, err
+	}
+	link := dispute.link()
 	r.Subject = strings.TrimSpace(r.Subject)
 	r.Body = strings.TrimSpace(r.Body)
 	now := s.now()
 	id := uuid.New()
-	err := s.database.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Exec(`INSERT INTO support_tickets (id,cpo_id,channel,customer_id,subject,status,created_at,updated_at) VALUES (?,?, 'CUSTOMER_CPO', ?,?,'OPEN',?,?)`, id, p.CPOID, p.CustomerID, r.Subject, now, now).Error; err != nil {
+	err = s.database.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if link != nil {
+			if err := requireOwnItem(tx, p.CPOID, p.CustomerID, *link); err != nil {
+				return err
+			}
+			open, err := openDisputeOn(tx, *link, uuid.Nil)
+			if err != nil {
+				return err
+			}
+			if open != uuid.Nil {
+				return &DisputeOpenError{TicketID: open}
+			}
+		}
+		if err := tx.Exec(`INSERT INTO support_tickets (id,cpo_id,channel,customer_id,subject,status,dispute_reason,charging_session_id,roaming_booking_id,wallet_transaction_id,created_at,updated_at) VALUES (?,?, 'CUSTOMER_CPO', ?,?,'OPEN',?,?,?,?,?,?)`, id, p.CPOID, p.CustomerID, r.Subject, dispute.DisputeReason, dispute.ChargingSessionID, dispute.RoamingBookingID, dispute.WalletTransactionID, now, now).Error; err != nil {
 			return err
 		}
 		if err := tx.Exec(`INSERT INTO support_ticket_messages (id,ticket_id,author_customer_id,author_scope,body,created_at) VALUES (?,?,?,'CUSTOMER',?,?)`, uuid.New(), id, p.CustomerID, r.Body, now).Error; err != nil {
@@ -106,6 +148,14 @@ func (s *Service) CreateCustomer(ctx context.Context, p customerauth.Principal, 
 		}
 		return s.notifyCustomerCPO(tx, id, "CUSTOMER_CPO_SUPPORT_TICKET_CREATED", true, now)
 	})
+	if link != nil && isOpenDisputeViolation(err) {
+		return CustomerTicketView{}, s.disputeRaceError(ctx, *link, uuid.Nil)
+	}
+	var apiErr *auth.APIError
+	var openErr *DisputeOpenError
+	if errors.As(err, &apiErr) || errors.As(err, &openErr) {
+		return CustomerTicketView{}, err
+	}
 	if err != nil {
 		return CustomerTicketView{}, fmt.Errorf("create customer support ticket: %w", err)
 	}
@@ -127,7 +177,7 @@ func (s *Service) listCustomerTickets(ctx context.Context, cpoID uuid.UUID, cust
 	if q, err = normalizeListQuery(q); err != nil {
 		return CustomerTicketPage{}, err
 	}
-	query := s.database.WithContext(ctx).Table("support_tickets").Select("support_tickets.id,support_tickets.customer_id,support_tickets.subject,support_tickets.status,support_tickets.created_at,support_tickets.updated_at, customers.full_name AS customer_full_name, customers.email AS customer_email").Joins("JOIN customers ON customers.id=support_tickets.customer_id AND customers.cpo_id=support_tickets.cpo_id").Where("support_tickets.cpo_id=? AND support_tickets.channel=?", cpoID, customerCPOChannel).Order("support_tickets.updated_at DESC,support_tickets.id DESC").Limit(q.Limit + 1)
+	query := s.database.WithContext(ctx).Table("support_tickets").Select("support_tickets.id,support_tickets.customer_id,support_tickets.subject,support_tickets.status,support_tickets.created_at,support_tickets.updated_at"+disputeSelect+", customers.full_name AS customer_full_name, customers.email AS customer_email").Joins("JOIN customers ON customers.id=support_tickets.customer_id AND customers.cpo_id=support_tickets.cpo_id").Where("support_tickets.cpo_id=? AND support_tickets.channel=?", cpoID, customerCPOChannel).Order("support_tickets.updated_at DESC,support_tickets.id DESC").Limit(q.Limit + 1)
 	if customerID != nil {
 		query = query.Where("support_tickets.customer_id=?", *customerID)
 	} else if q.CustomerID != nil {
@@ -135,6 +185,12 @@ func (s *Service) listCustomerTickets(ctx context.Context, cpoID uuid.UUID, cust
 	}
 	if q.Status != "" {
 		query = query.Where("support_tickets.status=?", q.Status)
+	}
+	switch q.Kind {
+	case KindDispute:
+		query = query.Where("support_tickets.dispute_reason IS NOT NULL")
+	case KindGeneral:
+		query = query.Where("support_tickets.dispute_reason IS NULL")
 	}
 	if q.Search != "" {
 		v := "%" + q.Search + "%"
@@ -153,6 +209,7 @@ func (s *Service) listCustomerTickets(ctx context.Context, cpoID uuid.UUID, cust
 	}
 	page := CustomerTicketPage{Tickets: make([]CustomerTicketSummary, 0, len(rows))}
 	for _, row := range rows {
+		fillDispute(&row.Kind, &row.Link, row.DisputeReason, row.ChargingSessionID, row.RoamingBookingID, row.WalletTransactionID)
 		if includeCustomer {
 			row.Customer = &CustomerIdentityView{ID: row.CustomerID, FullName: row.CustomerFullName, Email: row.CustomerEmail}
 		}
@@ -181,7 +238,7 @@ func (s *Service) GetCPOCustomer(ctx context.Context, p auth.Principal, id uuid.
 }
 func (s *Service) customerTicket(ctx context.Context, id uuid.UUID, cpoID, customerID *uuid.UUID, includeCustomer, includeStaffIdentity bool) (CustomerTicketView, error) {
 	var v CustomerTicketView
-	q := s.database.WithContext(ctx).Table("support_tickets").Select("support_tickets.id,support_tickets.cpo_id,support_tickets.customer_id,support_tickets.subject,support_tickets.status,support_tickets.closed_at,support_tickets.created_at,support_tickets.updated_at").Where("support_tickets.id=? AND support_tickets.channel=?", id, customerCPOChannel)
+	q := s.database.WithContext(ctx).Table("support_tickets").Select("support_tickets.id,support_tickets.cpo_id,support_tickets.customer_id,support_tickets.subject,support_tickets.status,support_tickets.closed_at,support_tickets.created_at,support_tickets.updated_at"+disputeSelect).Where("support_tickets.id=? AND support_tickets.channel=?", id, customerCPOChannel)
 	if cpoID != nil {
 		q = q.Where("support_tickets.cpo_id=?", *cpoID)
 	}
@@ -194,6 +251,7 @@ func (s *Service) customerTicket(ctx context.Context, id uuid.UUID, cpoID, custo
 	if v.ID == uuid.Nil {
 		return CustomerTicketView{}, notFound()
 	}
+	fillDispute(&v.Kind, &v.Link, v.DisputeReason, v.ChargingSessionID, v.RoamingBookingID, v.WalletTransactionID)
 	if includeCustomer {
 		var x CustomerIdentityView
 		if err := s.database.WithContext(ctx).Table("customers").Select("id,full_name,email").Where("id=? AND cpo_id=?", v.CustomerID, v.CPOID).Scan(&x).Error; err != nil {
@@ -292,6 +350,9 @@ func (s *Service) customerReply(ctx context.Context, cpoID, customerID, userID u
 			}
 		}
 		if next != t.Status {
+			if err := refuseSecondOpenDispute(tx, id); err != nil {
+				return err
+			}
 			if err := tx.Exec("UPDATE support_tickets SET status=?,closed_at=NULL,updated_at=? WHERE id=?", next, now, id).Error; err != nil {
 				return err
 			}
@@ -312,6 +373,11 @@ func (s *Service) customerReply(ctx context.Context, cpoID, customerID, userID u
 		}
 		return s.notifyCustomerCPO(tx, id, "CUSTOMER_CPO_SUPPORT_TICKET_REPLY", true, now)
 	})
+	if isOpenDisputeViolation(err) {
+		if link := s.ticketLink(ctx, id); link != nil {
+			return CustomerTicketView{}, s.disputeRaceError(ctx, *link, id)
+		}
+	}
 	if err != nil {
 		return CustomerTicketView{}, err
 	}
@@ -349,6 +415,11 @@ func (s *Service) SetCPOCustomerStatus(ctx context.Context, p auth.Principal, id
 		if !validTransition(t.Status, status) {
 			return invalidTransition()
 		}
+		if status == "OPEN" || status == "IN_PROGRESS" {
+			if err := refuseSecondOpenDispute(tx, id); err != nil {
+				return err
+			}
+		}
 		var closed any = nil
 		if status == "CLOSED" {
 			closed = now
@@ -364,6 +435,11 @@ func (s *Service) SetCPOCustomerStatus(ctx context.Context, p auth.Principal, id
 		}
 		return s.notifyCustomerCPO(tx, id, "CUSTOMER_CPO_SUPPORT_TICKET_STATUS_CHANGED", false, now)
 	})
+	if isOpenDisputeViolation(err) {
+		if link := s.ticketLink(ctx, id); link != nil {
+			return CustomerTicketView{}, s.disputeRaceError(ctx, *link, id)
+		}
+	}
 	if err != nil {
 		return CustomerTicketView{}, err
 	}

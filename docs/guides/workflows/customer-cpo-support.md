@@ -22,8 +22,18 @@ User App routes are `GET`/`POST /api/v1/app/support/tickets`, `GET
 /api/v1/cpo/customer-support/tickets/{ticket_id}/replies`, and `PATCH
 /api/v1/cpo/customer-support/tickets/{ticket_id}/status`.
 
-Creation accepts only `{ "subject", "body" }`; both values are trimmed,
-nonblank, and limited to 200 and 10,000 characters. Replies require the same
+Creation accepts `{ "subject", "body" }`; both values are trimmed,
+nonblank, and limited to 200 and 10,000 characters. A dispute also sends
+`link` `{type, id}` and `dispute_reason` (both or neither, else
+`invalid_dispute`): `type` is `CHARGING_SESSION`, `ROAMING_BOOKING` or
+`WALLET_TRANSACTION` and the item must be the customer's own in this CPO
+(`dispute_item_not_found` otherwise); reasons are `CHARGED_TWICE`,
+`WRONG_AMOUNT`, `FAILED_BUT_BILLED`, `REFUND_NOT_RECEIVED` and `OTHER`. One
+dispute per item may be `OPEN` or `IN_PROGRESS` at a time; a second, or a
+reply or status change that would reopen an older one while a newer one is
+open, is 409 `dispute_already_open` with `open_ticket_id`, and nothing is
+saved. Once resolved or closed, a new dispute about the item is allowed.
+There is no time limit and no separate dispute mail. Replies require the same
 body validation plus a 1-120 character `idempotency_key`. Reuse that key after
 an ambiguous response: the locked ticket/event uniqueness boundary returns the
 already-current ticket without another message, event, or outbox intent.
@@ -51,7 +61,10 @@ not expose customer password, session, credential, phone, or wallet data.
 
 Lists are SQL-filtered before `LIMIT`, ordered `updated_at DESC, id DESC`, with
 default 20 and maximum 100. `before` and `before_id` are a required pair.
-Supported CPO filters are `status`, `customer_id`, and `q`; `q` matches ticket
+Every view and summary carries `kind` (`GENERAL` or `DISPUTE`); a dispute
+also carries `dispute_reason` and `link`. Both customer and CPO lists accept
+`kind=DISPUTE|GENERAL` (other values are 400 `invalid_kind`).
+Supported CPO filters are `status`, `customer_id`, `kind`, and `q`; `q` matches ticket
 ID, subject, customer name, or email only inside the authorized CPO. Queue rows
 never contain message bodies.
 

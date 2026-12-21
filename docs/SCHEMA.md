@@ -159,6 +159,7 @@ Migration files:
 | `AuditLog` | `audit_logs`; `cpo_id` is nullable for platform events |
 | CMS HAL charging consumer | `charging_start_intents`, `wallet_holds`, `hal_command_records`, `hal_fact_receipts`, `hal_charger_mappings`, `hal_charger_runtime`, `hal_connector_runtime`, and scheduler-only `charging_reconciliation_cursors` |
 | Charger status history (uptime) | `charger_connection_history` (one row per real change of a charger's online, offline or unknown state) and `connector_status_history` (one row per real change of a connector's OCPP status); written by the HAL fact projection in the transaction that advances `hal_charger_runtime` / `hal_connector_runtime`; a repeat of the same status is not stored; rows go with their charger or connector on delete |
+| Disputes | `support_tickets.dispute_reason` plus one of `charging_session_id`, `roaming_booking_id`, `wallet_transaction_id` on a customer ticket; session and booking keys include `(cpo_id, customer_id)`, so only the customer's own item fits; one open (`OPEN`/`IN_PROGRESS`) dispute per item by partial unique index |
 | Customer inbox | `customer_inbox_messages` (one saved message for one customer: type, fixed title and line, optional resource, `read_at`); tenant-composite key to the customer, removed with the customer; kept with no delete |
 | Durable operational notification | `operational_events`, scoped to a CPO and optionally a customer or a CoW Driver |
 
@@ -268,6 +269,13 @@ Migration files:
 - Migration `000108` adds `customer_inbox_messages`, keyed
   `(cpo_id, customer_id)` to `customers`, with a page index and a partial
   unread index. The down migration refuses once any message exists.
+- Migration `000109` adds the dispute columns to `support_tickets`: a reason
+  CHECK, a CHECK that a reason comes with exactly one link (customer tickets
+  only) and none without, composite foreign keys to `charging_sessions` and
+  `cow_roaming_bookings` `(cpo_id, customer_id, id)` and to
+  `wallet_transactions` `(cpo_id, id)` (the wallet owner is checked by the
+  service), and three partial unique indexes for one open dispute per item.
+  The down migration refuses once any dispute exists.
 
 ## Migration Behavior
 

@@ -2440,15 +2440,23 @@ paths:
       operationId: listCustomerSupportTickets
       summary: List the authenticated customer's support tickets
       security: [{BearerAuth: [], CPOAppID: []}]
-      parameters: [{$ref: "#/components/parameters/SupportListLimit"}, {$ref: "#/components/parameters/SupportListBefore"}, {$ref: "#/components/parameters/SupportListBeforeID"}, {$ref: "#/components/parameters/SupportListStatus"}]
+      parameters: [{$ref: "#/components/parameters/SupportListLimit"}, {$ref: "#/components/parameters/SupportListBefore"}, {$ref: "#/components/parameters/SupportListBeforeID"}, {$ref: "#/components/parameters/SupportListStatus"}, {$ref: "#/components/parameters/SupportListKind"}]
       responses: {"200": {description: Bounded customer ticket summaries., content: {application/json: {schema: {$ref: "#/components/schemas/CustomerSupportTicketPage"}}}}}
     post:
       tags: [User App]
       operationId: createCustomerSupportTicket
       summary: Create a support ticket for the authenticated customer
+      description: |
+        A plain ticket sends `subject` and `body`. A dispute also sends `link` (one of the customer's own charging sessions, van bookings or wallet rows) and `dispute_reason`; both or neither.
+
+        Why it is needed: the customer can complain about one exact charge, booking or wallet row, and staff see which one on the same ticket screens.
       security: [{BearerAuth: [], CPOAppID: []}]
-      requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/CreateSupportTicketRequest"}}}}
-      responses: {"201": {description: Created customer support ticket., content: {application/json: {schema: {$ref: "#/components/schemas/CustomerSupportTicket"}}}}}
+      requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/CreateCustomerSupportTicketRequest"}}}}
+      responses:
+        "201": {description: Created customer support ticket., content: {application/json: {schema: {$ref: "#/components/schemas/CustomerSupportTicket"}}}}
+        "400": {description: "`invalid_request` or `invalid_dispute` (link without reason, reason without link, unknown type or reason)", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "404": {description: "`dispute_item_not_found` (not this customer's item)", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "409": {description: "`dispute_already_open`: a dispute about this item is open; `open_ticket_id` names it", content: {application/json: {schema: {$ref: "#/components/schemas/SupportDisputeOpenError"}}}}
   /api/v1/app/support/tickets/{ticket_id}:
     get:
       tags: [User App]
@@ -2461,6 +2469,7 @@ paths:
     post:
       tags: [User App]
       operationId: replyToCustomerSupportTicket
+      description: A reply to a RESOLVED or CLOSED ticket reopens it. A dispute is not reopened while another dispute about the same item is open; the reply is then refused with 409 `dispute_already_open` and nothing is saved.
       summary: Reply to one owned customer support ticket
       security: [{BearerAuth: [], CPOAppID: []}]
       parameters: [{$ref: "#/components/parameters/SupportTicketID"}]
@@ -2523,7 +2532,7 @@ paths:
       operationId: listCPOCustomerSupportTickets
       summary: List customer-to-CPO support tickets
       security: [{BearerAuth: [], CPOAppID: []}]
-      parameters: [{$ref: "#/components/parameters/SupportListLimit"}, {$ref: "#/components/parameters/SupportListBefore"}, {$ref: "#/components/parameters/SupportListBeforeID"}, {$ref: "#/components/parameters/SupportListStatus"}, {$ref: "#/components/parameters/SupportListSearch"}, {name: customer_id, in: query, schema: {type: string, format: uuid}}]
+      parameters: [{$ref: "#/components/parameters/SupportListLimit"}, {$ref: "#/components/parameters/SupportListBefore"}, {$ref: "#/components/parameters/SupportListBeforeID"}, {$ref: "#/components/parameters/SupportListStatus"}, {$ref: "#/components/parameters/SupportListSearch"}, {name: customer_id, in: query, schema: {type: string, format: uuid}}, {$ref: "#/components/parameters/SupportListKind"}]
       responses: {"200": {description: Bounded customer support ticket summaries., content: {application/json: {schema: {$ref: "#/components/schemas/CPOCustomerSupportTicketPage"}}}}}
   /api/v1/cpo/customer-support/tickets/{ticket_id}:
     get:
@@ -2546,6 +2555,7 @@ paths:
     patch:
       tags: [CPO Operations - Account & Notifications]
       operationId: updateCPOCustomerSupportTicketStatus
+      description: Reopening a dispute while another dispute about the same item is open is refused with 409 `dispute_already_open` (`open_ticket_id` names the open one).
       summary: Change customer support ticket status
       security: [{BearerAuth: [], CPOAppID: []}]
       parameters: [{$ref: "#/components/parameters/SupportTicketID"}]
@@ -11195,6 +11205,11 @@ components:
       name: status
       in: query
       schema: {$ref: "#/components/schemas/SupportTicketStatus"}
+    SupportListKind:
+      name: kind
+      in: query
+      description: Customer tickets only. DISPUTE lists disputes, GENERAL the rest; anything else is 400 `invalid_kind`.
+      schema: {$ref: "#/components/schemas/SupportTicketKind"}
     SupportListCPOID:
       name: cpo_id
       in: query
@@ -14422,13 +14437,16 @@ components:
     CustomerSupportTicket:
       type: object
       additionalProperties: false
-      required: [id, cpo_id, customer_id, subject, status, created_at, updated_at, messages, events]
+      required: [id, cpo_id, customer_id, subject, status, kind, created_at, updated_at, messages, events]
       properties:
         id: {type: string, format: uuid}
         cpo_id: {type: string, format: uuid}
         customer_id: {type: string, format: uuid}
         subject: {type: string}
         status: {$ref: "#/components/schemas/SupportTicketStatus"}
+        kind: {$ref: "#/components/schemas/SupportTicketKind"}
+        dispute_reason: {allOf: [{$ref: "#/components/schemas/SupportDisputeReason"}], description: Set only on a dispute.}
+        link: {$ref: "#/components/schemas/SupportDisputeLink"}
         closed_at: {type: string, format: date-time, nullable: true}
         created_at: {type: string, format: date-time}
         updated_at: {type: string, format: date-time}
@@ -14454,18 +14472,21 @@ components:
     CustomerSupportTicketSummary:
       type: object
       additionalProperties: false
-      required: [id, customer_id, subject, status, created_at, updated_at]
+      required: [id, customer_id, subject, status, kind, created_at, updated_at]
       properties:
         id: {type: string, format: uuid}
         customer_id: {type: string, format: uuid}
         subject: {type: string}
         status: {$ref: "#/components/schemas/SupportTicketStatus"}
+        kind: {$ref: "#/components/schemas/SupportTicketKind"}
+        dispute_reason: {allOf: [{$ref: "#/components/schemas/SupportDisputeReason"}], description: Set only on a dispute.}
+        link: {$ref: "#/components/schemas/SupportDisputeLink"}
         created_at: {type: string, format: date-time}
         updated_at: {type: string, format: date-time}
     CPOCustomerSupportTicket:
       type: object
       additionalProperties: false
-      required: [id, cpo_id, customer_id, customer, subject, status, created_at, updated_at, messages, events]
+      required: [id, cpo_id, customer_id, customer, subject, status, kind, created_at, updated_at, messages, events]
       properties:
         id: {type: string, format: uuid}
         cpo_id: {type: string, format: uuid}
@@ -14473,6 +14494,9 @@ components:
         customer: {$ref: "#/components/schemas/CustomerSupportCustomer"}
         subject: {type: string}
         status: {$ref: "#/components/schemas/SupportTicketStatus"}
+        kind: {$ref: "#/components/schemas/SupportTicketKind"}
+        dispute_reason: {allOf: [{$ref: "#/components/schemas/SupportDisputeReason"}], description: Set only on a dispute.}
+        link: {$ref: "#/components/schemas/SupportDisputeLink"}
         closed_at: {type: string, format: date-time, nullable: true}
         created_at: {type: string, format: date-time}
         updated_at: {type: string, format: date-time}
@@ -14488,13 +14512,16 @@ components:
           items:
             type: object
             additionalProperties: false
-            required: [id, customer_id, customer, subject, status, created_at, updated_at]
+            required: [id, customer_id, customer, subject, status, kind, created_at, updated_at]
             properties:
               id: {type: string, format: uuid}
               customer_id: {type: string, format: uuid}
               customer: {$ref: "#/components/schemas/CustomerSupportCustomer"}
               subject: {type: string}
               status: {$ref: "#/components/schemas/SupportTicketStatus"}
+              kind: {$ref: "#/components/schemas/SupportTicketKind"}
+              dispute_reason: {allOf: [{$ref: "#/components/schemas/SupportDisputeReason"}], description: Set only on a dispute.}
+              link: {$ref: "#/components/schemas/SupportDisputeLink"}
               created_at: {type: string, format: date-time}
               updated_at: {type: string, format: date-time}
         next_before: {type: string, format: date-time, nullable: true}
@@ -14610,6 +14637,43 @@ components:
       properties:
         subject: {type: string, minLength: 1, maxLength: 200, description: Trimmed text; whitespace-only input is invalid.}
         body: {type: string, minLength: 1, maxLength: 10000, description: Trimmed text; whitespace-only input is invalid.}
+    CreateCustomerSupportTicketRequest:
+      type: object
+      additionalProperties: false
+      required: [subject, body]
+      properties:
+        subject: {type: string, minLength: 1, maxLength: 200, description: Trimmed text; whitespace-only input is invalid.}
+        body: {type: string, minLength: 1, maxLength: 10000, description: Trimmed text; whitespace-only input is invalid.}
+        link: {$ref: "#/components/schemas/SupportDisputeLink"}
+        dispute_reason: {$ref: "#/components/schemas/SupportDisputeReason"}
+    SupportTicketKind:
+      type: string
+      enum: [GENERAL, DISPUTE]
+      description: DISPUTE when the ticket names one item (`link`) with a `dispute_reason`.
+    SupportDisputeReason:
+      type: string
+      enum: [CHARGED_TWICE, WRONG_AMOUNT, FAILED_BUT_BILLED, REFUND_NOT_RECEIVED, OTHER]
+    SupportDisputeLink:
+      type: object
+      additionalProperties: false
+      required: [type, id]
+      description: The disputed item. It must be the customer's own; only one dispute per item can be open (OPEN or IN_PROGRESS) at a time.
+      properties:
+        type: {type: string, enum: [CHARGING_SESSION, ROAMING_BOOKING, WALLET_TRANSACTION]}
+        id: {type: string, format: uuid}
+    SupportDisputeOpenError:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          type: object
+          additionalProperties: false
+          required: [code, message, open_ticket_id]
+          properties:
+            code: {type: string, enum: [dispute_already_open]}
+            message: {type: string}
+            open_ticket_id: {type: string, format: uuid, description: The open dispute about the same item.}
     SupportReplyRequest:
       type: object
       required: [body, idempotency_key]

@@ -304,6 +304,14 @@ means no diagnostic evidence is retained, not a session error.
   `before_id` from `next_before` and `next_before_id` for more); show the
   Zone, van, times, `end_reason`, km and `charges` / `energy_wh`. There is no
   money and no customer detail on a past job.
+- Customer disputes: on a charge, van booking or wallet row, offer "Report a
+  problem": `POST /api/v1/app/support/tickets` with `subject`, `body`,
+  `link` `{type: CHARGING_SESSION | ROAMING_BOOKING | WALLET_TRANSACTION, id}`
+  and `dispute_reason` (`CHARGED_TWICE`, `WRONG_AMOUNT`, `FAILED_BUT_BILLED`,
+  `REFUND_NOT_RECEIVED`, `OTHER`). On 409 `dispute_already_open`, open the
+  ticket named by `error.open_ticket_id` instead. Tickets show `kind` and,
+  for a dispute, `link`; filter with `kind=DISPUTE`. Staff screens (CPO
+  portal) get the same fields on the existing customer ticket routes.
 - Customer inbox: `GET /api/v1/app/inbox` lists saved messages, 20 a page,
   newest first (send `before` and `before_id` from `next_before` and
   `next_before_id` for more), each with `title`, `body`, `message_type`,

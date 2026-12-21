@@ -120,12 +120,12 @@ func TestSupportListQueryParsesCursorAndFilters(t *testing.T) {
 	customerID := uuid.New()
 	recorder := httptest.NewRecorder()
 	context, _ := gin.CreateTestContext(recorder)
-	context.Request = httptest.NewRequest(http.MethodGet, "/?limit=25&before="+before+"&before_id="+id.String()+"&status=in_progress&cpo_id="+cpoID.String()+"&customer_id="+customerID.String()+"&q=charger", nil)
+	context.Request = httptest.NewRequest(http.MethodGet, "/?limit=25&before="+before+"&before_id="+id.String()+"&status=in_progress&cpo_id="+cpoID.String()+"&customer_id="+customerID.String()+"&q=charger&kind=dispute", nil)
 	query, err := listQuery(context)
 	if err != nil {
 		t.Fatalf("listQuery: %v", err)
 	}
-	if query.Limit != 25 || query.Before == nil || query.BeforeID == nil || query.Status != "IN_PROGRESS" || query.CPOID == nil || query.CustomerID == nil || query.Search != "charger" {
+	if query.Limit != 25 || query.Before == nil || query.BeforeID == nil || query.Status != "IN_PROGRESS" || query.CPOID == nil || query.CustomerID == nil || query.Search != "charger" || query.Kind != KindDispute {
 		t.Fatalf("parsed query = %#v", query)
 	}
 
@@ -145,6 +145,15 @@ func TestSupportListQueryParsesCursorAndFilters(t *testing.T) {
 	apiError, ok = err.(*auth.APIError)
 	if !ok || apiError.Code != "invalid_customer_id" {
 		t.Fatalf("invalid customer filter = %#v", err)
+	}
+
+	recorder = httptest.NewRecorder()
+	context, _ = gin.CreateTestContext(recorder)
+	context.Request = httptest.NewRequest(http.MethodGet, "/?kind=refund", nil)
+	_, err = listQuery(context)
+	apiError, ok = err.(*auth.APIError)
+	if !ok || apiError.Code != "invalid_kind" {
+		t.Fatalf("invalid kind filter = %#v", err)
 	}
 }
 

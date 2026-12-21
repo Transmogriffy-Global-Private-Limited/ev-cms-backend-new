@@ -103,9 +103,14 @@ type SupportTicket struct {
 	Subject         string     `gorm:"type:varchar(200);not null" json:"subject"`
 	Status          string     `gorm:"type:varchar(20);not null;default:'OPEN';index" json:"status"`
 	CreatedByUserID *uuid.UUID `gorm:"type:uuid" json:"created_by_user_id,omitempty"`
-	ClosedAt        *time.Time `gorm:"type:timestamptz" json:"closed_at,omitempty"`
-	CreatedAt       time.Time  `gorm:"not null" json:"created_at"`
-	UpdatedAt       time.Time  `gorm:"not null" json:"updated_at"`
+	// Dispute link (customer tickets only, migration 000109).
+	DisputeReason       *string    `gorm:"type:varchar(40)" json:"-"`
+	ChargingSessionID   *uuid.UUID `gorm:"type:uuid" json:"-"`
+	RoamingBookingID    *uuid.UUID `gorm:"type:uuid" json:"-"`
+	WalletTransactionID *uuid.UUID `gorm:"type:uuid" json:"-"`
+	ClosedAt            *time.Time `gorm:"type:timestamptz" json:"closed_at,omitempty"`
+	CreatedAt           time.Time  `gorm:"not null" json:"created_at"`
+	UpdatedAt           time.Time  `gorm:"not null" json:"updated_at"`
 }
 
 type SupportTicketMessage struct {

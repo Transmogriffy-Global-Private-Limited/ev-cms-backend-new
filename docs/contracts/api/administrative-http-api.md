@@ -41,6 +41,22 @@ bounded idempotency key. Customer views contain only CUSTOMER/CPO author scope;
 CPO views may contain the minimal owning customer identity. Mail intents are
 transactional encrypted outbox records and never contain the message body.
 
+Disputes (migration `000109`) are customer tickets that name one of the
+customer's own items. The create body may add `link` `{type, id}` (`type`
+`CHARGING_SESSION`, `ROAMING_BOOKING` or `WALLET_TRANSACTION`) and
+`dispute_reason` (`CHARGED_TWICE`, `WRONG_AMOUNT`, `FAILED_BUT_BILLED`,
+`REFUND_NOT_RECEIVED`, `OTHER`); both or neither (`400 invalid_dispute`).
+An item that is not the customer's own in this CPO is `404
+dispute_item_not_found`. Only one dispute per item may be open (`OPEN` or
+`IN_PROGRESS`): a second one, and a reply or staff status change that would
+reopen an older one, is `409 dispute_already_open` with `open_ticket_id` in
+the error. PostgreSQL enforces ownership (tenant-and-customer composite keys)
+and the one-open rule (partial unique indexes). Every customer and CPO ticket
+view and summary carries `kind` (`GENERAL` or `DISPUTE`) and, for a dispute,
+`dispute_reason` and `link`; both customer and CPO lists accept
+`kind=DISPUTE|GENERAL`. Replies, statuses and mail are the same as for any
+ticket. CPO-to-platform tickets refuse dispute fields.
+
 Customer inbox (migration `000108`): `GET /api/v1/app/inbox` (20 a page,
 newest first, `before`/`before_id` cursor, with `unread_count`), `POST
 /api/v1/app/inbox/{message_id}/read` and `POST /api/v1/app/inbox/read-all`,
