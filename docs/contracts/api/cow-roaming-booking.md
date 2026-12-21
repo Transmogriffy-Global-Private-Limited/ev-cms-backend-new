@@ -25,6 +25,7 @@ Booking` and `CoW Driver Van Booking`).
 | `GET /api/v1/app/cow/roaming/bookings` | customer | Booking history with bills, 20 a page. `current` shows only the open booking and `{booking_id}` needs an id the app may not have after a reinstall. |
 | `GET /api/v1/app/cow/roaming/bookings/{booking_id}/invoice` | customer | The booking's invoice PDF. The charging invoice download is keyed by a charge, and a paid booking may have none (no-show, cancel on the way). |
 | `GET /api/v1/driver/roaming/current` | Driver | The Driver's open request and accepted booking: the app rebuilds from it; the Driver stream only pushes changes and is not the source of truth. |
+| `GET /api/v1/driver/roaming/jobs` | Driver | The Driver's past jobs, 20 a page: `current` shows only the open request and job. |
 | `POST /api/v1/driver/roaming/offers/{offer_id}/accept` | Driver | Takes the booking. |
 | `POST /api/v1/driver/roaming/offers/{offer_id}/decline` | Driver | Lets the customer move on before the 2 minutes end; reason optional. |
 | `POST /api/v1/driver/roaming/bookings/{booking_id}/release` | Driver | Gives a booking back any time before charging starts (free for both, no penalty). |
@@ -113,6 +114,22 @@ OpenAPI.
 - Release (before setting off): free; the customer is back at the list.
 - Repeating an accept, decline or release that already happened answers
   `200` with the current view.
+
+### Past jobs
+
+`GET /api/v1/driver/roaming/jobs` lists the bookings this Driver accepted
+that are now over for this Driver, newest offer first, 20 a page
+(`before` + `before_id` from `next_before` + `next_before_id`; one without
+the other is `400 invalid_cursor`). A van row counts when the Driver
+accepted it (`responded_at` set) and it ended (`ENDED` or `CANCELLED`); a
+declined or timed-out offer is not a job, and an accepted row (also after
+the close, until "cable stowed") is the current job. Each job: `job_id` (the
+van row), `booking_id`, `zone` and `van` (`id`, `name` = Zone name or van
+code), `given_by`, `offered_at`, `accepted_at`, `set_off_at`, `arrived_at`,
+`ended_at`, `end_reason` (the van row's), `booking_close_reason` (null while
+the booking is open for another van), `road_km` (quoted, only when
+storable), and `charges` / `energy_wh` counted over the charges made on this
+van's charger. No money, code, customer name, phone or address.
 
 ## Back at the van list, timers and cancel
 

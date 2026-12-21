@@ -10621,6 +10621,26 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {description: "`cow_driver_unavailable` (CoW off, CPO or Driver not ACTIVE) or `cpo_app_id_mismatch`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
         "500": {$ref: "#/components/responses/InternalError"}
+  /api/v1/driver/roaming/jobs:
+    get:
+      tags: [CoW Driver Van Booking]
+      operationId: listDriverRoamingJobs
+      summary: The Driver's past jobs, newest first
+      description: |
+        20 jobs a page. A job is a van booking this Driver accepted that is now over for this Driver: finished and "cable stowed", cancelled after the accept, given back, or moved to another van by the office. Offers the Driver declined or let run out are not jobs; the open job stays on `getDriverRoamingCurrent`. Each job has the Zone and van, when the request came and was accepted, set-off, arrival and end times, `end_reason` (why this Driver's part ended, for example `CABLE_STOWED`, `STOW_TIMEOUT`, `CUSTOMER_CANCELLED`, `OFFICE_REASSIGNED`), `booking_close_reason` (how the booking closed, null while it is still open for another van), the quoted road km (only when the maps provider allows storing it) and the charges made on this van with their energy. No money and nothing about the customer. For the next page send `before` and `before_id` from `next_before` and `next_before_id`.
+
+        Why it is needed: `getDriverRoamingCurrent` shows only the open request and job; this is the Driver's record of work done.
+      security: [{BearerAuth: []}]
+      parameters:
+        - {$ref: "#/components/parameters/CPOAppIDHeader"}
+        - {name: before, in: query, schema: {type: string, format: date-time}}
+        - {name: before_id, in: query, schema: {type: string, format: uuid}}
+      responses:
+        "200": {description: One page of past jobs, content: {application/json: {schema: {$ref: "#/components/schemas/CoWDriverRoamingJobs"}}}}
+        "400": {description: "`invalid_cursor` (send before and before_id together)", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {description: "`cow_driver_unavailable` (CoW off, CPO or Driver not ACTIVE) or `cpo_app_id_mismatch`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
   /api/v1/driver/roaming/offers/{offer_id}/accept:
     post:
       tags: [CoW Driver Van Booking]
@@ -16444,6 +16464,39 @@ components:
         has_more: {type: boolean}
         next_before: {type: string, format: date-time, nullable: true}
         next_before_id: {type: string, format: uuid, nullable: true}
+    CoWDriverRoamingJobs:
+      type: object
+      required: [items, has_more, next_before, next_before_id]
+      properties:
+        items: {type: array, items: {$ref: "#/components/schemas/CoWDriverRoamingJob"}}
+        has_more: {type: boolean}
+        next_before: {type: string, format: date-time, nullable: true}
+        next_before_id: {type: string, format: uuid, nullable: true}
+    CoWDriverRoamingJob:
+      type: object
+      required: [job_id, booking_id, zone, van, given_by, offered_at, accepted_at, set_off_at, arrived_at, ended_at, end_reason, booking_close_reason, road_km, charges, energy_wh]
+      properties:
+        job_id: {type: string, format: uuid, description: "The Driver's offer row (the cursor id)"}
+        booking_id: {type: string, format: uuid}
+        zone: {$ref: "#/components/schemas/CoWDriverRoamingJobPlace"}
+        van: {$ref: "#/components/schemas/CoWDriverRoamingJobPlace"}
+        given_by: {type: string, enum: [CUSTOMER, OFFICE], description: "Who gave the van the booking: the customer's pick or the office"}
+        offered_at: {type: string, format: date-time}
+        accepted_at: {type: string, format: date-time}
+        set_off_at: {type: string, format: date-time, nullable: true}
+        arrived_at: {type: string, format: date-time, nullable: true}
+        ended_at: {type: string, format: date-time}
+        end_reason: {type: string, description: "Why this Driver's part ended, for example CABLE_STOWED, STOW_TIMEOUT, CUSTOMER_CANCELLED, OFFICE_REASSIGNED"}
+        booking_close_reason: {type: string, nullable: true, description: "How the booking closed (the customer booking close reasons); null while the booking is still open for another van"}
+        road_km: {type: string, nullable: true, description: "Road distance quoted at the offer, one decimal; null when the maps provider does not allow storing it"}
+        charges: {type: integer, description: Charges made on this van under the booking}
+        energy_wh: {type: integer, format: int64, description: Energy of those charges}
+    CoWDriverRoamingJobPlace:
+      type: object
+      required: [id, name]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string, description: "Zone name, or the van's code"}
     CoWDriverTripRequest:
       type: object
       additionalProperties: false

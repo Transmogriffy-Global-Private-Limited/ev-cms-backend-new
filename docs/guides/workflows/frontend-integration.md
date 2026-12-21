@@ -299,7 +299,11 @@ means no diagnostic evidence is retained, not a session error.
   van battery reading. On `driver.booking_assignment` the office changed
   the Driver's booking (moved it to another van or cancelled it): read
   `/api/v1/driver/roaming/current` again; the job is gone. An office request
-  arrives as a normal `driver.roaming_offer`.
+  arrives as a normal `driver.roaming_offer`. Past jobs: `GET
+  /api/v1/driver/roaming/jobs`, 20 a page, newest first (send `before` and
+  `before_id` from `next_before` and `next_before_id` for more); show the
+  Zone, van, times, `end_reason`, km and `charges` / `energy_wh`. There is no
+  money and no customer detail on a past job.
 - CoW Driver app sign-in: there is no signup and no application screen; CPO
   staff create the Driver. First sign-in (and every forgotten password):
   `POST /api/v1/driver/auth/password/forgot` `{email}` (always 202, no

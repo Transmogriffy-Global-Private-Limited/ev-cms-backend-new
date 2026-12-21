@@ -144,6 +144,20 @@ func RegisterDriverRoutes(group *gin.RouterGroup, drivers *driverauth.Service, s
 		view, err := service.GetDriverCurrent(ctx.Request.Context(), principal)
 		respond(ctx, http.StatusOK, view, err)
 	})
+	roaming.GET("/jobs", func(ctx *gin.Context) {
+		principal, ok := driverauth.CurrentPrincipal(ctx)
+		if !ok {
+			writeError(ctx, errForbidden)
+			return
+		}
+		query, err := historyQuery(ctx)
+		if err != nil {
+			writeError(ctx, err)
+			return
+		}
+		view, err := service.ListDriverJobs(ctx.Request.Context(), principal, query)
+		respond(ctx, http.StatusOK, view, err)
+	})
 	roaming.POST("/offers/:offer_id/accept", func(ctx *gin.Context) {
 		principal, offerID, ok := driverTarget(ctx, "offer_id", errOfferNotFound)
 		if !ok {
