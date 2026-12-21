@@ -217,10 +217,14 @@ func (service *Service) applyConnectionFact(tx *gorm.DB, p models.JSONB) error {
 	if tx.First(&chargerRecord, "id = ? AND cpo_id = ? AND ocpp_identity = ?", charger, cpo, identity).Error != nil {
 		return invalidFact()
 	}
+	history := models.ChargerConnectionHistory{CPOID: cpo, ChargerID: charger, ConnectionState: state, ConnectionGeneration: generation, ConnectionSequence: sequence, ObservedAt: observed, RecordedAt: service.now()}
 	var row models.HALChargerRuntime
 	err = tx.First(&row, "cms_charger_id = ?", charger).Error
 	if err == gorm.ErrRecordNotFound {
-		return tx.Create(&models.HALChargerRuntime{CMSChargerID: charger, CPOID: cpo, ConnectionState: state, ConnectionGeneration: generation, ConnectionSequence: sequence, ObservedAt: observed, UpdatedAt: service.now()}).Error
+		if err := tx.Create(&models.HALChargerRuntime{CMSChargerID: charger, CPOID: cpo, ConnectionState: state, ConnectionGeneration: generation, ConnectionSequence: sequence, ObservedAt: observed, UpdatedAt: service.now()}).Error; err != nil {
+			return err
+		}
+		return recordStatusHistory(tx, &history)
 	}
 	if err != nil {
 		return err
@@ -231,7 +235,21 @@ func (service *Service) applyConnectionFact(tx *gorm.DB, p models.JSONB) error {
 	if sequence <= row.ConnectionSequence {
 		return nil
 	}
-	return tx.Model(&row).Updates(map[string]any{"connection_state": state, "connection_generation": generation, "connection_sequence": sequence, "observed_at": observed, "updated_at": service.now()}).Error
+	previous := row.ConnectionState
+	if err := tx.Model(&row).Updates(map[string]any{"connection_state": state, "connection_generation": generation, "connection_sequence": sequence, "observed_at": observed, "updated_at": service.now()}).Error; err != nil {
+		return err
+	}
+	if previous == state {
+		return nil
+	}
+	return recordStatusHistory(tx, &history)
+}
+
+// recordStatusHistory saves one real status change for uptime (migration
+// 000107) in the caller's transaction. A row for the same sequence already
+// saved is left as it is, so a replayed fact can never fail the projection.
+func recordStatusHistory(tx *gorm.DB, row any) error {
+	return tx.Clauses(clause.OnConflict{DoNothing: true}).Create(row).Error
 }
 func (service *Service) applyConnectorFact(tx *gorm.DB, p models.JSONB) error {
 	cpo, charger, err := factIDs(p, "cpo_id", "cms_charger_id")
@@ -265,10 +283,14 @@ func (service *Service) applyConnectorFact(tx *gorm.DB, p models.JSONB) error {
 		tx.First(&connectorRecord, "id = ? AND charger_id = ? AND cpo_id = ? AND connector_number = ?", connector, charger, cpo, connectorNumber).Error != nil {
 		return invalidFact()
 	}
+	history := models.ConnectorStatusHistory{CPOID: cpo, ChargerID: charger, ConnectorID: connector, OCPPConnectorStatus: status, StatusSequence: sequence, ObservedAt: observed, RecordedAt: service.now()}
 	var row models.HALConnectorRuntime
 	err = tx.First(&row, "cms_connector_id = ?", connector).Error
 	if err == gorm.ErrRecordNotFound {
-		return tx.Create(&models.HALConnectorRuntime{CMSConnectorID: connector, CMSChargerID: charger, CPOID: cpo, OCPPConnectorStatus: status, ConnectorStatusSequence: sequence, ObservedAt: observed, UpdatedAt: service.now()}).Error
+		if err := tx.Create(&models.HALConnectorRuntime{CMSConnectorID: connector, CMSChargerID: charger, CPOID: cpo, OCPPConnectorStatus: status, ConnectorStatusSequence: sequence, ObservedAt: observed, UpdatedAt: service.now()}).Error; err != nil {
+			return err
+		}
+		return recordStatusHistory(tx, &history)
 	}
 	if err != nil {
 		return err
@@ -279,7 +301,14 @@ func (service *Service) applyConnectorFact(tx *gorm.DB, p models.JSONB) error {
 	if sequence <= row.ConnectorStatusSequence {
 		return nil
 	}
-	return tx.Model(&row).Updates(map[string]any{"ocpp_connector_status": status, "connector_status_sequence": sequence, "observed_at": observed, "updated_at": service.now()}).Error
+	previous := row.OCPPConnectorStatus
+	if err := tx.Model(&row).Updates(map[string]any{"ocpp_connector_status": status, "connector_status_sequence": sequence, "observed_at": observed, "updated_at": service.now()}).Error; err != nil {
+		return err
+	}
+	if previous == status {
+		return nil
+	}
+	return recordStatusHistory(tx, &history)
 }
 func (service *Service) applyCommandFact(tx *gorm.DB, p models.JSONB) error {
 	commandID, ok := factID(p, "cms_command_id")

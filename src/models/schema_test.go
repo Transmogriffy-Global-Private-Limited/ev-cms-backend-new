@@ -87,6 +87,8 @@ func TestGORMModelsParse(t *testing.T) {
 		&CPOSubscriptionHistory{},
 		&HALChargerRuntime{},
 		&HALConnectorRuntime{},
+		&ChargerConnectionHistory{},
+		&ConnectorStatusHistory{},
 		&ChargingTraceEvent{},
 	}
 
@@ -107,6 +109,8 @@ func TestHALRuntimeTableNamesMatchMigration(t *testing.T) {
 	}{
 		{model: &HALChargerRuntime{}, want: "hal_charger_runtime"},
 		{model: &HALConnectorRuntime{}, want: "hal_connector_runtime"},
+		{model: &ChargerConnectionHistory{}, want: "charger_connection_history"},
+		{model: &ConnectorStatusHistory{}, want: "connector_status_history"},
 	}
 
 	for _, test := range tests {

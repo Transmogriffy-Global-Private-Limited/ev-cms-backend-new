@@ -650,6 +650,40 @@ func (HALConnectorRuntime) TableName() string {
 	return "hal_connector_runtime"
 }
 
+// ChargerConnectionHistory is one real change of a charger's HAL connection
+// state (migration 000107). Written only by the HAL fact projection.
+type ChargerConnectionHistory struct {
+	ID                   int64     `gorm:"primaryKey;autoIncrement" json:"id"`
+	CPOID                uuid.UUID `gorm:"type:uuid;not null" json:"cpo_id"`
+	ChargerID            uuid.UUID `gorm:"type:uuid;not null" json:"charger_id"`
+	ConnectionState      string    `gorm:"type:varchar(16);not null" json:"connection_state"`
+	ConnectionGeneration int64     `gorm:"type:bigint;not null" json:"connection_generation"`
+	ConnectionSequence   int64     `gorm:"type:bigint;not null" json:"connection_sequence"`
+	ObservedAt           time.Time `gorm:"type:timestamptz;not null" json:"observed_at"`
+	RecordedAt           time.Time `gorm:"type:timestamptz;not null" json:"recorded_at"`
+}
+
+func (ChargerConnectionHistory) TableName() string {
+	return "charger_connection_history"
+}
+
+// ConnectorStatusHistory is one real change of a connector's OCPP status
+// (migration 000107). Written only by the HAL fact projection.
+type ConnectorStatusHistory struct {
+	ID                  int64     `gorm:"primaryKey;autoIncrement" json:"id"`
+	CPOID               uuid.UUID `gorm:"type:uuid;not null" json:"cpo_id"`
+	ChargerID           uuid.UUID `gorm:"type:uuid;not null" json:"charger_id"`
+	ConnectorID         uuid.UUID `gorm:"type:uuid;not null" json:"connector_id"`
+	OCPPConnectorStatus string    `gorm:"type:varchar(32);not null" json:"ocpp_connector_status"`
+	StatusSequence      int64     `gorm:"type:bigint;not null" json:"status_sequence"`
+	ObservedAt          time.Time `gorm:"type:timestamptz;not null" json:"observed_at"`
+	RecordedAt          time.Time `gorm:"type:timestamptz;not null" json:"recorded_at"`
+}
+
+func (ConnectorStatusHistory) TableName() string {
+	return "connector_status_history"
+}
+
 type WalletTransaction struct {
 	ID              uuid.UUID        `gorm:"type:uuid;primaryKey;default:gen_random_uuid()" json:"id"`
 	CPOID           uuid.UUID        `gorm:"type:uuid;not null;index" json:"cpo_id"`
