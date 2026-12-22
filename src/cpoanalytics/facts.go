@@ -33,10 +33,13 @@ func rateSQL(record, key string) string {
 //     no-show or could not charge);
 //   - the late extra of a van booking: charging.
 //
+// The charger of a booking is the one it charged on, else the van's.
+//
 // GST of a charge is split exactly as on its invoice (commercial.SplitGST);
 // a booking uses the GST its bill recorded. Arguments: cpo id, start, end.
 var moneySQL = `money_rows AS (
-    SELECT w.id, w.created_at, w.amount, wl.customer_id, w.session_id, s.charger_id,
+    SELECT w.id, w.created_at, w.amount, wl.customer_id, w.session_id,
+        COALESCE(s.charger_id, (SELECT bs.charger_id FROM charging_sessions bs WHERE bs.cpo_id = b.cpo_id AND bs.roaming_booking_id = b.id ORDER BY bs.start_time DESC LIMIT 1), v.charger_id) AS charger_id,
         COALESCE(w.roaming_booking_id, s.roaming_booking_id) AS booking_id,
         CASE WHEN w.roaming_booking_id IS NOT NULL THEN '` + walletsite.KindCowRoaming + `'
             ELSE COALESCE(` + walletsite.SessionKindSQL("s", "i", "c") + `, '` + SiteUnknown + `') END AS site,
@@ -57,7 +60,8 @@ var moneySQL = `money_rows AS (
     LEFT JOIN chargers c ON c.cpo_id = s.cpo_id AND c.id = s.charger_id
     LEFT JOIN cow_roaming_bookings b ON b.cpo_id = w.cpo_id AND b.id = w.roaming_booking_id
     LEFT JOIN LATERAL (
-        SELECT van.visit_fees FROM cow_roaming_booking_vans van
+        SELECT van.visit_fees, u.charger_id FROM cow_roaming_booking_vans van
+        LEFT JOIN cow_units u ON u.cpo_id = van.cpo_id AND u.id = van.unit_id
         WHERE b.id IS NOT NULL AND van.cpo_id = b.cpo_id AND van.booking_id = b.id AND van.state IN ('ACCEPTED', 'ENDED') AND van.responded_at IS NOT NULL
         ORDER BY van.responded_at DESC, van.id DESC LIMIT 1) v ON true
     CROSS JOIN LATERAL (SELECT ` + rateSQL("s.tax_snapshot", "cgst_rate") + ` AS cgst, ` + rateSQL("s.tax_snapshot", "sgst_rate") + ` AS sgst, ` + rateSQL("s.tax_snapshot", "igst_rate") + ` AS igst) r
