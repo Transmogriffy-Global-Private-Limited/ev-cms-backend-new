@@ -168,7 +168,7 @@ func TestCustomerBlockCPORoutesWithPostgreSQL(t *testing.T) {
 	}
 
 	// 4. Block gives 200 BLOCKED, and blocking again gives 409 customer_already_blocked.
-	if code, body := call(blockPath, app, adminToken, blockBody); code != http.StatusOK || body["status"] != constants.CustomerStatusBlocked {
+	if code, body := call(blockPath, app, adminToken, blockBody); code != http.StatusOK || body["status"] != string(constants.CustomerStatusBlocked) {
 		t.Fatalf("POST /block = %d %v, want 200 BLOCKED", code, body)
 	}
 	if code, body := call(blockPath, app, adminToken, blockBody); code != http.StatusConflict || errorCode(body) != "customer_already_blocked" {
@@ -176,7 +176,7 @@ func TestCustomerBlockCPORoutesWithPostgreSQL(t *testing.T) {
 	}
 
 	// 5. Unblock with no body gives 200 ACTIVE, and again gives 409 customer_not_blocked.
-	if code, body := call(unblockPath, app, adminToken, nil); code != http.StatusOK || body["status"] != constants.CustomerStatusActive {
+	if code, body := call(unblockPath, app, adminToken, nil); code != http.StatusOK || body["status"] != string(constants.CustomerStatusActive) {
 		t.Fatalf("POST /unblock = %d %v, want 200 ACTIVE", code, body)
 	}
 	if code, body := call(unblockPath, app, adminToken, nil); code != http.StatusConflict || errorCode(body) != "customer_not_blocked" {
