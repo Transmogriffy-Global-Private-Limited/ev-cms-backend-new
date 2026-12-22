@@ -92,8 +92,8 @@ type Overview struct {
 	NeedsAttention     []Attention `json:"needs_attention"`
 }
 
-// failedStart is an accepted tap that ended with no charge (closed by
-// slice 1's closing step or refused at once).
+// failedStart is an accepted tap that ended with no charge: refused at once,
+// or closed later (customerauth.CloseStartWithoutCharge).
 const failedStart = `(i.status IN ('REJECTED', 'EXPIRED') AND i.materialized_session_id IS NULL)`
 
 // Overview answers the overview of a range, compared with the one before.

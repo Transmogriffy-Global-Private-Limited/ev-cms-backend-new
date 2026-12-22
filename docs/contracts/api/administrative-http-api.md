@@ -2302,6 +2302,39 @@ authentication and capability failures, `404 hub_not_found`, and `500
 internal_error` are also possible. Unsupported period values or malformed
 dates currently result in an unfiltered aggregate.
 
+### 9.4D CPO analytics views
+
+Nine read-only views are ready as services in `src/cpoanalytics`; their CPO
+routes are not registered yet, so no path here serves them today. Each checks
+`analytics.read` and reads one CPO.
+
+| Service method | Answers |
+| --- | --- |
+| `Overview` | money, energy, charges, starts beside the range before; chargers and support now; what needs attention, each with what the customer sees and the next step |
+| `Trends` | money, energy and charges per day, week or month, split by place |
+| `Chargers`, `Hubs` | the same per charger or hub, with hours in use, failed starts and why, how charges ended, ratings |
+| `BusiestHours` | use for each hour of the week |
+| `Uptime` | online against offline time since the recorder of `000107` went live; vans apart |
+| `Customers` | who charges, comes back and owes |
+| `Money` | top-ups, money used, office actions, wallets now, GST by invoice month |
+| `VanService` | van bookings, trips, offers, duty and charging hours; `403 cow_not_enabled` without the van module |
+
+Shared rules:
+
+- A range is `from` and `to`, calendar days in Indian time, both included, at
+  most 366 days; with neither it is this month so far. A range inside one month
+  that starts on the 1st compares with the same dates of the month before, any
+  other with the same number of days just before it.
+- Money earned is completed wallet debits for charges and van bookings, on the
+  day taken. A charge counts on the day its bill was taken.
+- Money and kWh are decimal strings; a percentage or average with nothing to
+  divide by is `null`.
+- Moments are UTC.
+- Customer names and ids are `null` without `customers.read`, Driver names and
+  ids without `cow.drivers.read`. No view gives an email or a phone number.
+- The session and wallet list services also filter by place (`SiteKind`:
+  `HUB`, `COW_FIXED` or `COW_ROAMING`); the routes do not read it yet.
+
 ### 9.5 `POST /api/v1/cpo/hubs`
 
 Creates a commercial charging location. The server sources `id`, `cpo_id`, and

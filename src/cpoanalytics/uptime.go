@@ -190,6 +190,7 @@ func (service *Service) Uptime(ctx context.Context, principal auth.Principal, qu
 	if err := database.Raw(`SELECT applied_at FROM schema_migrations WHERE version = ?`, historyMigration).Row().Scan(&result.RecordedFrom); err != nil {
 		return Uptime{}, fmt.Errorf("read when recording began: %w", err)
 	}
+	result.RecordedFrom = result.RecordedFrom.UTC()
 	from, to := period.Start, period.End
 	if result.RecordedFrom.After(from) {
 		from = result.RecordedFrom
@@ -228,6 +229,7 @@ func (service *Service) Uptime(ctx context.Context, principal auth.Principal, qu
 	overall := clocked{}
 	for _, charger := range chargers {
 		row, begins := charger.UptimeRow, from
+		row.OfflineSince = utc(row.OfflineSince)
 		if charger.CreatedAt.After(begins) {
 			begins = charger.CreatedAt
 		}
@@ -239,7 +241,7 @@ func (service *Service) Uptime(ctx context.Context, principal auth.Principal, qu
 			row.Outages = len(offline)
 			for _, outage := range offline {
 				if row.LongestOutage == nil || outage.to.Sub(outage.from) > row.LongestOutage.To.Sub(row.LongestOutage.From) {
-					row.LongestOutage = &Outage{From: outage.from, To: outage.to, Hours: durationHours(outage.to.Sub(outage.from)), Ongoing: row.OfflineSince != nil && outage.to.Equal(now)}
+					row.LongestOutage = &Outage{From: outage.from.UTC(), To: outage.to.UTC(), Hours: durationHours(outage.to.Sub(outage.from)), Ongoing: row.OfflineSince != nil && outage.to.Equal(now)}
 				}
 			}
 		}

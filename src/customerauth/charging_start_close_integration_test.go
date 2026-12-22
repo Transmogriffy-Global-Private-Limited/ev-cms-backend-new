@@ -294,3 +294,30 @@ func TestLateStartAfterCloseIsChargedWithPostgreSQL(t *testing.T) {
 		t.Fatalf("wallet moved %s, want %s", before.Sub(after), session.TotalAmount)
 	}
 }
+
+// One start that can't be closed must not keep every other customer's money
+// held: it is reported, and the starts after it still close.
+func TestBrokenStartDoesNotBlockOthersWithPostgreSQL(t *testing.T) {
+	broken, f := newStartCloseFixture(t), newStartCloseFixture(t)
+	brokenID, intentID := broken.start(), f.start()
+	broken.age(brokenID, 10*time.Minute)
+	f.age(intentID, 3*time.Minute)
+	setHold := func(status constants.WalletHoldStatus) {
+		if err := f.db.Exec(`UPDATE wallet_holds SET status = ? WHERE start_intent_id = ?`, status, brokenID).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	setHold(constants.WalletHoldStatusReconciling)
+	if err := f.operations.ReconcilePending(context.Background(), 50); err == nil || !strings.Contains(err.Error(), brokenID.String()) {
+		t.Fatalf("recovery pass error=%v, want the broken start named", err)
+	}
+	if intent, _, hold := loadStartAttempt(t, f.db, intentID); intent.Status != constants.StartIntentStatusExpired || hold.Status != constants.WalletHoldStatusReleased {
+		t.Fatalf("start after the broken one: intent=%s hold=%s", intent.Status, hold.Status)
+	}
+	setHold(constants.WalletHoldStatusHeld)
+	broken.age(brokenID, 10*time.Minute)
+	f.pass()
+	if _, _, hold := loadStartAttempt(t, f.db, brokenID); hold.Status != constants.WalletHoldStatusReleased {
+		t.Fatalf("repaired start hold=%s, want RELEASED", hold.Status)
+	}
+}

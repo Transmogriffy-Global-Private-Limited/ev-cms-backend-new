@@ -1,6 +1,6 @@
 # WI-20261222 CPO analytics engine
 
-- Status: In progress. Slices 1-7 built. Owner: Anubhab (built by a Claude thread). Started 2026-12-22.
+- Status: In progress. Slices 1-8 built; CPO routes, deploy and real-charger checks open. Owner: Anubhab (built by a Claude thread). Started 2026-12-22.
 - Development-plan reference: CPO administration (analytics).
 - Outcome so far: slice 1, failed starts close (`src/halops/operations.go`, `src/customerauth/charging.go`): 2 minutes after a start's window ends, and only when HAL then confirms no charge, the hold is released, the connector and customer are free, the reason is kept (`CLOSED_NO_CHARGE` command) and the customer gets `customer.charge_not_started` with the next step. A start never sent to HAL closes the same way. A late start still becomes a billed session.
 - Slice 2, the base: migration `000111` (date indexes, starting status rows); `commercial.SplitGST`, now also used by invoices; `src/cpoanalytics` with Indian-time ranges and the one definition of money (completed wallet debits for charges and bookings, on the day taken) and of a counted charge (on the day its bill was taken).
@@ -9,8 +9,9 @@
 - Slice 5 (`Service.Uptime`): online out of online and offline time, from the day the recorder went live; not-known and faulted time shown apart; vans in their own list. An outage of our own link to the chargers is not visible in it.
 - Slice 6 (`Service.Customers`, `Money`): who charges, comes back and owes; top-ups against money used, office actions by reason, wallets now, GST by invoice month with the GST of late extras (which no invoice covers) on its own line.
 - Slice 7 (`Service.VanService`): bookings by outcome, trips, offers, duty against charging hours, booking and spot money; only with the van module on.
+- Recovery passes: a start that can't be closed or saved is reported and moved to the back; the starts, sessions and settlements after it still run (before, the first broken one stopped the pass every time). `ReconcileCompletedSettlements` still stops at its first error.
 - Known gap: a charge whose meter reading is impossible is never billed and keeps its hold; no office or platform tool settles it yet.
 - Owner decisions (2026-12-22): failed starts are fixed first; close after the 6-minute window plus a 2-minute margin; every problem the views show also says what happens next; charges are told apart as hub, CoW Fixed and CoW Roaming, with a shared tag and filter for the CPO lists.
 - Non-goals: CPO route code (CPO API branch); CSV downloads and the GST report.
 - Data impact: starts already stuck are closed by the first recovery passes after deploy.
-- Verification: `TestFailedStartIsClosedWithPostgreSQL`, `TestStartNeverSentIsClosedWithPostgreSQL`, `TestLateStartAfterCloseIsChargedWithPostgreSQL`. Not yet checked with a real charger. Money: `TestMoneyIsTheWalletDebitsWithPostgreSQL` (two CPOs, Indian midnight), `TestAnalyticsReadsBookingMoneyPostgres` (real booking bills); `TestAnalyticsBaseStartingRowsWithPostgreSQL`.
+- Verification: `TestFailedStartIsClosedWithPostgreSQL`, `TestStartNeverSentIsClosedWithPostgreSQL`, `TestLateStartAfterCloseIsChargedWithPostgreSQL`, `TestBrokenStartDoesNotBlockOthersWithPostgreSQL`. Not yet checked with a real charger. Money: `TestMoneyIsTheWalletDebitsWithPostgreSQL` (two CPOs, Indian midnight), `TestAnalyticsReadsBookingMoneyPostgres` (real booking bills); `TestAnalyticsBaseStartingRowsWithPostgreSQL`.

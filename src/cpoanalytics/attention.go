@@ -135,10 +135,10 @@ func loadAttention(database *gorm.DB, who viewer, now time.Time) ([]Attention, e
 		if len(rows) == 0 {
 			continue
 		}
-		entry := Attention{Kind: kind.kind, Title: kind.title, Customer: kind.customer, NextStep: kind.nextStep, Count: rows[0].Total, Since: rows[0].Since, Items: []AttentionItem{}}
+		entry := Attention{Kind: kind.kind, Title: kind.title, Customer: kind.customer, NextStep: kind.nextStep, Count: rows[0].Total, Since: utc(rows[0].Since), Items: []AttentionItem{}}
 		for _, row := range rows {
 			id := row.ID
-			item := AttentionItem{EntityType: kind.entity, ID: &id, Name: row.Name, Since: row.Since}
+			item := AttentionItem{EntityType: kind.entity, ID: &id, Name: row.Name, Since: utc(row.Since)}
 			if kind.entity == "CUSTOMER" && !who.names {
 				item.ID, item.Name = nil, ""
 			}

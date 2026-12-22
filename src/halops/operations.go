@@ -520,19 +520,17 @@ func (service *Service) ReconcilePending(ctx context.Context, limit int) error {
 		}
 		service.recordCommandLookupFailure(ctx, command.CMSCommandID, err)
 	}
-	if err := service.reconcileStrandedStarts(ctx, limit); err != nil {
-		return err
-	}
+	// The errors of starts and of the stuck-session close are kept apart: one
+	// broken row must not stop the steps after it on every pass.
+	closeErr := service.reconcileStrandedStarts(ctx, limit)
 	if err := service.reconcileMaterializedSessions(ctx, limit); err != nil {
-		return err
+		return errors.Join(closeErr, err)
 	}
 	// The stuck-session close runs after HAL was asked about every open
-	// session, so a real completion always wins over a CMS close. Its error is
-	// kept apart: settlement reconciliation still runs.
-	var closeErr error
+	// session, so a real completion always wins over a CMS close.
 	if service.stuckSessionCloser != nil {
 		if err := service.stuckSessionCloser(ctx, limit); err != nil {
-			closeErr = fmt.Errorf("close stuck charging sessions: %w", err)
+			closeErr = errors.Join(closeErr, fmt.Errorf("close stuck charging sessions: %w", err))
 		}
 	}
 	if service.settlementReconciler != nil {
@@ -752,7 +750,8 @@ func nextMaterializedSessionReconciliationIDs(eligible []uuid.UUID, last *uuid.U
 // Once the start window is over, that same 404 also proves no charge can begin
 // any more, so the start is closed instead of being asked about forever. A
 // start that never left CMS (the process stopped before the HAL call) is
-// picked up the same way.
+// picked up the same way. A start that fails goes to the back of the line and
+// the others still get their turn.
 func (service *Service) reconcileStrandedStarts(ctx context.Context, limit int) error {
 	if service.startMaterializer == nil || !service.Available() {
 		return nil
@@ -768,6 +767,7 @@ func (service *Service) reconcileStrandedStarts(ctx context.Context, limit int) 
 		Order("updated_at ASC").Limit(limit).Find(&intents).Error; err != nil {
 		return fmt.Errorf("list stranded HAL start intents: %w", err)
 	}
+	var failures error
 	for _, intent := range intents {
 		// Decided before HAL is asked: only an answer given after the window
 		// proves that no charge can begin any more.
@@ -789,7 +789,8 @@ func (service *Service) reconcileStrandedStarts(ctx context.Context, limit int) 
 				continue
 			}
 			if err := service.startMaterializer(ctx, evidence); err != nil {
-				return fmt.Errorf("materialize reconciled HAL start %s: %w", intent.ID, err)
+				failures = errors.Join(failures, fmt.Errorf("materialize reconciled HAL start %s: %w", intent.ID, err))
+				service.markStartReconciliation(ctx, intent.ID, "The HAL transaction of this start could not be saved")
 			}
 			continue
 		}
@@ -797,13 +798,14 @@ func (service *Service) reconcileStrandedStarts(ctx context.Context, limit int) 
 			// Reconcile exact command state before making the unresolved outcome
 			// customer-visible. A command response may still become late evidence.
 			if err := service.reconcileStartCommandAfterMissingTransaction(ctx, intent.ID, windowOver); err != nil {
-				return err
+				failures = errors.Join(failures, err)
+				service.markStartReconciliation(ctx, intent.ID, "The start could not be closed without a charge")
 			}
 			continue
 		}
 		service.markStartReconciliation(ctx, intent.ID, commandLookupFailureDetail(err))
 	}
-	return nil
+	return failures
 }
 
 func startEvidenceFromTransaction(transaction halclient.Transaction, halCommandID uuid.UUID) (StartEvidence, error) {

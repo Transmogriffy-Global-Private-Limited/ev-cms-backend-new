@@ -66,6 +66,12 @@ func TestOverviewWithPostgreSQL(t *testing.T) {
 		// An impossible meter reading: ended, not billed.
 		waiting := one.charge(asha, good, ist(12, 8, 9, 0), ist(12, 8, 9, 30), ist(12, 8, 9, 30), "900", "0")
 		one.exec(`UPDATE charging_sessions SET status = 'RECONCILIATION_REQUIRED', settlement_status = 'RECONCILIATION_REQUIRED', settled_at = NULL, total_amount = 9000 WHERE id = ?`, waiting)
+		// Every test package shares one database, and the recovery passes of
+		// others read all CPOs: leave no charge or start that they would pick up.
+		t.Cleanup(func() {
+			one.exec(`UPDATE charging_sessions SET status = 'COMPLETED', settlement_status = 'SETTLED', settled_at = now() WHERE id = ?`, waiting)
+			one.exec(`UPDATE charging_start_intents SET status = 'EXPIRED' WHERE cpo_id = ? AND status = 'RECONCILIATION_REQUIRED'`, one.cpo)
+		})
 	}
 	got, err := f.service.Overview(bg, f.owner, Query{})
 	if err != nil {

@@ -60,3 +60,12 @@ func (service *Service) authorize(ctx context.Context, principal auth.Principal)
 
 func money(value decimal.Decimal) string { return value.StringFixed(2) }
 func kwh(value decimal.Decimal) string   { return value.StringFixed(3) }
+
+// utc shows a moment in UTC, like every other time these views answer.
+func utc(at *time.Time) *time.Time {
+	if at == nil {
+		return nil
+	}
+	value := at.UTC()
+	return &value
+}
