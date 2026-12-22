@@ -12,6 +12,8 @@ const (
 	ResourceWalletAdjustment = "WALLET_ADJUSTMENT"
 	// ResourceCustomer: the customer's own account.
 	ResourceCustomer = "CUSTOMER"
+	// ResourceChargingStart: one charge start the customer asked for.
+	ResourceChargingStart = "CHARGING_START"
 )
 
 // Message types in use today. Driver types go to that Driver's live stream;
@@ -67,6 +69,8 @@ const (
 	// Wallet + accounts.
 	CustomerWalletAdjusted   = "customer.wallet_adjusted"
 	CustomerAccountUnblocked = "customer.account_unblocked"
+	// CustomerChargeNotStarted: a start ended without a charge.
+	CustomerChargeNotStarted = "customer.charge_not_started"
 )
 
 func fixed(title, body string) func(models.JSONB) (string, string) {
@@ -104,6 +108,20 @@ func walletAdjustedText(data models.JSONB) (string, string) {
 	return "Money added to your wallet", "The operator added money to your wallet. Open your wallet for details."
 }
 
+// chargeNotStartedText says what happened, that nothing was taken and what to
+// do next.
+func chargeNotStartedText(data models.JSONB) (string, string) {
+	const title, money = "Charging didn't start", " You were not charged, and any money held for it is free again."
+	switch text(data, "reason") {
+	case "start_refused":
+		return title, "The charger refused to start." + money + " Try again, or use another connector."
+	case "start_accepted_not_begun":
+		return title, "No charge began in time." + money + " Plug in the cable fully, then start again."
+	default:
+		return title, "The charger did not respond." + money + " Try again, or use another charger."
+	}
+}
+
 func unitChangedText(data models.JSONB) (string, string) {
 	switch text(data, "change") {
 	case "ZONE_ASSIGNED":
@@ -135,6 +153,7 @@ var catalogue = map[string]Kind{
 	// Customer account and wallet.
 	CustomerWalletAdjusted:   {Type: CustomerWalletAdjusted, ResourceType: ResourceWalletAdjustment, Audience: AudienceCustomer, Push: true, Parts: customerPath, Text: walletAdjustedText},
 	CustomerAccountUnblocked: {Type: CustomerAccountUnblocked, ResourceType: ResourceCustomer, Audience: AudienceCustomer, Push: true, Parts: customerPath, Text: fixed("Account active again", "Your account is active again. You can sign in and charge.")},
+	CustomerChargeNotStarted: {Type: CustomerChargeNotStarted, ResourceType: ResourceChargingStart, Audience: AudienceCustomer, Push: true, Parts: customerPath, Text: chargeNotStartedText},
 
 	// Driver, in use.
 	DriverDutyEnded:         {Type: DriverDutyEnded, ResourceType: ResourceDutySession, Audience: AudienceDriver, Push: true, Parts: driverPath, Text: dutyEndedText},

@@ -22,6 +22,7 @@ import (
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/liveops"
 	cmsmail "github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/mail"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/models"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/notify"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/operationalrealtime"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/security"
 	"github.com/google/uuid"
@@ -66,6 +67,14 @@ type Service struct {
 	halFactBearer      string
 	halMeterStaleAfter time.Duration
 	invoices           *invoice.Service
+	notifier           *notify.Publisher
+}
+
+// WithNotifier wires the customer messages of charging (a start that ended
+// without a charge). Without it nothing is sent.
+func (service *Service) WithNotifier(notifier *notify.Publisher) *Service {
+	service.notifier = notifier
+	return service
 }
 
 // WithInvoices wires a downstream read/download capability. Settlement never
@@ -81,6 +90,7 @@ func (service *Service) WithHALOperations(operations *halops.Service, live *live
 	service.hal = operations
 	if operations != nil {
 		operations.WithStartCommandAbsentHandler(service.ReconcileConfirmedAbsentStartCommand)
+		operations.WithUnstartedStartCloser(service.CloseStartWithoutCharge)
 		operations.WithStartMaterializer(service.MaterializeAuthoritativeStart)
 		operations.WithStopCommandAbsentHandler(service.ReconcileConfirmedAbsentStopCommand)
 		operations.WithStopCommandReconciler(service.ReconcileStopCommand)

@@ -32,6 +32,7 @@ type Service struct {
 	client                    *halclient.Client
 	now                       func() time.Time
 	startCommandAbsentHandler StartCommandAbsentHandler
+	unstartedStartCloser      UnstartedStartCloser
 	startMaterializer         StartMaterializer
 	stopCommandAbsentHandler  StopCommandAbsentHandler
 	stopCommandReconciler     StopCommandReconciler
@@ -49,6 +50,18 @@ type Service struct {
 // consequence of an exact HAL command absence without making halops depend on
 // customerauth. The handler must be transactional and idempotent.
 type StartCommandAbsentHandler func(context.Context, uuid.UUID) error
+
+// UnstartedStartCloser lets the charging domain end a start whose window is
+// over and for which HAL confirmed, after that, that no charge began. The
+// last argument is HAL's final command state, or "" when HAL never had the
+// command. It must be transactional and idempotent.
+type UnstartedStartCloser func(context.Context, uuid.UUID, string) error
+
+// startCloseMargin is how long after a start command expires CMS still waits
+// before it closes a start with no charge. HAL refuses a StartTransaction
+// that arrives after the command expired, so nothing new can begin by then;
+// the margin covers a start HAL is still storing and clock differences.
+const startCloseMargin = 2 * time.Minute
 
 // StartEvidence is HAL's durable, authoritative OCPP start truth normalized
 // for the CMS business projection. It is transport-neutral so the same
@@ -149,6 +162,13 @@ func (service *Service) RequeuePlatformFact(ctx context.Context, factID uuid.UUI
 // owner of start-intent and wallet-hold state.
 func (service *Service) WithStartCommandAbsentHandler(handler StartCommandAbsentHandler) *Service {
 	service.startCommandAbsentHandler = handler
+	return service
+}
+
+// WithUnstartedStartCloser registers the business close of starts that ended
+// without a charge.
+func (service *Service) WithUnstartedStartCloser(closer UnstartedStartCloser) *Service {
+	service.unstartedStartCloser = closer
 	return service
 }
 
@@ -729,6 +749,10 @@ func nextMaterializedSessionReconciliationIDs(eligible []uuid.UUID, last *uuid.U
 // start and later materialized charger truth, but the immutable fact never
 // became a CMS projection. It queries only the exact CMS start-intent ID; a
 // 404 is absence of HAL transaction truth, never permission to fabricate one.
+// Once the start window is over, that same 404 also proves no charge can begin
+// any more, so the start is closed instead of being asked about forever. A
+// start that never left CMS (the process stopped before the HAL call) is
+// picked up the same way.
 func (service *Service) reconcileStrandedStarts(ctx context.Context, limit int) error {
 	if service.startMaterializer == nil || !service.Available() {
 		return nil
@@ -739,11 +763,15 @@ func (service *Service) reconcileStrandedStarts(ctx context.Context, limit int) 
 	}
 	var intents []models.ChargingStartIntent
 	if err := service.database.WithContext(ctx).
-		Where("status IN ? AND materialized_session_id IS NULL AND updated_at <= ?", []string{"ACCEPTED_FOR_DELIVERY", "PROTOCOL_ACKNOWLEDGED", "RECONCILIATION_REQUIRED"}, service.now().Add(-after)).
+		Where("materialized_session_id IS NULL AND updated_at <= ? AND (status IN ? OR (status = ? AND command_expires_at <= ?))",
+			service.now().Add(-after), []string{"ACCEPTED_FOR_DELIVERY", "PROTOCOL_ACKNOWLEDGED", "RECONCILIATION_REQUIRED"}, "REQUESTED", service.now().Add(-startCloseMargin)).
 		Order("updated_at ASC").Limit(limit).Find(&intents).Error; err != nil {
 		return fmt.Errorf("list stranded HAL start intents: %w", err)
 	}
 	for _, intent := range intents {
+		// Decided before HAL is asked: only an answer given after the window
+		// proves that no charge can begin any more.
+		windowOver := !service.now().Before(intent.CommandExpiresAt.Add(startCloseMargin))
 		transaction, err := service.client.GetTransactionByStartIntent(ctx, intent.ID)
 		if err == nil {
 			command, commandErr := service.ReconcileCommand(ctx, transaction.CMSCommandID)
@@ -768,7 +796,9 @@ func (service *Service) reconcileStrandedStarts(ctx context.Context, limit int) 
 		if isHALHTTPStatus(err, 404) {
 			// Reconcile exact command state before making the unresolved outcome
 			// customer-visible. A command response may still become late evidence.
-			service.reconcileStartCommandAfterMissingTransaction(ctx, intent.ID)
+			if err := service.reconcileStartCommandAfterMissingTransaction(ctx, intent.ID, windowOver); err != nil {
+				return err
+			}
 			continue
 		}
 		service.markStartReconciliation(ctx, intent.ID, commandLookupFailureDetail(err))
@@ -786,17 +816,27 @@ func startEvidenceFromTransaction(transaction halclient.Transaction, halCommandI
 	return StartEvidence{HALTransactionID: transaction.HALTransactionID, HALCommandID: halCommandID, CMSCommandID: transaction.CMSCommandID, CMSStartIntentID: transaction.CMSStartIntentID, CPOID: transaction.CPOID, CMSChargerID: transaction.CMSChargerID, CMSConnectorID: transaction.CMSConnectorID, ChargerOCPPIdentity: transaction.ChargerOCPPIdentity, OCPPConnectorNumber: transaction.OCPPConnectorNumber, OCPPTransactionID: transaction.OCPPTransactionID, MeterStartWh: transaction.MeterStartWh, ActualStartedAt: transaction.ActualStartedAt}, nil
 }
 
-func (service *Service) reconcileStartCommandAfterMissingTransaction(ctx context.Context, intentID uuid.UUID) {
+func (service *Service) reconcileStartCommandAfterMissingTransaction(ctx context.Context, intentID uuid.UUID, windowOver bool) error {
 	var command models.HALCommandRecord
 	if err := service.database.WithContext(ctx).First(&command, "start_intent_id = ? AND kind = ?", intentID, "START").Error; err != nil {
 		service.markStartReconciliation(ctx, intentID, "CMS start command could not be loaded for exact HAL reconciliation")
-		return
+		return nil
 	}
-	if _, err := service.ReconcileCommand(ctx, command.CMSCommandID); err != nil && !errors.Is(err, ErrCommandNotFound) {
+	result, err := service.ReconcileCommand(ctx, command.CMSCommandID)
+	if err != nil && !errors.Is(err, ErrCommandNotFound) {
 		service.markStartReconciliation(ctx, intentID, commandLookupFailureDetail(err))
-		return
+		return nil
+	}
+	// MATERIALIZED means HAL recorded a charge between the two lookups; the
+	// next pass finds it.
+	if windowOver && service.unstartedStartCloser != nil && result.State != "MATERIALIZED" {
+		if err := service.unstartedStartCloser(ctx, command.CMSCommandID, result.State); err != nil {
+			return fmt.Errorf("close start %s without a charge: %w", intentID, err)
+		}
+		return nil
 	}
 	service.markStartReconciliation(ctx, intentID, "HAL has no materialized transaction for the start intent; exact command reconciliation remains required")
+	return nil
 }
 
 func (service *Service) markStartReconciliation(ctx context.Context, intentID uuid.UUID, detail string) {

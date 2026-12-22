@@ -172,7 +172,8 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	customerAuthService.WithHALOperations(halOperations, liveOperations, cfg.HAL).WithOperationalEvents(operationalEvents).WithInvoices(invoiceService)
+	notifier := notify.New(operationalEvents).WithInbox(inboxWriter)
+	customerAuthService.WithHALOperations(halOperations, liveOperations, cfg.HAL).WithOperationalEvents(operationalEvents).WithInvoices(invoiceService).WithNotifier(notifier)
 	integrationService := integrations.NewService(gormDB, credentialSecretBox)
 	customerAuthService.WithRazorpayCredentialResolver(func(
 		ctx context.Context,
@@ -297,7 +298,6 @@ func run() error {
 		cfg.LogLevel == config.LogLevelDebug,
 		superadminService,
 	)
-	notifier := notify.New(operationalEvents).WithInbox(inboxWriter)
 	routes.RegisterInboxRoutes(httpRouter, customerAuthService, inbox.NewService(gormDB))
 	dutyService := driverduty.NewService(gormDB).WithNotifier(notifier)
 	if len(cfg.DriverDocuments.Key) > 0 {

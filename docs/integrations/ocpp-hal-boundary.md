@@ -198,8 +198,16 @@ RequestStart invoked but transport/provider outcome is uncertain
     -> RECONCILIATION_REQUIRED start intent and command; HELD hold
     -> exact GET by the original cms_command_id
 
-exact GET finds command
+exact GET finds command, start window not over
     -> project the matching HAL command state; do not release the hold
+
+exact GET finds command, HAL has no transaction 2 minutes after
+command_expires_at (asked after that moment)
+    -> atomically CLOSED_NO_CHARGE command + RELEASED hold
+    -> intent REJECTED when the charger refused, otherwise EXPIRED
+    -> reason kept in last_error_category: start_refused,
+       start_accepted_not_begun, start_no_answer or start_not_sent
+    -> customer message customer.charge_not_started (not for a van booking)
 
 exact GET returns canonical HTTP 404
     -> atomically CONFIRMED_ABSENT command + RELEASED hold + REJECTED intent
@@ -218,9 +226,15 @@ authoritative transaction uses the same locked materializer as
 `transaction.started`; it cannot create a second session. A 404 is not
 transaction truth: CMS reconciles the exact command and makes the intent
 explicitly reconciliation-required rather than claiming an active session.
+HAL refuses a `StartTransaction` received after the command expired, so the
+same 404 given 2 minutes after `command_expires_at` proves that no charge can
+begin any more: CMS then closes the start as above. While HAL cannot be asked
+(5xx, timeout), nothing is released. A `REQUESTED` start whose process stopped
+before the HAL call is closed the same way.
 Late start evidence after a CMS `REJECTED`/`EXPIRED` intent is retained through
-the immutable fact receipt and moves the intent to reconciliation; it does not
-silently fabricate a normal session or stop the physical HAL transaction.
+the immutable fact receipt and moves the intent to reconciliation; the next
+pass reads the HAL transaction and makes it a normal session, which is billed
+in full at its end although its hold was already released.
 
 Confirmed absence is safe only because this is HAL's durable exact command
 lookup. CMS locks the command, intent, and hold; verifies the expected active

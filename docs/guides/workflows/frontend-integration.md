@@ -332,6 +332,12 @@ means no diagnostic evidence is retained, not a session error.
   (`OFFICE_CREDIT` / `OFFICE_CORRECTION`) and `reason_label`; inbox messages
   `customer.wallet_adjusted` (`resource_type` `WALLET_ADJUSTMENT`, open the
   wallet) and `customer.account_unblocked` (`CUSTOMER`).
+- A start that ends without a charge (customer app): about 8 to 10 minutes
+  after the tap the held money is released, the start shows `REJECTED` (the
+  charger refused) or `EXPIRED`, and the inbox message
+  `customer.charge_not_started` (`resource_type` `CHARGING_START`,
+  `resource_id` the start's id) says why and what to do next. Stop showing
+  "starting" and offer a new start.
 - CoW Driver app sign-in: there is no signup and no application screen; CPO
   staff create the Driver. First sign-in (and every forgotten password):
   `POST /api/v1/driver/auth/password/forgot` `{email}` (always 202, no

@@ -329,6 +329,11 @@ func (service *Service) applyCommandFact(tx *gorm.DB, p models.JSONB) error {
 	if command.State == "MATERIALIZED" && state != "MATERIALIZED" {
 		return nil
 	}
+	// A start closed without a charge keeps its reason: an old delivery
+	// answer that arrives late changes nothing. Only a real start reopens it.
+	if command.State == startClosedNoChargeState {
+		return nil
+	}
 	if err := tx.Model(&command).Updates(map[string]any{"state": state, "updated_at": service.now()}).Error; err != nil {
 		return err
 	}

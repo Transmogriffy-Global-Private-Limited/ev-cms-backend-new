@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -18,6 +19,7 @@ import (
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/invoice"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/liveops"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/models"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/notify"
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 	"gorm.io/gorm"
@@ -1063,35 +1065,92 @@ func (service *Service) markHALStopCommandFailure(ctx context.Context, commandID
 // command or session fact that wins the intent row lock leaves all financial
 // state untouched.
 func (service *Service) ReconcileConfirmedAbsentStartCommand(ctx context.Context, commandID uuid.UUID) error {
-	return service.terminalizeStartCommand(ctx, commandID, "RECONCILIATION_REQUIRED", constants.StartIntentStatusReconciliation, "CONFIRMED_ABSENT", "confirmed_absent", "HAL exact command lookup confirmed no durable command")
+	return service.closeStart(ctx, commandID, startClose{
+		from: func(command string, intent constants.StartIntentStatus) bool {
+			return command == "RECONCILIATION_REQUIRED" && intent == constants.StartIntentStatusReconciliation
+		},
+		commandState: "CONFIRMED_ABSENT", category: "confirmed_absent", detail: "HAL exact command lookup confirmed no durable command", tellCustomer: true,
+	})
 }
 
 // terminalizeUnattemptedStartCommand handles the narrow post-transaction
 // mapping race: RequestStart has not been called, so the command is known not
 // to exist at HAL. The normal preflight prevents this path in ordinary cases.
+// The caller answers the customer directly, so no message is sent.
 func (service *Service) terminalizeUnattemptedStartCommand(ctx context.Context, commandID uuid.UUID) error {
-	return service.terminalizeStartCommand(ctx, commandID, "PERSISTED", constants.StartIntentStatusRequested, "NOT_ATTEMPTED", "mapping_prerequisite_failed", "HAL mapping prerequisite failed before start command delivery")
+	return service.closeStart(ctx, commandID, startClose{
+		from: func(command string, intent constants.StartIntentStatus) bool {
+			return command == "PERSISTED" && intent == constants.StartIntentStatusRequested
+		},
+		commandState: "NOT_ATTEMPTED", category: "mapping_prerequisite_failed", detail: "HAL mapping prerequisite failed before start command delivery",
+	})
 }
 
-func (service *Service) terminalizeStartCommand(ctx context.Context, commandID uuid.UUID, expectedCommandState string, expectedIntentStatus constants.StartIntentStatus, terminalCommandState, errorCategory, errorDetail string) error {
+// Why a start ended without a charge, kept in
+// hal_command_records.last_error_category of a CLOSED_NO_CHARGE command.
+const (
+	startClosedNoChargeState = "CLOSED_NO_CHARGE"
+	// StartFailureRefused: the charger answered the start with a refusal.
+	StartFailureRefused = "start_refused"
+	// StartFailureNotBegun: the charger accepted the start and no charge
+	// began (most often no car was plugged in).
+	StartFailureNotBegun = "start_accepted_not_begun"
+	// StartFailureNoAnswer: HAL has no clear answer from the charger.
+	StartFailureNoAnswer = "start_no_answer"
+	// StartFailureNotSent: HAL never received the start.
+	StartFailureNotSent = "start_not_sent"
+)
+
+// CloseStartWithoutCharge ends a start whose window is over and for which HAL
+// confirmed that no charge began: the held money is released, the connector
+// and the customer are free again, the reason is kept and the customer is
+// told. halState is HAL's final command state, "" when HAL never had it.
+func (service *Service) CloseStartWithoutCharge(ctx context.Context, commandID uuid.UUID, halState string) error {
+	closing := startClose{
+		from: func(_ string, intent constants.StartIntentStatus) bool {
+			return slices.Contains(chargingStartActiveStatuses, intent)
+		},
+		commandState: startClosedNoChargeState, tellCustomer: true,
+	}
+	switch halState {
+	case "OCPP_REJECTED":
+		closing.category, closing.detail, closing.refused = StartFailureRefused, "The charger refused the start", true
+	case "OCPP_ACCEPTED":
+		closing.category, closing.detail = StartFailureNotBegun, "The charger accepted the start and no charge began in time"
+	case "":
+		closing.category, closing.detail = StartFailureNotSent, "HAL never received the start"
+	default:
+		closing.category, closing.detail = StartFailureNoAnswer, "The charger gave no clear answer to the start in time"
+	}
+	return service.closeStart(ctx, commandID, closing)
+}
+
+// startClose says which starts one closing step may end and what it records.
+type startClose struct {
+	from             func(command string, intent constants.StartIntentStatus) bool
+	commandState     string
+	category, detail string
+	// refused records REJECTED even after the window; otherwise a start
+	// closed after its window is EXPIRED.
+	refused      bool
+	tellCustomer bool
+}
+
+func (service *Service) closeStart(ctx context.Context, commandID uuid.UUID, closing startClose) error {
 	now := service.now()
 	return service.database.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var command models.HALCommandRecord
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&command, "cms_command_id = ? AND kind = ?", commandID, "START").Error; err != nil {
-			return err
-		}
-		if command.State != expectedCommandState || command.StartIntentID == nil {
-			return nil
-		}
-
+		// Intent before command, the order a charger start fact uses, so a
+		// real start and this close queue up instead of deadlocking.
 		var intent models.ChargingStartIntent
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&intent, "id = ?", *command.StartIntentID).Error; err != nil {
+		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&intent, "id = (SELECT start_intent_id FROM hal_command_records WHERE cms_command_id = ? AND kind = ?)", commandID, "START").Error
+		if err != nil {
 			return err
 		}
-		if intent.Status != expectedIntentStatus {
-			return nil
+		var command models.HALCommandRecord
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&command, "cms_command_id = ?", commandID).Error; err != nil {
+			return err
 		}
-		if intent.MaterializedSessionID != nil {
+		if intent.MaterializedSessionID != nil || command.State == "MATERIALIZED" || !closing.from(command.State, intent.Status) {
 			return nil
 		}
 
@@ -1107,32 +1166,42 @@ func (service *Service) terminalizeStartCommand(ctx context.Context, commandID u
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&hold, "start_intent_id = ?", intent.ID).Error; err != nil {
 			return err
 		}
-		if hold.Status != constants.WalletHoldStatusHeld {
-			if hold.Status == constants.WalletHoldStatusReleased {
-				return nil
+		switch hold.Status {
+		case constants.WalletHoldStatusHeld:
+			if err := tx.Model(&hold).Updates(map[string]any{"status": constants.WalletHoldStatusReleased, "released_at": now, "updated_at": now}).Error; err != nil {
+				return err
 			}
+			if command.TraceID != nil {
+				_ = service.recordChargingTraceWithRoot(tx, *command.TraceID, command.CPOID, chargingTraceRoot{StartIntentID: &intent.ID, CommandID: &commandID}, "CMS", "CMS", "COMMERCIAL", "POSTGRES", "STARTING", "Wallet reservation released", "", models.JSONB{"wallet_hold_id": hold.ID.String(), "amount": hold.Amount.String(), "currency": hold.Currency, "status": string(constants.WalletHoldStatusReleased), "reason": closing.category})
+			}
+		case constants.WalletHoldStatusReleased:
+			// The money is already free; the start itself still has to end.
+		default:
 			return fmt.Errorf("start command %s has non-releasable wallet hold state %s", commandID, hold.Status)
 		}
 
 		intentStatus := constants.StartIntentStatusRejected
-		if !now.Before(command.CommandExpiresAt) {
+		if !closing.refused && !now.Before(command.CommandExpiresAt) {
 			intentStatus = constants.StartIntentStatusExpired
 		}
-		if err := tx.Model(&hold).Updates(map[string]any{"status": constants.WalletHoldStatusReleased, "released_at": now, "updated_at": now}).Error; err != nil {
-			return err
-		}
-		if command.TraceID != nil {
-			_ = service.recordChargingTraceWithRoot(tx, *command.TraceID, command.CPOID, chargingTraceRoot{StartIntentID: &intent.ID, CommandID: &commandID}, "CMS", "CMS", "COMMERCIAL", "POSTGRES", "STARTING", "Wallet reservation released", "", models.JSONB{"wallet_hold_id": hold.ID.String(), "amount": hold.Amount.String(), "currency": hold.Currency, "status": string(constants.WalletHoldStatusReleased), "reason": errorCategory})
-		}
 		if err := tx.Model(&command).Updates(map[string]any{
-			"state":               terminalCommandState,
-			"last_error_category": errorCategory,
-			"last_error_detail":   errorDetail,
+			"state":               closing.commandState,
+			"last_error_category": closing.category,
+			"last_error_detail":   closing.detail,
 			"updated_at":          now,
 		}).Error; err != nil {
 			return err
 		}
-		return tx.Model(&intent).Updates(map[string]any{"status": intentStatus, "updated_at": now}).Error
+		if err := tx.Model(&intent).Updates(map[string]any{"status": intentStatus, "updated_at": now}).Error; err != nil {
+			return err
+		}
+		// Under a van booking the Driver starts the charge and the booking
+		// tells its customer what happens next.
+		if !closing.tellCustomer || intent.RoamingBookingID != nil {
+			return nil
+		}
+		return service.notifier.Publish(tx, notify.Notice{Type: notify.CustomerChargeNotStarted, CPOID: intent.CPOID, CustomerID: &intent.CustomerID, ResourceID: intent.ID.String(),
+			Data: models.JSONB{"start_intent_id": intent.ID.String(), "charger_id": intent.ChargerID.String(), "connector_id": intent.ConnectorID.String(), "reason": closing.category}})
 	})
 }
 

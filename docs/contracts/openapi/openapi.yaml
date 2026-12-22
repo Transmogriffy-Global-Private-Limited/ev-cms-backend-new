@@ -2481,7 +2481,7 @@ paths:
       operationId: listCustomerInbox
       summary: The customer's saved messages, newest first, with the unread count
       description: |
-        20 messages a page. A message is saved for every van booking message that has a title and line (the same text as its push copy) and for every staff reply and status change on the customer's support tickets. Messages stay (the live feed expires after its retention); there is no delete. `resource_type` and `resource_id` name what the message is about (`COW_BOOKING`, `SUPPORT_TICKET`, `WALLET_ADJUSTMENT` (open the wallet) or `CUSTOMER` (the account itself) today): open that screen. `unread_count` counts the whole inbox. For the next page send `before` and `before_id` from `next_before` and `next_before_id`.
+        20 messages a page. A message is saved for every van booking message that has a title and line (the same text as its push copy) and for every staff reply and status change on the customer's support tickets. Messages stay (the live feed expires after its retention); there is no delete. `resource_type` and `resource_id` name what the message is about (`COW_BOOKING`, `SUPPORT_TICKET`, `WALLET_ADJUSTMENT` (open the wallet), `CUSTOMER` (the account itself) or `CHARGING_START` (a start that ended without a charge) today): open that screen. `unread_count` counts the whole inbox. For the next page send `before` and `before_id` from `next_before` and `next_before_id`.
 
         Why it is needed: the live feed (`GET /api/v1/app/operations/events`) is not durable and a closed app misses it; the inbox is the customer's lasting record of messages. Each new message also sends `customer.inbox_message` on the live feed so the app can update its badge at once.
       security: [{BearerAuth: [], CPOAppID: []}]
@@ -16652,7 +16652,7 @@ components:
         type: {type: string, description: "The message type: a van booking message type (for example cow.booking_accepted), support.ticket_reply or support.ticket_status_changed"}
         title: {type: string, maxLength: 120}
         body: {type: string, maxLength: 500}
-        resource_type: {type: string, description: "COW_BOOKING, SUPPORT_TICKET, WALLET_ADJUSTMENT or CUSTOMER"}
+        resource_type: {type: string, description: "COW_BOOKING, SUPPORT_TICKET, WALLET_ADJUSTMENT, CUSTOMER or CHARGING_START"}
         resource_id: {type: string, description: The booking or ticket id}
         created_at: {type: string, format: date-time}
         read_at: {type: string, format: date-time, nullable: true}
