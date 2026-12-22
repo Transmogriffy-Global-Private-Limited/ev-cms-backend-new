@@ -1597,7 +1597,7 @@ func invoiceChargeRows(commercial commercialSnapshot) []invoiceChargeRow {
 // settlement truth or silently assigning an extra paisa to a tax component.
 func invoiceChargeAmounts(snapshot commercialSnapshot) (net decimal.Decimal, taxes [3]decimal.Decimal, rounding decimal.Decimal, available bool) {
 	total, err := decimal.NewFromString(snapshot.TotalAmount)
-	if err != nil || total.IsNegative() || !total.Equal(total.Round(2)) {
+	if err != nil {
 		return
 	}
 	var rates [3]decimal.Decimal
@@ -1610,17 +1610,11 @@ func invoiceChargeAmounts(snapshot commercialSnapshot) (net decimal.Decimal, tax
 			return
 		}
 	}
-	if commercial.ValidateGSTComponents(&rates[1], &rates[0], &rates[2]) != nil {
+	split, ok := commercial.SplitGST(total, rates[0], rates[1], rates[2])
+	if !ok {
 		return
 	}
-	base := total.Div(commercial.GSTMultiplier(rates[1], rates[0], rates[2]))
-	net = base.Round(2)
-	sum := net
-	for index, rate := range rates {
-		taxes[index] = base.Mul(rate).Div(decimal.NewFromInt(100)).Round(2)
-		sum = sum.Add(taxes[index])
-	}
-	return net, taxes, total.Sub(sum), true
+	return split.Net, [3]decimal.Decimal{split.CGST, split.SGST, split.IGST}, split.Rounding, true
 }
 
 func invoiceTariffBasis(tariff invoiceTariffSnapshot) string {

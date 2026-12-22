@@ -1,0 +1,59 @@
+// Package cpoanalytics answers a CPO's own numbers: money, energy, charges,
+// chargers, uptime, customers and vans. It only reads. Every view checks
+// the analytics.read permission and reads one CPO.
+//
+// Two definitions are shared by all of it (facts.go): money earned is what
+// customers' wallets paid for charges and van bookings, on the day it was
+// taken; a charge counts on the day its bill was taken. Days are Indian
+// days (period.go).
+package cpoanalytics
+
+import (
+	"context"
+	"net/http"
+	"slices"
+	"time"
+
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/auth"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/constants"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cpopermissions"
+	"github.com/google/uuid"
+	"github.com/shopspring/decimal"
+	"gorm.io/gorm"
+)
+
+var errForbidden = apiError(http.StatusForbidden, "cpo_permission_denied", "You do not have permission to view analytics.")
+
+// Service answers the analytics views.
+type Service struct {
+	database *gorm.DB
+	now      func() time.Time
+}
+
+func NewService(database *gorm.DB) *Service {
+	return &Service{database: database, now: func() time.Time { return time.Now().UTC() }}
+}
+
+// viewer is a signed-in staff member who may see analytics.
+type viewer struct {
+	cpoID uuid.UUID
+	// names: also holds customers.read, so customer names may be shown.
+	names bool
+}
+
+func (service *Service) authorize(ctx context.Context, principal auth.Principal) (viewer, error) {
+	if principal.Scope != constants.AuthScopeCPO || principal.CPOID == nil || *principal.CPOID == uuid.Nil {
+		return viewer{}, errForbidden
+	}
+	access, allowed, err := auth.EvaluateCPOPermission(ctx, service.database.WithContext(ctx), principal, cpopermissions.AnalyticsRead)
+	if err != nil {
+		return viewer{}, auth.CPOAuthorizationError(err)
+	}
+	if !allowed {
+		return viewer{}, errForbidden
+	}
+	return viewer{cpoID: *principal.CPOID, names: slices.Contains(access.Effective, cpopermissions.CustomersRead)}, nil
+}
+
+func money(value decimal.Decimal) string { return value.StringFixed(2) }
+func kwh(value decimal.Decimal) string   { return value.StringFixed(3) }

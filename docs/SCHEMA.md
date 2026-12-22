@@ -287,6 +287,13 @@ Migration files:
   `CUSTOMER_ACCOUNT_DELETED` to the `mail_outbox` template CHECK (`NOT VALID`).
   The down migration refuses once a deleted customer, an office wallet action
   or an account-deleted mail exists.
+- Migration `000111` is the CPO analytics base: indexes on
+  `(cpo_id, date)` for sessions (`settled_at`, `start_time`), starts, wallet
+  transactions, bookings (`created_at`, `billed_at`) and both invoice tables;
+  and one starting row in `charger_connection_history` and
+  `connector_status_history`, dated when `000107` was applied, for each
+  charger and connector that has not changed since. The down migration drops
+  the indexes and keeps the rows.
 
 ## Migration Behavior
 
