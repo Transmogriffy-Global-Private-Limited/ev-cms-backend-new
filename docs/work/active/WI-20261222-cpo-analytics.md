@@ -1,9 +1,11 @@
 # WI-20261222 CPO analytics engine
 
-- Status: In progress. Slices 1-2 built. Owner: Anubhab (built by a Claude thread). Started 2026-12-22.
+- Status: In progress. Slices 1-3 built. Owner: Anubhab (built by a Claude thread). Started 2026-12-22.
 - Development-plan reference: CPO administration (analytics).
 - Outcome so far: slice 1, failed starts close (`src/halops/operations.go`, `src/customerauth/charging.go`): 2 minutes after a start's window ends, and only when HAL then confirms no charge, the hold is released, the connector and customer are free, the reason is kept (`CLOSED_NO_CHARGE` command) and the customer gets `customer.charge_not_started` with the next step. A start never sent to HAL closes the same way. A late start still becomes a billed session.
 - Slice 2, the base: migration `000111` (date indexes, starting status rows); `commercial.SplitGST`, now also used by invoices; `src/cpoanalytics` with Indian-time ranges and the one definition of money (completed wallet debits for charges and bookings, on the day taken) and of a counted charge (on the day its bill was taken).
+- Slice 3, overview and trends (`Service.Overview`, `Service.Trends`): each number beside the range before; "needs attention" lists what is wrong now with what the customer sees and what the office does next. `GET /cpo/analytics` and the hub analytics route now use the same money (same fields, corrected figures). Charging sessions carry the `site` tag, and `SiteKind` filters the session and wallet list services; the routes still have to read a `site` query value (CPO API branch).
+- Known gap: a charge whose meter reading is impossible is never billed and keeps its hold; no office or platform tool settles it yet.
 - Owner decisions (2026-12-22): failed starts are fixed first; close after the 6-minute window plus a 2-minute margin; every problem the views show also says what happens next; charges are told apart as hub, CoW Fixed and CoW Roaming, with a shared tag and filter for the CPO lists.
 - Non-goals: CPO route code (CPO API branch); CSV downloads and the GST report.
 - Data impact: starts already stuck are closed by the first recovery passes after deploy.

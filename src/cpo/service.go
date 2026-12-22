@@ -242,6 +242,11 @@ func (service *Service) GetChargingSession(
 		return ChargingSessionView{}, fmt.Errorf("load invoice summary: %w", err)
 	}
 	view.Invoice = invoiceSummary
+	views := []ChargingSessionView{view}
+	if err := attachSessionSites(ctx, service.database, *principal.CPOID, views); err != nil {
+		return ChargingSessionView{}, err
+	}
+	view = views[0]
 
 	// Overlay live kWh for active sessions
 	if service.liveOperations != nil {
@@ -301,6 +306,9 @@ func (service *Service) ListChargingSessions(
 		view.Invoice = invoiceSummaries[session.ID]
 		result = append(result, view)
 	}
+	if err := attachSessionSites(ctx, service.database, *principal.CPOID, result); err != nil {
+		return ChargingSessionListResponse{}, err
+	}
 
 	response := ChargingSessionListResponse{
 		Sessions:  result,
@@ -349,12 +357,43 @@ func (service *Service) cpoInvoiceSummaries(ctx context.Context, cpoID uuid.UUID
 	return service.invoices.CPOSummaries(ctx, cpoID, sessionIDs)
 }
 
+func validSiteKind(kind string) error {
+	if kind != "" && !walletsite.ValidKind(kind) {
+		return invalid("site", "site must be HUB, COW_FIXED or COW_ROAMING.")
+	}
+	return nil
+}
+
+// attachSessionSites fills where each charge took place.
+func attachSessionSites(ctx context.Context, database *gorm.DB, cpoID uuid.UUID, views []ChargingSessionView) error {
+	if database == nil || len(views) == 0 {
+		return nil
+	}
+	refs := make([]walletsite.Ref, 0, len(views))
+	for index := range views {
+		refs = append(refs, walletsite.Ref{ID: views[index].ID, SessionID: &views[index].ID})
+	}
+	sites, err := walletsite.Tags(database.WithContext(ctx), cpoID, refs)
+	if err != nil {
+		return fmt.Errorf("load charging session sites: %w", err)
+	}
+	for index := range views {
+		if site, ok := sites[views[index].ID]; ok {
+			views[index].Site = &site
+		}
+	}
+	return nil
+}
+
 func (service *Service) validateChargingSessionListQuery(query *ChargingSessionListQuery) error {
 	if query.Limit == 0 {
 		query.Limit = defaultListLimit
 	}
 	if query.Limit < 1 || query.Limit > maxListLimit {
 		return invalid("limit", "Limit must be between 1 and 200.")
+	}
+	if err := validSiteKind(query.SiteKind); err != nil {
+		return err
 	}
 	if query.SortBy == "" {
 		query.SortBy = "created_at"
@@ -8715,6 +8754,10 @@ func (service *Service) ListWalletTransactions(
 			"limit",
 			"Limit must be between 1 and 200.",
 		)
+	}
+
+	if err := validSiteKind(query.SiteKind); err != nil {
+		return WalletTransactionListResponse{}, err
 	}
 
 	transactions, err := service.repository.ListWalletTransactions(ctx, *principal.CPOID, query)

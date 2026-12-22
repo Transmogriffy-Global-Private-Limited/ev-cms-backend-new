@@ -6805,9 +6805,11 @@ paths:
       summary: Get CPO analytics
       description: |
         Get CPO analytics data. By default returns overall totals for all time.
-        Supply `period` and `date` to filter session aggregates (TotalRevenue,
-        TotalUsage, TotalSessions) to a specific time window. The overall counts
-        of chargers and connectors remain unfiltered.
+        Supply `period` and `date` to filter revenue, usage and sessions to a
+        specific time window in Indian time. Revenue is what customers' wallets
+        paid for charges and van bookings (GST included), on the day it was
+        taken; usage and sessions are ended charges, on the day their bill was
+        taken. The counts of chargers and connectors remain unfiltered.
       security:
         - BearerAuth: []
           CPOAppID: []
@@ -6830,8 +6832,8 @@ paths:
             format: date
           description: |
             Reference date for the period (ISO 8601 date, YYYY-MM-DD). For
-            `period=day` it filters sessions started on that date; for `week`
-            it filters the Monday‑to‑Sunday week containing that date; for
+            `period=day` it keeps what was billed on that date; for `week`
+            it keeps the Monday‑to‑Sunday week containing that date; for
             `month` the calendar month; for `year` the calendar year.
           example: "2026-08-25"
       responses:
@@ -8231,7 +8233,8 @@ paths:
       description: |
         Returns aggregate analytics for a specific hub (total chargers, connectors, revenue, usage, sessions)
         along with the full list of chargers (with connectors and live operational status) belonging to that hub.
-        Optionally filter session aggregates by a time period using `period` and `date` parameters.
+        Optionally filter revenue, usage and sessions by a time period using `period` and `date` parameters; they
+        follow the same rules as `GET /api/v1/cpo/analytics` and count the charges that took place at this hub.
       security:
         - BearerAuth: []
           CPOAppID: []
@@ -17266,6 +17269,10 @@ components:
         transaction_id:
           type: integer
           format: int64
+        site:
+          allOf:
+            - $ref: "#/components/schemas/WalletTransactionSite"
+          description: Where the charge took place. Absent when it was never recorded.
         customer:
           $ref: "#/components/schemas/ChargingSessionCustomerView"
         charger:

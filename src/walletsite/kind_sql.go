@@ -31,3 +31,12 @@ func SessionHubSQL(session, start, charger string) string {
 func ValidKind(kind string) bool {
 	return kind == KindHub || kind == KindCowFixed || kind == KindCowRoaming
 }
+
+// KindOfSessionSQL is the site kind of the session whose id the given column
+// holds, for WHERE clauses of queries that don't join the session's start.
+func KindOfSessionSQL(idColumn string) string {
+	return `(SELECT ` + SessionKindSQL("site_s", "site_i", "site_c") + ` FROM charging_sessions site_s
+        LEFT JOIN charging_start_intents site_i ON site_i.cpo_id = site_s.cpo_id AND site_i.id = site_s.start_intent_id
+        LEFT JOIN chargers site_c ON site_c.cpo_id = site_s.cpo_id AND site_c.id = site_s.charger_id
+        WHERE site_s.id = ` + idColumn + `)`
+}

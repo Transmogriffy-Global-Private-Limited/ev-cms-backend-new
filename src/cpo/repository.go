@@ -7,9 +7,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/constants" // <-- added
-
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/constants"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cpoanalytics"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/models"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/walletsite"
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 	"gorm.io/gorm"
@@ -44,11 +45,10 @@ type Analytics struct {
 	TotalSessions   int64
 }
 
-// AnalyticsQuery holds optional time‑range filters for analytics.
-// It should be defined in schemas.go (or alongside the repository).
-
-// GetAnalytics returns overall and optionally period‑filtered analytics.
-// GetAnalytics returns overall or hub‑filtered analytics.
+// GetAnalytics counts chargers and connectors now, and adds up revenue,
+// energy and charges with the shared analytics definitions: money taken from
+// customers' wallets (GST included) on the Indian day it was taken, and
+// charges on the day they were billed. A hub counts its own charges.
 func (r *repository) GetAnalytics(
 	ctx context.Context,
 	cpoID uuid.UUID,
@@ -77,70 +77,13 @@ func (r *repository) GetAnalytics(
 		return Analytics{}, err
 	}
 
-	// 3) Build session aggregation query – join with chargers to filter by hub
-	db := r.db.WithContext(ctx).Model(&models.ChargingSession{}).
-		Joins("JOIN chargers ON chargers.id = charging_sessions.charger_id").
-		Where("charging_sessions.cpo_id = ?", cpoID)
-	if hubID != nil {
-		db = db.Where("chargers.hub_id = ?", *hubID)
-	}
-
-	// 4) Apply time filter if period and date are given and valid
-	if query.Period != "" && query.Date != "" {
-		var start, end time.Time
-		var err error
-
-		switch query.Period {
-		case "day":
-			start, err = time.Parse("2006-01-02", query.Date)
-			if err == nil {
-				end = start.Add(24 * time.Hour)
-				db = db.Where("start_time >= ? AND start_time < ?", start, end)
-			}
-		case "week":
-			t, err := time.Parse("2006-01-02", query.Date)
-			if err == nil {
-				offset := int((t.Weekday() + 6) % 7) // days back to Monday
-				start = t.AddDate(0, 0, -offset)
-				end = start.AddDate(0, 0, 7)
-				db = db.Where("start_time >= ? AND start_time < ?", start, end)
-			}
-		case "month":
-			t, err := time.Parse("2006-01-02", query.Date)
-			if err == nil {
-				start = time.Date(t.Year(), t.Month(), 1, 0, 0, 0, 0, t.Location())
-				end = start.AddDate(0, 1, 0)
-				db = db.Where("start_time >= ? AND start_time < ?", start, end)
-			}
-		case "year":
-			t, err := time.Parse("2006-01-02", query.Date)
-			if err == nil {
-				start = time.Date(t.Year(), 1, 1, 0, 0, 0, 0, t.Location())
-				end = start.AddDate(1, 0, 0)
-				db = db.Where("start_time >= ? AND start_time < ?", start, end)
-			}
-		default:
-			// Unsupported period – ignore filter (or you may return an error)
-		}
-	}
-
-	// 5) Execute aggregation
-	var sessionAnalytics struct {
-		TotalRevenue  decimal.Decimal
-		TotalUsage    decimal.Decimal
-		TotalSessions int64
-	}
-	if err := db.Select(
-		"COALESCE(SUM(total_amount), 0) as total_revenue, " +
-			"COALESCE(SUM(total_kwh), 0) as total_usage, " +
-			"COUNT(*) as total_sessions",
-	).Scan(&sessionAnalytics).Error; err != nil {
+	// 3) Money, energy and charges
+	start, end := cpoanalytics.CalendarRange(query.Period, query.Date)
+	totals, err := cpoanalytics.LoadTotals(r.db.WithContext(ctx), cpoID, start, end, cpoanalytics.Filter{HubID: hubID})
+	if err != nil {
 		return Analytics{}, err
 	}
-
-	analytics.TotalRevenue = sessionAnalytics.TotalRevenue
-	analytics.TotalUsage = sessionAnalytics.TotalUsage
-	analytics.TotalSessions = sessionAnalytics.TotalSessions
+	analytics.TotalRevenue, analytics.TotalUsage, analytics.TotalSessions = totals.Total, totals.KWh, totals.Charges
 
 	return analytics, nil
 }
@@ -211,6 +154,9 @@ func (r *repository) ListChargingSessions(
 	}
 	if query.CustomerID != nil {
 		db = db.Where("charging_sessions.customer_id = ?", *query.CustomerID)
+	}
+	if query.SiteKind != "" {
+		db = db.Where(walletsite.KindOfSessionSQL("charging_sessions.id")+" = ?", query.SiteKind)
 	}
 
 	if query.StartTimeFrom != nil {
@@ -610,6 +556,10 @@ func (r *repository) ListWalletTransactions(ctx context.Context, cpoID uuid.UUID
 
 	if query.CustomerID != nil {
 		db = db.Where("customers.id = ?", *query.CustomerID)
+	}
+	if query.SiteKind != "" {
+		db = db.Where("CASE WHEN wallet_transactions.roaming_booking_id IS NOT NULL THEN '"+walletsite.KindCowRoaming+"' ELSE "+
+			walletsite.KindOfSessionSQL("wallet_transactions.session_id")+" END = ?", query.SiteKind)
 	}
 
 	if query.Before != nil {

@@ -895,6 +895,8 @@ type ChargingSessionView struct {
 	StopIgnored         *ChargingSessionStopIgnoredView `json:"stop_ignored,omitempty"`
 	Close               *ChargingSessionCloseView       `json:"close,omitempty"`
 	Invoice             invoice.CPOSummary              `json:"invoice"`
+	// Site says where the charge took place; absent when it was never recorded.
+	Site *walletsite.Site `json:"site,omitempty"`
 }
 
 type ChargingSessionStopIgnoredView struct {
@@ -977,6 +979,8 @@ type ChargingSessionListQuery struct {
 	Status     *constants.SessionStatus
 	ChargerID  *uuid.UUID
 	CustomerID *uuid.UUID
+	// SiteKind keeps one kind of place: HUB, COW_FIXED or COW_ROAMING.
+	SiteKind string
 
 	SortBy    string
 	SortOrder string
@@ -1076,6 +1080,9 @@ type WalletTransactionListQuery struct {
 	BeforeID   *uuid.UUID
 	Limit      int
 	CustomerID *uuid.UUID
+	// SiteKind keeps one kind of place: HUB, COW_FIXED or COW_ROAMING. Rows
+	// without a place, such as top-ups, are then left out.
+	SiteKind string
 }
 
 // WalletTransactionView represents a wallet transaction for the CPO admin view.

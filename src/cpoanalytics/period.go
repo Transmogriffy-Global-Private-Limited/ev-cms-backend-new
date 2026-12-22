@@ -121,3 +121,20 @@ func (bucket Bucket) next(start time.Time) time.Time {
 		return start.AddDate(0, 0, 1)
 	}
 }
+
+// CalendarRange is the Indian day, week (from Monday), month or year that
+// holds a date. Without a known period and a valid date it is all time.
+func CalendarRange(period, date string) (time.Time, time.Time) {
+	day, err := time.ParseInLocation(dateLayout, date, India)
+	if err == nil {
+		switch period {
+		case "day", "week", "month":
+			start := Bucket(period).start(day)
+			return start, Bucket(period).next(start)
+		case "year":
+			start := time.Date(day.Year(), 1, 1, 0, 0, 0, 0, India)
+			return start, start.AddDate(1, 0, 0)
+		}
+	}
+	return time.Date(2000, 1, 1, 0, 0, 0, 0, India), time.Date(9999, 1, 1, 0, 0, 0, 0, India)
+}

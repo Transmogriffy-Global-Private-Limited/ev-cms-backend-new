@@ -2266,8 +2266,10 @@ The read is side-effect free and does not contact the HAL.
 ```
 
 `total_revenue` and `total_usage` are decimal strings. Revenue is the sum of
-persisted session `total_amount`; usage is the sum of persisted session
-`total_kwh`. Counts are non-negative integers and include only records owned by
+completed wallet debits for charges and van bookings (GST included), on the
+Indian day each was taken; `total_sessions` and `total_usage` are ended
+charges, on the day their bill was taken. Optional `period` and `date` work as
+in 9.4C. Counts are non-negative integers and include only records owned by
 the authenticated CPO. Errors are `401 unauthorized`, `403 forbidden`, or
 `500 internal_error`.
 
@@ -2283,14 +2285,15 @@ Optional query parameters:
 
 - `period`: `day`, `week`, `month`, or `year`;
 - `date`: ISO `YYYY-MM-DD` reference date for the selected period. For `day`,
-  sessions started on that date are included; `week` uses the Monday–Sunday
+  what was billed on that date (Indian time) is included; `week` uses the Monday–Sunday
   week containing the date; `month` uses the calendar month; and `year` uses
   the calendar year. The filter is applied only when both `period` and `date`
   are present; otherwise the aggregate is unfiltered.
 
 The response contains `hub`, `analytics`, and `chargers`. `analytics` uses the
 same decimal-string aggregates as the tenant route (`total_chargers`,
-`total_connectors`, `total_revenue`, `total_usage`, and `total_sessions`).
+`total_connectors`, `total_revenue`, `total_usage`, and `total_sessions`),
+counting the charges that took place at this Hub.
 `chargers` is the full CPO-scoped charger projection for the Hub, including its
 connectors and live operational fields.
 
