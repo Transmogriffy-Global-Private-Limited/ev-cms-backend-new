@@ -2344,7 +2344,7 @@ optional `site` (`HUB`, `COW_FIXED`, or `COW_ROAMING`).
 | `BusiestHours` | use for each hour of the week |
 | `Uptime` | online against offline time since the recorder of `000107` went live; vans apart |
 | `Customers` | who charges, comes back and owes |
-| `Money` | top-ups, money used, office actions, wallets now, GST by invoice month |
+| `Money` | top-ups, money used, office actions, wallets now, GST by the month on the paper (invoices, debit notes and credit notes apart) |
 | `VanService` | van bookings, trips, offers, duty and charging hours; `403 cow_not_enabled` without the van module |
 
 Shared rules:
@@ -2362,6 +2362,45 @@ Shared rules:
   ids without `cow.drivers.read`. No view gives an email or a phone number.
 - The session and wallet list routes also filter by place (`site`: `HUB`,
   `COW_FIXED` or `COW_ROAMING`), reading it into `SiteKind`.
+
+### 9.4E CSV downloads
+
+`ServeDownload` in `src/cpoanalytics` makes one CSV file per call for the CPO
+portal. It checks `reports.download` (Owner and Admin by default; not
+`analytics.read`) and reads one CPO. The CPO route that calls it is not mounted
+yet.
+
+| Report | One row per | Range goes by |
+| --- | --- | --- |
+| `charging-sessions` | charge | the day its bill was taken |
+| `wallet-ledger` | movement of a customer's money | the day it moved |
+| `top-ups` | top-up asked for, also failed and unfinished ones | the day it was asked |
+| `van-bookings` | van booking | the day it was asked |
+| `chargers` | charger, with use, money, failed starts and hours offline | the range |
+| `gst-register` | invoice, debit note or credit note | the date on the paper |
+| `gst-summary` | month, state and GST rate | the date on the paper |
+| `gst-documents` | month and number series: first, last, how many, how many missing | the date on the paper |
+
+- The range is the one of the analytics views (`from`, `to`, at most 366 days,
+  this month so far when left out). A file has at most 200,000 rows; more is
+  `400 report_too_large`.
+- `404 report_not_found` for another name, `503 downloads_busy` when two files
+  are being made and a third waited 20 seconds. A file is made in full before it
+  is sent, so an error is never half a file. Nothing is kept on the server.
+- UTF-8 with a byte order mark, comma separated. Moments are Indian time (the
+  only place outside the PDFs and emails; every JSON answer stays UTC), money has
+  2 decimals, kWh 3. Text that starts like a formula gets a leading apostrophe.
+- Customer names, emails and phones read `Not shown` without `customers.read`,
+  Driver names without `cow.drivers.read`.
+- A charge under a van booking has no money in `charging-sessions`; it is in
+  `van-bookings`, so the two files together hold every rupee once.
+- `gst-register` shows credit notes as positive amounts, as printed;
+  `gst-summary` takes them off in its net columns, and equals the register. The
+  state is where the power was given (the hub's or the Zone's). Its last rows
+  count bills and notes whose paper is not made yet. It is not an upload file
+  for the GST portal.
+- Every download writes audit `REPORT_DOWNLOADED` with the report, range, row
+  count and whether customer names were in it.
 
 ### 9.5 `POST /api/v1/cpo/hubs`
 

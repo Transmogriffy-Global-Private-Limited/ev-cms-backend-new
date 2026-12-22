@@ -1,6 +1,8 @@
 // Package cpoanalytics answers a CPO's own numbers: money, energy, charges,
-// chargers, uptime, customers and vans. It only reads. Every view checks
-// the analytics.read permission and reads one CPO.
+// chargers, uptime, customers and vans, and makes the CSV files of the same
+// facts (downloads.go). It only reads, except that a download is logged. Every
+// view checks the analytics.read permission, a download reports.download, and
+// reads one CPO.
 //
 // Two definitions are shared by all of it (facts.go): money earned is what
 // customers' wallets paid for charges and van bookings, on the day it was
@@ -28,10 +30,15 @@ var errForbidden = apiError(http.StatusForbidden, "cpo_permission_denied", "You 
 type Service struct {
 	database *gorm.DB
 	now      func() time.Time
+	// downloads holds one token per file being made.
+	downloads chan struct{}
+	// maxRows is the most rows a file may have.
+	maxRows int
 }
 
 func NewService(database *gorm.DB) *Service {
-	return &Service{database: database, now: func() time.Time { return time.Now().UTC() }}
+	return &Service{database: database, now: func() time.Time { return time.Now().UTC() },
+		downloads: make(chan struct{}, maxDownloadsAtOnce), maxRows: maxDownloadRows}
 }
 
 // viewer is a signed-in staff member who may see analytics.
@@ -44,10 +51,14 @@ type viewer struct {
 }
 
 func (service *Service) authorize(ctx context.Context, principal auth.Principal) (viewer, error) {
+	return service.authorizeFor(ctx, principal, cpopermissions.AnalyticsRead, errForbidden)
+}
+
+func (service *Service) authorizeFor(ctx context.Context, principal auth.Principal, permission string, errForbidden error) (viewer, error) {
 	if principal.Scope != constants.AuthScopeCPO || principal.CPOID == nil || *principal.CPOID == uuid.Nil {
 		return viewer{}, errForbidden
 	}
-	access, allowed, err := auth.EvaluateCPOPermission(ctx, service.database.WithContext(ctx), principal, cpopermissions.AnalyticsRead)
+	access, allowed, err := auth.EvaluateCPOPermission(ctx, service.database.WithContext(ctx), principal, permission)
 	if err != nil {
 		return viewer{}, auth.CPOAuthorizationError(err)
 	}

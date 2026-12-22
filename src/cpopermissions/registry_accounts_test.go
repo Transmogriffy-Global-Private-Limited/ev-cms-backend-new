@@ -6,11 +6,11 @@ import (
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/constants"
 )
 
-// TestCustomerAccountPermissionDefaults pins the wallet + accounts keys:
+// TestCustomerAccountPermissionDefaults pins the wallet, accounts and reports keys:
 // Owner and Admin get them by default, Operator and Viewer do not (an Owner
 // can still allow them per staff member through an override).
 func TestCustomerAccountPermissionDefaults(t *testing.T) {
-	for key, want := range map[string]string{WalletsAdjust: "wallets.adjust", CustomersBlock: "customers.block"} {
+	for key, want := range map[string]string{WalletsAdjust: "wallets.adjust", CustomersBlock: "customers.block", ReportsDownload: "reports.download"} {
 		if !Known(key) || key != want {
 			t.Fatalf("%s is not a catalog key", want)
 		}

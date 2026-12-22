@@ -25,6 +25,7 @@ func (f *fixture) office(c testCustomer, action, direction, amount, reason strin
 	f.exec(`INSERT INTO wallet_transactions (id, cpo_id, wallet_id, amount, transaction_type, status, created_at) VALUES (?, ?, ?, ?, ?, 'COMPLETED', ?)`, transaction, f.cpo, c.wallet, amount, direction, at)
 	f.exec(`INSERT INTO wallet_adjustments (id, cpo_id, customer_id, wallet_id, wallet_transaction_id, action, direction, amount, reason_category, note, created_by_user_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'test note', ?, ?)`,
 		id, f.cpo, c.id, c.wallet, transaction, action, direction, amount, reason, f.owner.UserID, at)
+	f.exec(`UPDATE wallet_transactions SET wallet_adjustment_id = ? WHERE id = ?`, id, transaction)
 }
 
 func (f *fixture) invoice(c testCustomer, session uuid.UUID, serial int, amount string, at time.Time) {
