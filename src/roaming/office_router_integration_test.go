@@ -261,7 +261,10 @@ func TestCPORoamingDebitNoteDownloadPostgres(t *testing.T) {
 	f := newFixture(t)
 	other := newFixture(t)
 	vanA := f.van(f.zone.ID, zoneLat+0.012, zoneLng, 40)
+	vanB := f.van(f.zone.ID, zoneLat+0.02, zoneLng, 40)
 	customer := f.customer("3000")
+	// A customer can have only one open booking, so the other booking needs its own.
+	otherCustomer := f.customer("3000")
 	service, _ := f.tripService()
 	now := time.Now().UTC()
 
@@ -270,7 +273,8 @@ func TestCPORoamingDebitNoteDownloadPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	booking2, _, err := service.CreateBooking(bg, customer.principal, "dn2", BookingRequest{SearchID: list.SearchID, UnitIDs: []uuid.UUID{vanA.unitID}})
+	otherList := search(t, service, otherCustomer, nil)
+	booking2, _, err := service.CreateBooking(bg, otherCustomer.principal, "dn2", BookingRequest{SearchID: otherList.SearchID, UnitIDs: []uuid.UUID{vanB.unitID}})
 	if err != nil {
 		t.Fatal(err)
 	}
