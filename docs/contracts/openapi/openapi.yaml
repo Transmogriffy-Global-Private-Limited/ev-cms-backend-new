@@ -6899,6 +6899,188 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
+  /api/v1/cpo/customers/{customer_id}/wallet-adjustments:
+    post:
+      tags: [CPO Operations - Account & Notifications]
+      operationId: adjustCPOCustomerWallet
+      summary: Add an office credit or balance correction to a customer wallet
+      description: |
+        Requires `wallets.adjust`, an active CPO, and a required `Idempotency-Key`
+        header (1 to 64 safe characters, no line breaks). Writes one `COMPLETED`
+        wallet transaction and one `wallet_adjustments` row, audit
+        `CUSTOMER_WALLET_ADJUSTED`, and notifies the customer. Allowed while the
+        customer is `BLOCKED` and while the CPO subscription has expired.
+      security:
+        - BearerAuth: []
+          CPOAppID: []
+      parameters:
+        - $ref: "#/components/parameters/CPOAppIDHeader"
+        - name: customer_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: "Unique key (1 to 64 characters, no line breaks). Reuse on retry."
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CPOWalletAdjustmentRequest"
+      responses:
+        "200":
+          description: "Idempotent replay (`replayed: true`); nothing changed."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CPOWalletAdjustmentResult"
+        "201":
+          description: Wallet adjustment created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CPOWalletAdjustmentResult"
+        "400":
+          description: "`invalid_request`, `invalid_idempotency_key`, `invalid_action`, `invalid_direction`, `invalid_amount`, `amount_too_large`, `invalid_reason_category`, `invalid_note`, or `invalid_support_ticket`"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CPOBusinessForbidden"
+        "404":
+          description: "`customer_not_found`"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "409":
+          description: "`customer_deleted`, `correction_exceeds_available`, or `idempotency_conflict`"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/cpo/customers/{customer_id}/block:
+    post:
+      tags: [CPO Operations - Account & Notifications]
+      operationId: blockCPOCustomer
+      summary: Block a customer account and revoke all active sessions
+      description: |
+        Requires `customers.block` and an active CPO. Stops the customer from
+        signing in, charging, or booking, ends all active sign-ins, and writes
+        audit `CUSTOMER_BLOCKED`. The reason is internal to CPO staff.
+      security:
+        - BearerAuth: []
+          CPOAppID: []
+      parameters:
+        - $ref: "#/components/parameters/CPOAppIDHeader"
+        - name: customer_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CPOCustomerBlockRequest"
+      responses:
+        "200":
+          description: Customer account blocked.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CPOCustomerBlockView"
+        "400":
+          description: "`invalid_request` or `invalid_reason`"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CPOBusinessForbidden"
+        "404":
+          description: "`customer_not_found`"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "409":
+          description: "`customer_already_blocked`, `customer_deleted`, or `customer_has_open_items` (with `error.reasons`)."
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/CustomerLockOutRefusedError"
+                  - $ref: "#/components/schemas/ErrorEnvelope"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/cpo/customers/{customer_id}/unblock:
+    post:
+      tags: [CPO Operations - Account & Notifications]
+      operationId: unblockCPOCustomer
+      summary: Unblock a blocked customer account
+      description: |
+        Requires `customers.block` and an active CPO. Returns the customer to
+        `ACTIVE`, notifies them through the inbox (`customer.account_unblocked`),
+        and writes audit `CUSTOMER_UNBLOCKED`.
+      security:
+        - BearerAuth: []
+          CPOAppID: []
+      parameters:
+        - $ref: "#/components/parameters/CPOAppIDHeader"
+        - name: customer_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Customer account unblocked.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CPOCustomerBlockView"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CPOBusinessForbidden"
+        "404":
+          description: "`customer_not_found`"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "409":
+          description: "`customer_not_blocked` or `customer_deleted`"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
   /api/v1/cpo/customers/{customer_id}:
     get:
       tags: [CPO Operations - Account & Notifications]
@@ -14729,6 +14911,83 @@ components:
               type: array
               minItems: 1
               items: {type: string, enum: [CHARGING_OPEN, BOOKING_OPEN, BOOKING_BILL_UNPAID, MONEY_HELD, WALLET_HAS_MONEY, WALLET_OWES_MONEY, TOP_UP_IN_PROGRESS, DISPUTE_OPEN]}
+    CPOWalletAdjustmentRequest:
+      type: object
+      additionalProperties: false
+      required: [action, amount, reason_category, note]
+      properties:
+        action:
+          type: string
+          enum: [CREDIT_OFFICE, CORRECTION]
+        direction:
+          type: string
+          enum: [CREDIT, DEBIT]
+          description: "Optional for `CREDIT_OFFICE` (defaults to `CREDIT`); required for `CORRECTION`."
+        amount:
+          type: string
+          pattern: "^[0-9]+(?:\\.[0-9]{1,2})?$"
+          description: "Positive INR amount with at most 2 decimal places."
+        reason_category:
+          type: string
+          enum: [GOODWILL, CHARGE_REFUND, BILLING_MISTAKE, PAID_NOT_CREDITED, RETURNED_OUTSIDE_APP, WRITE_OFF, OTHER]
+        note:
+          type: string
+          minLength: 5
+          maxLength: 500
+          description: "Internal staff note; never shown to the customer."
+        support_ticket_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: "Optional dispute ticket UUID belonging to the same customer."
+    CPOWalletAdjustmentView:
+      type: object
+      additionalProperties: false
+      required: [id, customer_id, wallet_id, wallet_transaction_id, action, direction, amount, reason_category, reason_label, note, created_by_user_id, created_at]
+      properties:
+        id: {type: string, format: uuid}
+        customer_id: {type: string, format: uuid}
+        wallet_id: {type: string, format: uuid}
+        wallet_transaction_id: {type: string, format: uuid}
+        action: {type: string, enum: [CREDIT_OFFICE, CORRECTION]}
+        direction: {type: string, enum: [CREDIT, DEBIT]}
+        amount: {type: string}
+        reason_category: {type: string, enum: [GOODWILL, CHARGE_REFUND, BILLING_MISTAKE, PAID_NOT_CREDITED, RETURNED_OUTSIDE_APP, WRITE_OFF, OTHER]}
+        reason_label: {type: string}
+        note: {type: string}
+        support_ticket_id: {type: string, format: uuid, nullable: true}
+        created_by_user_id: {type: string, format: uuid}
+        created_at: {type: string, format: date-time}
+    CPOWalletAdjustmentResult:
+      type: object
+      additionalProperties: false
+      required: [adjustment, wallet_balance, wallet_currency, replayed]
+      properties:
+        adjustment:
+          $ref: "#/components/schemas/CPOWalletAdjustmentView"
+        wallet_balance: {type: string}
+        wallet_currency: {type: string}
+        replayed: {type: boolean}
+    CPOCustomerBlockRequest:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          minLength: 5
+          maxLength: 500
+          description: "Internal staff reason for blocking the customer."
+    CPOCustomerBlockView:
+      type: object
+      additionalProperties: false
+      required: [customer_id, status]
+      properties:
+        customer_id: {type: string, format: uuid}
+        status: {type: string, enum: [ACTIVE, BLOCKED]}
+        blocked_reason: {type: string, nullable: true}
+        blocked_at: {type: string, format: date-time, nullable: true}
+        blocked_by_user_id: {type: string, format: uuid, nullable: true}
     SupportDisputeOpenError:
       type: object
       additionalProperties: false

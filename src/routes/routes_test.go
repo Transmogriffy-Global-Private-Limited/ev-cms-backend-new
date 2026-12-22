@@ -22,6 +22,7 @@ import (
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cowpricing"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cpo"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/customerauth"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/customerblock"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/driverauth"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/driverduty"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/integrations"
@@ -33,6 +34,7 @@ import (
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/subscriptions"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/superadmin"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/support"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/walletadjust"
 	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -236,6 +238,9 @@ func TestCredentialRoutesAreRegisteredAndProtected(t *testing.T) {
 		{http.MethodGet, "/api/v1/cpo/cow/zones/00000000-0000-0000-0000-000000000001/roaming-settings"},
 		{http.MethodPut, "/api/v1/cpo/cow/zones/00000000-0000-0000-0000-000000000001/roaming-settings"},
 		{http.MethodGet, "/api/v1/cpo/cow/roaming-settings/00000000-0000-0000-0000-000000000001/versions"},
+		{http.MethodPost, "/api/v1/cpo/customers/00000000-0000-0000-0000-000000000001/wallet-adjustments"},
+		{http.MethodPost, "/api/v1/cpo/customers/00000000-0000-0000-0000-000000000001/block"},
+		{http.MethodPost, "/api/v1/cpo/customers/00000000-0000-0000-0000-000000000001/unblock"},
 		{http.MethodGet, "/api/v1/app/me"},
 		{http.MethodPatch, "/api/v1/app/profile"},
 		{http.MethodPost, "/api/v1/app/vehicles"},
@@ -494,6 +499,7 @@ func newCredentialRouteTestRouterWithLog(
 	roamingService := roaming.NewService(nil, nil, customerAuthService, config.Roaming{})
 	RegisterRoamingRoutes(router, customerAuthService, driverAuthService, roamingService)
 	RegisterCPORoamingRoutes(router, authService, roamingService)
+	RegisterCPOCustomerAccountRoutes(router, authService, walletadjust.NewService(nil), customerblock.NewService(nil))
 	RegisterInboxRoutes(router, customerAuthService, inbox.NewService(nil))
 	return router
 }

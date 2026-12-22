@@ -18,6 +18,7 @@ import (
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cowpricing"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cpo"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/customerauth"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/customerblock"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/driverauth"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/driverdocs"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/driverduty"
@@ -37,6 +38,7 @@ import (
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/subscriptions"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/superadmin"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/support"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/walletadjust"
 	"github.com/google/uuid"
 )
 
@@ -298,6 +300,9 @@ func run() error {
 		cfg.LogLevel == config.LogLevelDebug,
 		superadminService,
 	)
+	walletAdjustService := walletadjust.NewService(gormDB).WithNotifier(notifier)
+	customerBlockService := customerblock.NewService(gormDB).WithNotifier(notifier)
+	routes.RegisterCPOCustomerAccountRoutes(httpRouter, authService, walletAdjustService, customerBlockService)
 	routes.RegisterInboxRoutes(httpRouter, customerAuthService, inbox.NewService(gormDB))
 	dutyService := driverduty.NewService(gormDB).WithNotifier(notifier)
 	if len(cfg.DriverDocuments.Key) > 0 {
