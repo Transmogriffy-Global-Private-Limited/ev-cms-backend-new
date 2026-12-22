@@ -502,11 +502,30 @@ func TestBookingOfficeCloseSilentCloseAndLateExtraPostgres(t *testing.T) {
 		f.must(invoices.ReconcileBookings(bg, 100))
 		f.must(invoices.ReconcileDebitNotes(bg, 100))
 	}
-	notes, err := invoices.DebitNotes(bg, f.cpo.ID, []uuid.UUID{booking.ID})
+	notes, err := invoice.ListDebitNotes(f.database, f.cpo.ID, []uuid.UUID{booking.ID})
 	f.must(err)
 	if got := notes[booking.ID]; len(got) != 1 || got[0].Taxable != "40.00" || got[0].GST != "7.20" || got[0].Total != "47.20" ||
-		!got[0].Downloadable || !strings.HasPrefix(got[0].NoteNumber, "DN/") || !strings.HasPrefix(got[0].InvoiceNumber, "INV/") {
+		got[0].Status != invoice.DebitNoteReady || !strings.HasPrefix(got[0].Number, "DN/") || !strings.HasPrefix(got[0].InvoiceNumber, "INV/") {
 		t.Fatalf("booking debit notes = %+v", notes)
+	}
+	view, err = service.WithInvoices(invoices).GetBooking(bg, customer.principal, booking.ID)
+	if err != nil || len(view.Bill.DebitNotes) != 1 || view.Bill.Amount.Total != "188.80" {
+		t.Fatalf("bill with debit note = %+v %v", view.Bill, err)
+	}
+	file, err := service.OpenDebitNote(bg, customer.principal, booking.ID, view.Bill.DebitNotes[0].ID)
+	f.must(err)
+	file.Content.Close()
+	if !strings.HasPrefix(file.Name, "DN-") {
+		t.Fatalf("debit note file = %s", file.Name)
+	}
+	_, err = service.OpenDebitNote(bg, customer.principal, booking.ID, uuid.New())
+	wantAPIError(t, err, http.StatusNotFound, "debit_note_not_found")
+	_, err = service.OpenDebitNote(bg, f.customer("3000").principal, booking.ID, view.Bill.DebitNotes[0].ID)
+	if err == nil {
+		t.Fatal("another customer opened the debit note")
+	}
+	if got := countType(f.events(booking.ID), notify.CustomerBookingExtraCharged); got != 1 {
+		t.Fatalf("extra charged messages = %d, want 1", got)
 	}
 	if _, err := service.CableStowed(bg, driver, booking.ID, TripRequest{}); err != nil {
 		t.Fatal(err)

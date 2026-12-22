@@ -13,6 +13,8 @@ import (
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/config"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/invoice"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/models"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/notify"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/operationalrealtime"
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 )
@@ -95,7 +97,14 @@ func TestLateExtraGetsOneDebitNoteWithPostgreSQL(t *testing.T) {
 	h := newSettlementHarness(t)
 	sender := &noteSender{}
 	invoices := h.invoices(sender)
+	saved := &savedMessages{}
+	h.service.WithNotifier(notify.New(operationalrealtime.New(h.db, config.Platform{EventRetention: time.Hour})).WithInbox(saved))
 	first, second := h.lateExtra(), h.lateExtra()
+	// The customer is told once per extra, on the charge itself.
+	if len(saved.messages) != 2 || saved.messages[0].ResourceType != notify.ResourceChargingSession || saved.messages[0].ResourceID != first.session.ID.String() ||
+		saved.messages[0].CustomerID != first.principal.CustomerID || !strings.Contains(saved.messages[0].Body, "debit note") {
+		t.Fatalf("messages = %+v", saved.messages)
+	}
 
 	// No first invoice yet: the note waits for it and uses no number.
 	if err := invoices.ReconcileDebitNotes(h.ctx, 50); err != nil {
@@ -154,8 +163,8 @@ func TestLateExtraGetsOneDebitNoteWithPostgreSQL(t *testing.T) {
 	}
 
 	// The customer opens their own note; nobody else can.
-	summaries, err := invoices.DebitNotes(h.ctx, h.fixture.cpo.ID, []uuid.UUID{first.session.ID})
-	if err != nil || len(summaries[first.session.ID]) != 1 || !summaries[first.session.ID][0].Downloadable || !strings.HasPrefix(summaries[first.session.ID][0].InvoiceNumber, "INV/") {
+	summaries, err := invoice.ListDebitNotes(h.db, h.fixture.cpo.ID, []uuid.UUID{first.session.ID})
+	if err != nil || len(summaries[first.session.ID]) != 1 || summaries[first.session.ID][0].Status != invoice.DebitNoteReady || !strings.HasPrefix(summaries[first.session.ID][0].InvoiceNumber, "INV/") {
 		t.Fatalf("summaries = %+v %v", summaries, err)
 	}
 	noteID := summaries[first.session.ID][0].ID

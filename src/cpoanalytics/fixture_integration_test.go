@@ -136,7 +136,7 @@ func (f *fixture) charger(name string, hub *uuid.UUID, mode string) testCharger 
 	if hub == nil {
 		status = "INACTIVE" // the database lets only hub chargers be ACTIVE
 	}
-	f.exec(`INSERT INTO chargers (id, cpo_id, hub_id, charger_id, ocpp_identity, status, charger_name, deployment_mode, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+	f.exec(`INSERT INTO chargers (id, cpo_id, hub_id, charger_id, ocpp_identity, status, charger_name, deployment_mode, max_power_kw, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 60, ?)`,
 		c.id, f.cpo, hub, testsupport.ChargerPublicID(), "OCPP-"+c.id.String(), status, name, mode, ist(11, 1, 0, 0))
 	f.exec(`INSERT INTO connectors (id, cpo_id, charger_id, connector_number, connector_type, created_at) VALUES (?, ?, ?, 1, 'CCS2', ?)`, c.connector, f.cpo, c.id, ist(11, 1, 0, 0))
 	return c

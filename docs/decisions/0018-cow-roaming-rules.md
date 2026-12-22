@@ -220,7 +220,8 @@ office once.
     A charger reading that arrives after the booking was billed is its own
     wallet debit linked to the booking (owner, 2026-12-17), worked out with
     the booking's own price and the rule 19 meter check; the invoice stays as
-    issued and a lower reading is not refunded.
+    issued, the extra gets a GST debit note (rule 22) and a lower reading is
+    not refunded.
 18. Session settlement in CMS (`settleCompletedSession`) skips its own
     per-session debit for sessions owned by a booking (`roaming_booking_id`
     set, copied from the start), and the booking debits once. This is CMS
@@ -239,9 +240,15 @@ office once.
     A negative wallet blocks new starts until topped up. Built as one full
     debit per session (no separate overshoot row), recorded in the charging
     trace (hold and overshoot amounts); invoices are unchanged. Meter sanity
-    guard: above the hold, energy over the charger's `max_power_kw` x session
-    hours x 1.10 is not debited and stays RECONCILIATION_REQUIRED (no check
-    when `max_power_kw` is 0).
+    guard: above the hold, energy over the charger's `max_power_kw` (the
+    connector's rating when that is 0) x session hours x 1.10 is impossible.
+    Such a charge is billed at once (owner, 2026-12-22) on its last believable
+    reading, or else on the most the charger could give, never above the hold;
+    the reported reading and the reason are kept and the office is told. If
+    the reading was true and the rating wrong, the company bears the
+    difference. With no rating at all nothing is checked and the office is
+    asked to fill it in. For a booking the energy is capped at the most the
+    charger could give (rule 17).
 20. GST at the Zone's charging rate is added to every fee charged when no
     energy was supplied: the en-route cancel (rule 11), and the no-show, the
     cancel after arrival and the customer-side cannot-charge (rule 13)
@@ -252,17 +259,25 @@ office once.
 21. A session with no HAL fact for the stuck timeout is auto-closed: billed on
     the last accepted meter value, with an audit reason. The timeout is a CPO
     setting with a default of 30 minutes, allowed range 10 to 240. The customer
-    or CPO staff can also close one by hand.
+    or CPO staff can also close one by hand. Widened (owner, 2026-12-22): a
+    charger that stays `UNKNOWN` for the timeout after a HAL restart counts as
+    away; a silent session whose online charger shows no charge on its
+    connector is closed too (its end message was refused or lost); a staff
+    close HAL did not answer is remembered and finishes by itself, unless the
+    charger is still charging when it is back.
 22. When the charger comes back, the stop is retried. If no power flowed after
     the close, nothing more happens. Otherwise the late completion is deduped
     and the extra energy is billed per rule 19.
     Built and live (owner decisions in
     `docs/work/archive/WI-20261208-stuck-session-close.md`): auto-close only
-    when HAL's connection fact says `OFFLINE` and HAL answered a stop request;
+    in the cases of rule 21 and when HAL answered a stop request;
     the CPO timeout applies live to running sessions; the session ends at the
     last accepted meter reading's time; CMS polls HAL for 7 days for the
-    charger's end; the late extra is its own wallet debit (the issued invoice
-    is unchanged), a lower late meter is not refunded. Customer close after 10
+    charger's end; the late extra is its own wallet debit with its own GST
+    debit note (owner, 2026-12-22: own `DN` number series, emailed, the
+    customer is told; the issued invoice is unchanged), an impossible late
+    extra is not taken and is shown to the office, a lower late meter is not
+    refunded. Customer close after 10
     minutes of silence; CPO staff close with permission
     `charging_sessions.close` and a reason (`POST /api/v1/cpo/charging-sessions/{id}/close`). Contract:
     `docs/contracts/api/administrative-http-api.md` section 12.4.3.

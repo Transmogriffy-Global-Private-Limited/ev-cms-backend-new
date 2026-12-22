@@ -280,6 +280,24 @@ paths:
         "404": {description: "`booking_not_found`, or `invoice_not_found` (nothing was paid)", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
         "409": {description: "`invoice_pending` (still being prepared; try again in a minute) or `invoice_unavailable`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
         "500": {$ref: "#/components/responses/InternalError"}
+  /api/v1/app/cow/roaming/bookings/{booking_id}/debit-notes/{debit_note_id}:
+    get:
+      tags: [App User CoW Van Booking]
+      operationId: downloadCoWRoamingBookingDebitNote
+      summary: Download a GST debit note of the booking
+      description: |
+        The paper for money taken after the booking's invoice, because the charger sent its final reading late. The ids and status are in `bill.debit_notes`. It is also emailed to the customer.
+
+        Why it is needed: the invoice never changes, so the extra money has its own paper, and the charging debit note route is keyed by a charging session.
+      security: [{BearerAuth: []}]
+      parameters: [{$ref: "#/components/parameters/CPOAppIDHeader"}, {$ref: "#/components/parameters/CoWRoamingBookingID"}, {$ref: "#/components/parameters/DebitNoteID"}]
+      responses:
+        "200": {description: The debit note PDF, content: {application/pdf: {schema: {type: string, format: binary}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {description: "`cow_unavailable` or `cpo_app_id_mismatch`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "404": {description: "`booking_not_found` or `debit_note_not_found`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "409": {description: "`debit_note_pending` (still being prepared; try again in a minute) or `debit_note_unavailable`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
   /api/v1/app/cow/roaming/bookings/current:
     get:
       tags: [App User CoW Van Booking]
@@ -3043,6 +3061,8 @@ paths:
       description: |
         Closes an open charging session or settles a `RECONCILIATION_REQUIRED` session on behalf of CPO staff.
         Requires `charging_sessions.close` and a non-empty `reason` (1-200 characters).
+        A session whose meter reading is more than the charger could give is billed on its last believable reading, never above the money held.
+        `503 hal_unavailable` means the charger gateway did not answer: the close is saved and finishes by itself once it does. If the car is still charging then, the charge goes on and staff can close it again.
       security:
         - BearerAuth: []
           CPOAppID: []
@@ -3089,7 +3109,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
         "503":
-          description: "`hal_unavailable` or `charging_session_close_unavailable`"
+          description: "`hal_unavailable` (the close is saved and finishes by itself) or `charging_session_close_unavailable`"
           content:
             application/json:
               schema:
@@ -10192,6 +10212,30 @@ paths:
         "409": {description: "`invoice_not_eligible`, `invoice_pending`, or `invoice_unavailable`.", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
         "503": {description: Invoice reads are temporarily unavailable.}
 
+  /api/v1/app/charging-sessions/{session_id}/debit-notes/{debit_note_id}:
+    get:
+      tags: [App Charging]
+      operationId: downloadCustomerChargingDebitNote
+      summary: Download a GST debit note of the customer's charging session
+      description: "The paper for money taken after the invoice, because the charger sent its final reading late. The ids and status are in `debit_notes` of the session and its history row. It is also emailed to the customer."
+      security: [{BearerAuth: []}]
+      parameters:
+        - {$ref: "#/components/parameters/CPOAppIDHeader"}
+        - name: session_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - {$ref: "#/components/parameters/DebitNoteID"}
+      responses:
+        "200": {description: The debit note PDF, content: {application/pdf: {schema: {type: string, format: binary}}}}
+        "400": {description: "`invalid_session_id` or `invalid_debit_note_id`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {description: "`debit_note_not_found`: absent, or not this customer's.", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "409": {description: "`debit_note_pending` (still being prepared; try again in a minute) or `debit_note_unavailable`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {description: "`invoice_unavailable`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+
   /api/v1/cpo/charging-sessions/{session_id}/invoice:
     get:
       tags: [CPO Operations - Charging Sessions]
@@ -11336,6 +11380,11 @@ components:
         routing metadata, not an authentication secret or tenant selector.
 
   parameters:
+    DebitNoteID:
+      name: debit_note_id
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
     CoWRoamingBookingID:
       name: booking_id
       in: path
@@ -16104,6 +16153,7 @@ components:
         tax: {$ref: "#/components/schemas/ChargingSessionTax"}
         financial: {$ref: "#/components/schemas/ChargingSessionFinancial"}
         invoice: {$ref: "#/components/schemas/ChargingSessionInvoiceSummary"}
+        debit_notes: {type: array, description: "GST debit notes for money taken after the invoice, because the charger sent its final reading late; absent when there are none.", items: {$ref: "#/components/schemas/DebitNote"}}
 
     CustomerLiveChargingSessionListResponse:
       type: object
@@ -16179,6 +16229,7 @@ components:
         charger: {$ref: "#/components/schemas/ChargingSessionCharger"}
         connector: {$ref: "#/components/schemas/ChargingSessionConnector"}
         invoice: {$ref: "#/components/schemas/ChargingSessionInvoiceSummary"}
+        debit_notes: {type: array, description: "GST debit notes for money taken after the invoice, because the charger sent its final reading late; absent when there are none.", items: {$ref: "#/components/schemas/DebitNote"}}
 
     CustomerRatingHistoryItem:
       type: object
@@ -16212,6 +16263,21 @@ components:
         issued_at: {type: string, format: date-time, nullable: true}
         ready_at: {type: string, format: date-time, nullable: true}
         download_available: {type: boolean, description: True only for an integrity-ready artifact.}
+
+    DebitNote:
+      type: object
+      additionalProperties: false
+      required: [id, status, number, invoice_number, issued_at, taxable, gst, total]
+      description: The GST paper for money taken after an invoice was made. It names that invoice, which never changes.
+      properties:
+        id: {type: string, format: uuid}
+        status: {type: string, enum: [READY, PREPARING, UNAVAILABLE], description: "READY: download it; PREPARING: try again in a minute; UNAVAILABLE: contact the operator."}
+        number: {type: string, example: "DN/26-27/000001"}
+        invoice_number: {type: string, example: "INV/26-27/000001"}
+        issued_at: {type: string, format: date-time}
+        taxable: {type: string, example: "40.00"}
+        gst: {type: string, example: "7.20"}
+        total: {type: string, example: "47.20", description: "What was taken from the wallet: taxable + gst."}
 
     CPOChargingSessionInvoiceSummary:
       type: object
@@ -16880,10 +16946,10 @@ components:
       type: object
       nullable: true
       description: What the closed booking billed; null while open and for bookings closed without a bill (free cancel before set off, abandoned).
-      required: [status, reason, amount, billed_at, road_km, without_maps, invoice]
+      required: [status, reason, amount, billed_at, road_km, without_maps, invoice, debit_notes]
       properties:
         status: {type: string, enum: [PENDING, BILLED, FREE], description: "PENDING: the fee of a cancel on the way is still being worked out (at most about 10 minutes); BILLED: paid from the wallet, one debit; FREE: nothing to pay."}
-        reason: {type: string, enum: [EN_ROUTE_CANCEL, DOOR_CANCEL, NO_SHOW, CANNOT_CHARGE, CHARGED, CHARGED_FAULT, FREE], description: "CHARGED: visit fees + the larger of the slab minimum and the energy. CHARGED_FAULT: visit fees + the energy, minimum waived (ended on the operator's side). A charger reading that arrives after the bill is its own wallet debit linked to the booking; the invoice stays as issued."}
+        reason: {type: string, enum: [EN_ROUTE_CANCEL, DOOR_CANCEL, NO_SHOW, CANNOT_CHARGE, CHARGED, CHARGED_FAULT, FREE], description: "CHARGED: visit fees + the larger of the slab minimum and the energy. CHARGED_FAULT: visit fees + the energy, minimum waived (ended on the operator's side). A charger reading that arrives after the bill is its own wallet debit linked to the booking, with its own GST debit note (`debit_notes`); the invoice stays as issued."}
         amount:
           nullable: true
           allOf: [{$ref: "#/components/schemas/CoWRoamingAmount"}]
@@ -16898,6 +16964,7 @@ components:
           properties:
             status: {type: string, enum: [READY, PREPARING, UNAVAILABLE]}
             number: {type: string, nullable: true}
+        debit_notes: {type: array, description: "GST debit notes for money taken after the invoice (a late final charger reading); empty for almost every booking.", items: {$ref: "#/components/schemas/DebitNote"}}
     CoWRoamingHistory:
       type: object
       required: [items, has_more, next_before, next_before_id]

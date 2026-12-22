@@ -98,6 +98,7 @@ func RegisterRoutes(group *gin.RouterGroup, service *Service) {
 	protected.GET("/charging-sessions/:session_id/rating", handler.getChargingSessionRating)
 	protected.PUT("/charging-sessions/:session_id/rating", handler.putChargingSessionRating)
 	protected.GET("/charging-sessions/:session_id/invoice", handler.downloadInvoice)
+	protected.GET("/charging-sessions/:session_id/debit-notes/:debit_note_id", handler.downloadDebitNote)
 	// Only an already-established physical charging transaction may continue
 	// through CPO suspension. Never attach this middleware to paid Start routes.
 	continuation := group.Group("")
@@ -242,6 +243,47 @@ func (handler *Handler) downloadInvoice(ctx *gin.Context) {
 	ctx.Header("Cache-Control", "no-store")
 	ctx.Header("X-Content-Type-Options", "nosniff")
 	http.ServeContent(ctx.Writer, ctx.Request, download.Name, download.ModTime, download.Content)
+}
+
+func (handler *Handler) downloadDebitNote(ctx *gin.Context) {
+	principal, ok := CurrentPrincipal(ctx)
+	if !ok {
+		writeError(ctx, errUnauthorized)
+		return
+	}
+	id, err := uuid.Parse(ctx.Param("session_id"))
+	if err != nil || id == uuid.Nil {
+		writeError(ctx, &APIError{Status: http.StatusBadRequest, Code: "invalid_session_id", Message: "The charging session ID is invalid."})
+		return
+	}
+	noteID, err := uuid.Parse(ctx.Param("debit_note_id"))
+	if err != nil || noteID == uuid.Nil {
+		writeError(ctx, &APIError{Status: http.StatusBadRequest, Code: "invalid_debit_note_id", Message: "The debit note ID is invalid."})
+		return
+	}
+	if handler.service.invoices == nil {
+		writeError(ctx, &APIError{Status: http.StatusServiceUnavailable, Code: "invoice_unavailable", Message: "Invoices are temporarily unavailable."})
+		return
+	}
+	content, name, modTime, err := handler.service.invoices.OpenDebitNote(ctx.Request.Context(), principal.CPOID, &principal.CustomerID, id, noteID)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		err = &APIError{Status: http.StatusNotFound, Code: "debit_note_not_found", Message: "The debit note was not found."}
+	case errors.Is(err, invoice.ErrNotReady):
+		err = &APIError{Status: http.StatusConflict, Code: "debit_note_pending", Message: "The debit note is still being prepared. Try again in a minute."}
+	case errors.Is(err, invoice.ErrCorrupt):
+		err = &APIError{Status: http.StatusConflict, Code: "debit_note_unavailable", Message: "The debit note cannot be shown right now. Contact the operator."}
+	}
+	if err != nil {
+		writeError(ctx, err)
+		return
+	}
+	defer content.Close()
+	ctx.Header("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": name}))
+	ctx.Header("Content-Type", "application/pdf")
+	ctx.Header("Cache-Control", "no-store")
+	ctx.Header("X-Content-Type-Options", "nosniff")
+	http.ServeContent(ctx.Writer, ctx.Request, name, modTime, content)
 }
 
 func (handler *Handler) operationalEvents(ctx *gin.Context) {

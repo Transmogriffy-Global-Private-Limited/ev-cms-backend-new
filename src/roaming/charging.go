@@ -1152,6 +1152,9 @@ func (service *Service) sweepLateExtras(database *gorm.DB, now time.Time) (int, 
 					return fmt.Errorf("lower wallet balance: %w", err)
 				}
 				status = "BILLED"
+				if err := service.tellCustomer(tx, booking, notify.CustomerBookingExtraCharged); err != nil {
+					return err
+				}
 			} else {
 				extra = decimal.Zero
 			}

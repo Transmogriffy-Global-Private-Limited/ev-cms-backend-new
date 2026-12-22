@@ -36,9 +36,11 @@ type WalletsNow struct {
 	Owing     Owing  `json:"owing"`
 }
 
-// GSTMonth is one Indian month, cut to the range, by invoice date. Total is
-// Taxable plus GST. LateExtraGST is GST in extra money taken after a late
-// meter reading; no invoice covers it, so it is not in GST.
+// GSTMonth is one Indian month, cut to the range, by the date on the paper.
+// Total is Taxable plus GST, of invoices only. The debit notes for money
+// taken after a late meter reading stand beside them. LateExtraGST is GST in
+// such money whose debit note is not made yet, on the day it was taken. The
+// month's GST is GST + DebitNoteGST + LateExtraGST, nothing counted twice.
 type GSTMonth struct {
 	Month        string `json:"month"`
 	Invoices     int64  `json:"invoices"`
@@ -46,12 +48,18 @@ type GSTMonth struct {
 	Taxable      string `json:"taxable"`
 	GST          string `json:"gst"`
 	LateExtraGST string `json:"late_extra_gst"`
+
+	DebitNotes       int64  `json:"debit_notes"`
+	DebitNoteTotal   string `json:"debit_note_total"`
+	DebitNoteTaxable string `json:"debit_note_taxable"`
+	DebitNoteGST     string `json:"debit_note_gst"`
 }
 
 // MoneyView is the money view. Earned is money used for charges and
 // bookings; office actions stand beside it and are not taken off. WalletIn
 // and WalletOut are everything that moved, so TopUps and the rest can be
-// checked against them.
+// checked against them. GSTInvoiced is GST on papers made in the range,
+// invoices and debit notes; LateExtraGST is all late extras taken in it.
 type MoneyView struct {
 	Period         Period         `json:"period"`
 	Previous       Period         `json:"previous"`
@@ -181,8 +189,9 @@ var invoicesSQL = `invoice_rows AS (
 
 func loadGST(database *gorm.DB, cpoID uuid.UUID, period Period, result *MoneyView) error {
 	type month struct {
-		invoices          int64
-		total, gst, extra decimal.Decimal
+		invoices, notes    int64
+		total, gst, extra  decimal.Decimal
+		noteTotal, noteGST decimal.Decimal
 	}
 	months := map[string]*month{}
 	result.GSTByMonth = []GSTMonth{}
@@ -197,11 +206,18 @@ func loadGST(database *gorm.DB, cpoID uuid.UUID, period Period, result *MoneyVie
 		Total    decimal.Decimal
 		GST      decimal.Decimal
 		Extra    decimal.Decimal
+
+		Notes     int64
+		NoteTotal decimal.Decimal
+		NoteGST   decimal.Decimal
 	}
 	if err := database.Raw(`WITH `+moneySQL+`, `+invoicesSQL+`
-        SELECT to_char(issued_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM') AS month, COUNT(*) AS invoices, SUM(total) AS total, SUM(gst) AS gst, 0 AS extra FROM invoice_rows GROUP BY 1
-        UNION ALL SELECT to_char(created_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM'), 0, 0, 0, SUM(gst) FROM money_rows WHERE late_extra GROUP BY 1`,
-		cpoID, period.Start, period.End, cpoID, period.Start, period.End, cpoID, period.Start, period.End).Scan(&rows).Error; err != nil {
+        SELECT to_char(issued_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM') AS month, COUNT(*) AS invoices, SUM(total) AS total, SUM(gst) AS gst, 0 AS extra, 0 AS notes, 0 AS note_total, 0 AS note_gst FROM invoice_rows GROUP BY 1
+        UNION ALL SELECT to_char(created_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM'), 0, 0, 0, SUM(gst), 0, 0, 0 FROM money_rows m
+            WHERE late_extra AND NOT EXISTS (SELECT 1 FROM debit_notes n WHERE n.wallet_transaction_id = m.id) GROUP BY 1
+        UNION ALL SELECT to_char(issued_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM'), 0, 0, 0, 0, COUNT(*), SUM(total), SUM(gst) FROM debit_notes
+            WHERE cpo_id = ? AND issued_at >= ? AND issued_at < ? GROUP BY 1`,
+		cpoID, period.Start, period.End, cpoID, period.Start, period.End, cpoID, period.Start, period.End, cpoID, period.Start, period.End).Scan(&rows).Error; err != nil {
 		return fmt.Errorf("add up gst: %w", err)
 	}
 	all := decimal.Zero
@@ -209,12 +225,15 @@ func loadGST(database *gorm.DB, cpoID uuid.UUID, period Period, result *MoneyVie
 		sum := months[row.Month]
 		sum.invoices += row.Invoices
 		sum.total, sum.gst, sum.extra = sum.total.Add(row.Total), sum.gst.Add(row.GST), sum.extra.Add(row.Extra)
-		all = all.Add(row.GST)
+		sum.notes += row.Notes
+		sum.noteTotal, sum.noteGST = sum.noteTotal.Add(row.NoteTotal), sum.noteGST.Add(row.NoteGST)
+		all = all.Add(row.GST).Add(row.NoteGST)
 	}
 	for _, key := range keys {
 		sum := months[key]
 		result.GSTByMonth = append(result.GSTByMonth, GSTMonth{Month: key, Invoices: sum.invoices, Total: money(sum.total), Taxable: money(sum.total.Sub(sum.gst)),
-			GST: money(sum.gst), LateExtraGST: money(sum.extra)})
+			GST: money(sum.gst), LateExtraGST: money(sum.extra),
+			DebitNotes: sum.notes, DebitNoteTotal: money(sum.noteTotal), DebitNoteTaxable: money(sum.noteTotal.Sub(sum.noteGST)), DebitNoteGST: money(sum.noteGST)})
 	}
 	result.GSTInvoiced = money(all)
 	// Bills of the range whose invoice is not made yet: why GST invoiced can

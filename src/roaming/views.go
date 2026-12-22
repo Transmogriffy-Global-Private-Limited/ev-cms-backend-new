@@ -3,6 +3,7 @@ package roaming
 import (
 	"context"
 	"fmt"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/invoice"
 	"strings"
 	"time"
 
@@ -88,6 +89,9 @@ type BillView struct {
 	// Invoice: READY (download it), PREPARING or UNAVAILABLE; null when
 	// nothing was paid.
 	Invoice *InvoiceRef `json:"invoice"`
+	// DebitNotes: papers for money taken after the invoice (a late final
+	// charger reading); empty for almost every booking.
+	DebitNotes []invoice.DebitNoteSummary `json:"debit_notes"`
 }
 
 // InvoiceRef is the booking's invoice state.
@@ -412,7 +416,7 @@ func billView(tx *gorm.DB, booking bookingRow) (*BillView, error) {
 	if booking.BillStatus == nil {
 		return nil, nil
 	}
-	view := &BillView{Status: *booking.BillStatus, BilledAt: booking.BilledAt, WithoutMaps: booking.FeeWithoutMaps}
+	view := &BillView{Status: *booking.BillStatus, BilledAt: booking.BilledAt, WithoutMaps: booking.FeeWithoutMaps, DebitNotes: []invoice.DebitNoteSummary{}}
 	if booking.BillReason != nil {
 		view.Reason = *booking.BillReason
 	}
@@ -446,6 +450,11 @@ func billView(tx *gorm.DB, booking bookingRow) (*BillView, error) {
 			view.Invoice.Status = InvoiceUnavailable
 		}
 	}
+	notes, err := invoice.ListDebitNotes(tx, booking.CPOID, []uuid.UUID{booking.ID})
+	if err != nil {
+		return nil, err
+	}
+	view.DebitNotes = append(view.DebitNotes, notes[booking.ID]...)
 	return view, nil
 }
 

@@ -3920,6 +3920,24 @@ invoice_not_eligible`; a final session without a ready artifact is `409
 invoice_pending`; and a ready record whose bytes fail integrity verification is
 terminal `409 invoice_unavailable` rather than an automatic regeneration.
 
+Money taken after the invoice, because the charger sent its final reading late,
+gets a GST debit note (migration `000113`), for a charge and for a van booking.
+One note per extra wallet debit: number `DN/26-27/000001` in its own series per
+CPO and financial year, the first invoice's number and date, taxable value,
+GST rates and amounts, total. The invoice never changes. The invoice worker
+issues it within about a minute (also for older extras, dated the day it is
+made; it waits until the first invoice exists) and emails the PDF to the
+customer's current address. The customer downloads it from:
+
+```text
+GET /api/v1/app/charging-sessions/{session_id}/debit-notes/{debit_note_id}
+GET /api/v1/app/cow/roaming/bookings/{booking_id}/debit-notes/{debit_note_id}
+```
+
+`404 debit_note_not_found`, `409 debit_note_pending` (try again in a minute),
+`409 debit_note_unavailable`. Session detail and history carry `debit_notes`
+only when there is one; a booking's `bill.debit_notes` is always present.
+
 Session/history projections expose a small invoice lifecycle object. Customer
 projections contain readiness, immutable number/timestamps, and
 `download_available`; CPO projections additionally contain safe
@@ -3971,8 +3989,13 @@ materialization fact (charger clocks are never used).
 **Automatic close.** The HAL reconciler (every minute) closes a session when
 both are true: no HAL fact for the CPO's `settings.stuck_session_timeout_minutes`
 (default 30, allowed 10 to 240; a change applies live to running sessions), and
-HAL's connection fact for the charger is `OFFLINE`. `UNKNOWN`, a missing runtime
-row, or stale-looking data never count as offline. Before closing, CMS makes
+HAL's connection fact for the charger is `OFFLINE`, or `UNKNOWN` for the whole
+timeout (HAL restarted and the charger never came back). A missing runtime row
+or stale-looking data never count as offline. A session is also closed while its
+charger is online when nothing came for it for the timeout and its connector
+shows no charge (reason `connector_shows_no_charge`: the charger's end message
+was refused or lost); `Charging`, `SuspendedEV`, `SuspendedEVSE` and an unknown
+connector status never qualify. Before closing, CMS makes
 sure HAL holds a stop for the transaction (looked up, or sent as requester
 `CPO`, reason `stuck_session_auto_close`). If HAL does not answer, nothing is
 closed and the next pass retries, so a HAL outage cannot close sessions in bulk.
@@ -3980,8 +4003,17 @@ Every condition is re-checked under the session row lock.
 
 **Billing.** A closed session ends at the time of the last accepted meter
 reading (start time if none) with that reading's energy, and is settled at once
-with the normal settlement rules (overshoot debit and plausibility guard
-included). The customer can start again immediately.
+with the normal settlement rules (overshoot debit included). The customer can
+start again immediately.
+
+**Impossible readings.** When a bill is above the money held and the energy is
+more than the charger could give (rated power x time x 1.10; the connector's
+rating when the charger has none), the charge is billed at once on its last
+believable reading, or else on the most the charger could give, and never above
+the money held. The charger's own reading and the reason are kept
+(`reported_meter_stop_wh`, `reported_end_time`, `bill_limited_reason`,
+`bill_limited_at`) and the office sees the charge in the analytics attention
+list. Without any rating nothing can be checked and the reading is billed.
 
 **Late completion.** For 7 days after a close the reconciler keeps asking HAL
 for the transaction's end. When the charger's own end arrives: no extra energy
@@ -3990,7 +4022,9 @@ debited once as its own wallet ledger row (idempotency key
 `charging-late-completion-<session_id>`, the wallet may go negative) with
 `BILLED`; a lower meter gives `LOWER_METER` with no refund; an implausible extra
 (above the charger's power x time x 1.10) gives `RECONCILIATION_REQUIRED` and
-is not debited. The issued invoice is never changed.
+is not debited; the office sees it in the attention list. The issued invoice is
+never changed: a `BILLED` extra gets a GST debit note and the customer is told
+(`customer.extra_charged`).
 
 ```text
 POST /api/v1/app/charging-sessions/{session_id}/close
@@ -4017,14 +4051,18 @@ Requires permission `charging_sessions.close` (default for Owner, Admin,
 Operator) and a JSON body `{"reason": "..."}` with a reason of 1 to 200
 characters (`400 invalid_close_reason` otherwise). Staff may close any open
 session with no silence minimum; a session that ended but waits in
-`RECONCILIATION_REQUIRED` is settled at the lower of its amount and its wallet
-hold. If the charger ended it, the staff close is recorded with `late_status`
+`RECONCILIATION_REQUIRED` is settled by the normal rules (an impossible reading
+on the safe amount above). If HAL does not answer, the answer is `503
+hal_unavailable` and the close is remembered: it finishes by itself when HAL
+answers and the charger is away for 10 minutes or shows no charge, and is
+dropped when the charger reports the charge still running, which the office
+sees and can close again. If the charger ended it, the staff close is recorded with `late_status`
 `CONFIRMED_NO_EXTRA`; if CMS closed it earlier, its original close record and
 its pending late completion are kept and the staff decision is in the trace.
 Returns `200` with `session_id`, `status`, `settlement_status`, `closed_by`,
 `closed_at`, `close_reason`, `meter_stop_wh`, `total_kwh`, `total_amount`, and
 `currency` (`404 charging_session_not_found`, `409 session_not_closable`,
-`503 hal_unavailable`). The CPO timeout (`stuck_session_timeout_minutes`,
+`503 hal_unavailable`: saved, finishes by itself). The CPO timeout (`stuck_session_timeout_minutes`,
 10-240, default 30) is exposed on `GET /api/v1/cpo/settings` and accepted as an
 optional form field on `POST` and `PUT /api/v1/cpo/settings` (`400
 invalid_stuck_session_timeout`).
@@ -4188,7 +4226,7 @@ the final absent-score segment. `created_at` uses the legacy `before` pair;
 CoW is a CMS-only module (migrations `000080` to `000093`, `000096`, `000100` and `000102` to `000106`). It is off by
 default for every CPO and is switched on by Platform. The detail of every
 operation is in its CoW contract and in the canonical OpenAPI; this section
-only maps the surface. The canonical OpenAPI has 406 operations in total.
+only maps the surface. The canonical OpenAPI has 408 operations in total.
 
 | Plane | Operations | Contracts |
 |---|---|---|

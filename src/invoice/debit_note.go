@@ -575,22 +575,29 @@ func (service *Service) openDebitNoteFile(row debitNoteRow) (io.ReadSeekCloser, 
 	})
 }
 
-// DebitNoteSummary is one note as the apps show it. Status is the same public
-// state an invoice has.
+// States of a debit note's PDF as the apps show them.
+const (
+	DebitNoteReady       = "READY"
+	DebitNotePreparing   = "PREPARING"
+	DebitNoteUnavailable = "UNAVAILABLE"
+)
+
+// DebitNoteSummary is one note as the apps show it. Status: READY (download
+// it), PREPARING or UNAVAILABLE.
 type DebitNoteSummary struct {
 	ID            uuid.UUID `json:"id"`
-	NoteNumber    string    `json:"note_number"`
+	Status        string    `json:"status"`
+	Number        string    `json:"number"`
 	InvoiceNumber string    `json:"invoice_number"`
 	IssuedAt      time.Time `json:"issued_at"`
 	Taxable       string    `json:"taxable"`
 	GST           string    `json:"gst"`
 	Total         string    `json:"total"`
-	Downloadable  bool      `json:"downloadable"`
 }
 
-// DebitNotes lists the notes of the given charges or bookings, by charge or
-// booking id, oldest first.
-func (service *Service) DebitNotes(ctx context.Context, cpoID uuid.UUID, ids []uuid.UUID) (map[uuid.UUID][]DebitNoteSummary, error) {
+// ListDebitNotes lists the notes of the given charges or bookings, by charge
+// or booking id, oldest first.
+func ListDebitNotes(database *gorm.DB, cpoID uuid.UUID, ids []uuid.UUID) (map[uuid.UUID][]DebitNoteSummary, error) {
 	result := map[uuid.UUID][]DebitNoteSummary{}
 	if len(ids) == 0 {
 		return result, nil
@@ -600,15 +607,22 @@ func (service *Service) DebitNotes(ctx context.Context, cpoID uuid.UUID, ids []u
 		OwnerID       uuid.UUID    `gorm:"column:owner_id"`
 		InvoiceNumber string       `gorm:"column:invoice_number"`
 	}
-	if err := service.database.WithContext(ctx).Raw(`SELECT n.*, COALESCE(s.session_id, b.booking_id) AS owner_id, COALESCE(s.invoice_number, b.invoice_number) AS invoice_number
-        FROM debit_notes n LEFT JOIN charging_session_invoices s ON s.id = n.session_invoice_id LEFT JOIN cow_roaming_booking_invoices b ON b.id = n.booking_invoice_id
-        WHERE n.cpo_id = ? AND (s.session_id IN ? OR b.booking_id IN ?) ORDER BY n.issued_at, n.serial`, cpoID, ids, ids).Scan(&rows).Error; err != nil {
+	if err := database.Raw(`SELECT n.*, i.session_id AS owner_id, i.invoice_number FROM charging_session_invoices i JOIN debit_notes n ON n.session_invoice_id = i.id
+        WHERE i.cpo_id = @cpo AND i.session_id IN @ids
+        UNION ALL SELECT n.*, i.booking_id, i.invoice_number FROM cow_roaming_booking_invoices i JOIN debit_notes n ON n.booking_invoice_id = i.id
+        WHERE i.cpo_id = @cpo AND i.booking_id IN @ids ORDER BY issued_at, serial`, map[string]any{"cpo": cpoID, "ids": ids}).Scan(&rows).Error; err != nil {
 		return nil, fmt.Errorf("list debit notes: %w", err)
 	}
 	for _, row := range rows {
-		note := row.Note
-		result[row.OwnerID] = append(result[row.OwnerID], DebitNoteSummary{ID: note.ID, NoteNumber: note.NoteNumber, InvoiceNumber: row.InvoiceNumber, IssuedAt: note.IssuedAt.UTC(),
-			Taxable: note.Taxable.StringFixed(2), GST: note.GST.StringFixed(2), Total: note.Total.StringFixed(2), Downloadable: note.GenerationStatus == "READY"})
+		note, status := row.Note, DebitNotePreparing
+		switch note.GenerationStatus {
+		case "READY":
+			status = DebitNoteReady
+		case "FAILED", "CORRUPT":
+			status = DebitNoteUnavailable
+		}
+		result[row.OwnerID] = append(result[row.OwnerID], DebitNoteSummary{ID: note.ID, Status: status, Number: note.NoteNumber, InvoiceNumber: row.InvoiceNumber, IssuedAt: note.IssuedAt.UTC(),
+			Taxable: note.Taxable.StringFixed(2), GST: note.GST.StringFixed(2), Total: note.Total.StringFixed(2)})
 	}
 	return result, nil
 }

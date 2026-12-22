@@ -209,10 +209,17 @@ means no diagnostic evidence is retained, not a session error.
   (`POST /api/v1/app/charging-sessions/{id}/close`) for an open session; the
   server allows it only after 10 minutes with nothing from the charger.
   `409 session_not_closable` means the charger is still reporting, so use
-  Stop; `503 hal_unavailable` means nothing was closed, try again later. A session with a `close` object ended before the charger
+  Stop; `503 hal_unavailable` means nothing was closed, try again later. For a
+  CPO staff close the same code means the close is saved and finishes by
+  itself: show the message as it is, no retry needed. A session with a `close` object ended before the charger
   confirmed; when `close.late_status` is `BILLED`, show `close.late_amount` as
-  a separate charge for energy delivered after the close. Do not change the
-  invoice view for it. The server also allows "Close session" 10 minutes
+  a separate charge for energy delivered after the close, with its GST debit
+  note from `debit_notes` (`GET /api/v1/app/charging-sessions/{id}/debit-notes/{debit_note_id}`
+  when its `status` is READY; for a van booking `bill.debit_notes` and
+  `GET /api/v1/app/cow/roaming/bookings/{booking_id}/debit-notes/{debit_note_id}`).
+  The inbox message `customer.extra_charged` (`CHARGING_SESSION`) or
+  `cow.booking_extra_charged` (`COW_BOOKING`) opens that charge or booking.
+  The invoice itself does not change. The server also allows "Close session" 10 minutes
   after a stop the charger accepted when its meter stopped rising and its
   connector no longer shows a charge.
 - Charger not stopping: a session with a `stop_ignored` object is one whose

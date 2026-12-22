@@ -14,6 +14,8 @@ const (
 	ResourceCustomer = "CUSTOMER"
 	// ResourceChargingStart: one charge start the customer asked for.
 	ResourceChargingStart = "CHARGING_START"
+	// ResourceChargingSession: one charge.
+	ResourceChargingSession = "CHARGING_SESSION"
 )
 
 // Message types in use today. Driver types go to that Driver's live stream;
@@ -71,6 +73,11 @@ const (
 	CustomerAccountUnblocked = "customer.account_unblocked"
 	// CustomerChargeNotStarted: a start ended without a charge.
 	CustomerChargeNotStarted = "customer.charge_not_started"
+	// CustomerExtraCharged and CustomerBookingExtraCharged: more money was
+	// taken for an already billed charge or van booking, because the charger
+	// sent its final reading late.
+	CustomerExtraCharged        = "customer.extra_charged"
+	CustomerBookingExtraCharged = "cow.booking_extra_charged"
 )
 
 func fixed(title, body string) func(models.JSONB) (string, string) {
@@ -122,6 +129,11 @@ func chargeNotStartedText(data models.JSONB) (string, string) {
 	}
 }
 
+// extraChargedText is fixed: why more was taken, where the paper is and what
+// to do when it looks wrong.
+var extraChargedText = fixed("More was taken for your charge",
+	"The charger sent its final reading late, and it was higher than your bill. The difference was taken from your wallet. The debit note comes by email and is in the app with your invoice. If it looks wrong, raise a dispute.")
+
 func unitChangedText(data models.JSONB) (string, string) {
 	switch text(data, "change") {
 	case "ZONE_ASSIGNED":
@@ -154,6 +166,7 @@ var catalogue = map[string]Kind{
 	CustomerWalletAdjusted:   {Type: CustomerWalletAdjusted, ResourceType: ResourceWalletAdjustment, Audience: AudienceCustomer, Push: true, Parts: customerPath, Text: walletAdjustedText},
 	CustomerAccountUnblocked: {Type: CustomerAccountUnblocked, ResourceType: ResourceCustomer, Audience: AudienceCustomer, Push: true, Parts: customerPath, Text: fixed("Account active again", "Your account is active again. You can sign in and charge.")},
 	CustomerChargeNotStarted: {Type: CustomerChargeNotStarted, ResourceType: ResourceChargingStart, Audience: AudienceCustomer, Push: true, Parts: customerPath, Text: chargeNotStartedText},
+	CustomerExtraCharged:     {Type: CustomerExtraCharged, ResourceType: ResourceChargingSession, Audience: AudienceCustomer, Push: true, Parts: customerPath, Text: extraChargedText},
 
 	// Driver, in use.
 	DriverDutyEnded:         {Type: DriverDutyEnded, ResourceType: ResourceDutySession, Audience: AudienceDriver, Push: true, Parts: driverPath, Text: dutyEndedText},
@@ -193,6 +206,7 @@ var catalogue = map[string]Kind{
 	"cow.booking_charging_changed": {Type: "cow.booking_charging_changed", ResourceType: ResourceBooking, Audience: AudienceCustomer, Push: true, Parts: roamingCust, Text: fixed("Charging update", "Your charging status changed.")},
 	"cow.booking_closed":           {Type: "cow.booking_closed", ResourceType: ResourceBooking, Audience: AudienceCustomer, Push: true, Parts: roamingCust, Text: fixed("Booking closed", "Your invoice is ready.")},
 	"cow.booking_office_cancelled": {Type: "cow.booking_office_cancelled", ResourceType: ResourceBooking, Audience: AudienceCustomer, Push: true, Parts: roamingCust, Text: fixed("Booking cancelled", "The operator cancelled your booking.")},
+	CustomerBookingExtraCharged:    {Type: CustomerBookingExtraCharged, ResourceType: ResourceBooking, Audience: AudienceCustomer, Push: true, Parts: roamingCust, Text: extraChargedText},
 	CustomerBookingChanged:         {Type: CustomerBookingChanged, ResourceType: ResourceBooking, Audience: AudienceCustomer, Parts: roamingCust},
 	CustomerBookingVanLocation:     {Type: CustomerBookingVanLocation, ResourceType: ResourceBooking, Audience: AudienceCustomer, Parts: roamingCust},
 	"cow.booking_offer_changed":    {Type: "cow.booking_offer_changed", ResourceType: ResourceBooking, Audience: AudienceOffice, Parts: roamingOffic},

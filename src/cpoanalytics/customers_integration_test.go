@@ -110,7 +110,21 @@ func TestMoneyViewWithPostgreSQL(t *testing.T) {
 	if len(got.GSTByMonth) != 2 {
 		t.Fatalf("months = %+v", got.GSTByMonth)
 	}
-	equal(t, "November", got.GSTByMonth[0], GSTMonth{Month: "2026-11", Total: "0.00", Taxable: "0.00", GST: "0.00", LateExtraGST: "0.00"})
-	equal(t, "December", got.GSTByMonth[1], GSTMonth{Month: "2026-12", Invoices: 2, Total: "1117.99", Taxable: "947.45", GST: "170.54", LateExtraGST: "1.80"})
+	equal(t, "November", got.GSTByMonth[0], GSTMonth{Month: "2026-11", Total: "0.00", Taxable: "0.00", GST: "0.00", LateExtraGST: "0.00", DebitNoteTotal: "0.00", DebitNoteTaxable: "0.00", DebitNoteGST: "0.00"})
+	equal(t, "December", got.GSTByMonth[1], GSTMonth{Month: "2026-12", Invoices: 2, Total: "1117.99", Taxable: "947.45", GST: "170.54", LateExtraGST: "1.80", DebitNoteTotal: "0.00", DebitNoteTaxable: "0.00", DebitNoteGST: "0.00"})
+	equal(t, "GST on papers", got.GSTInvoiced, "170.54")
 	equal(t, "without invoice", got.BillsNoInvoice, int64(1))
+
+	// Its debit note is made: the same 1.80 moves onto the paper, once.
+	f.exec(`INSERT INTO debit_notes (id, cpo_id, customer_id, wallet_transaction_id, session_invoice_id, note_number, financial_year, serial, issued_at, taxable, gst, total,
+            snapshot_version, renderer_version, snapshot, generation_status, available_at, created_at, updated_at)
+        SELECT gen_random_uuid(), w.cpo_id, i.customer_id, w.id, i.id, 'DN/26-27/000001', '26-27', 1, ?, 10.00, 1.80, 11.80, 1, 'test', '{}', 'PENDING', now(), now(), now()
+        FROM wallet_transactions w JOIN charging_session_invoices i ON i.session_id = w.session_id WHERE w.cpo_id = ? AND w.idempotency_key LIKE 'charging-late-completion-%'`, ist(12, 9, 9, 0), f.cpo)
+	if got, err = f.service.Money(bg, f.owner, Query{From: "2026-11-15", To: "2026-12-22"}); err != nil {
+		t.Fatal(err)
+	}
+	equal(t, "December with a note", got.GSTByMonth[1], GSTMonth{Month: "2026-12", Invoices: 2, Total: "1117.99", Taxable: "947.45", GST: "170.54", LateExtraGST: "0.00",
+		DebitNotes: 1, DebitNoteTotal: "11.80", DebitNoteTaxable: "10.00", DebitNoteGST: "1.80"})
+	equal(t, "GST on papers with a note", got.GSTInvoiced, "172.34")
+	equal(t, "earned with a note", got.Earned.Total, "1188.79")
 }

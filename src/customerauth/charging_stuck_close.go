@@ -11,6 +11,7 @@ import (
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/halclient"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/halops"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/models"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/notify"
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 	"gorm.io/gorm"
@@ -471,6 +472,10 @@ func (service *Service) applyLateCompletion(tx *gorm.DB, session *models.Chargin
 			return err
 		}
 		status, ledgerID = lateStatusBilled, &ledger.ID
+		if err := service.notifier.Publish(tx, notify.Notice{Type: notify.CustomerExtraCharged, CPOID: session.CPOID, CustomerID: &session.CustomerID, ResourceID: session.ID.String(),
+			Data: models.JSONB{"session_id": session.ID.String(), "wallet_transaction_id": ledger.ID.String()}}); err != nil {
+			return err
+		}
 	}
 	updates := map[string]any{"late_meter_stop_wh": meterStop, "late_completed_at": stopped, "late_amount": extra, "late_status": status, "updated_at": now}
 	for key, value := range metadataUpdates {
