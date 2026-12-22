@@ -4152,7 +4152,7 @@ the final absent-score segment. `created_at` uses the legacy `before` pair;
 CoW is a CMS-only module (migrations `000080` to `000093`, `000096`, `000100` and `000102` to `000106`). It is off by
 default for every CPO and is switched on by Platform. The detail of every
 operation is in its CoW contract and in the canonical OpenAPI; this section
-only maps the surface. The canonical OpenAPI has 403 operations in total.
+only maps the surface. The canonical OpenAPI has 406 operations in total.
 
 | Plane | Operations | Contracts |
 |---|---|---|

@@ -18,9 +18,11 @@ const maxJSONBodyBytes = 32 << 10
 func writeError(ctx *gin.Context, err error) {
 	var apiErr *auth.APIError
 	if errors.As(err, &apiErr) {
+		cmsmiddleware.LogHandledError(ctx, "wallet_adjust", apiErr.Code, apiErr.Status, err)
 		ctx.JSON(apiErr.Status, gin.H{"error": gin.H{"code": apiErr.Code, "message": apiErr.Message}})
 		return
 	}
+	cmsmiddleware.LogHandledError(ctx, "wallet_adjust", "internal_error", http.StatusInternalServerError, err)
 	ctx.JSON(http.StatusInternalServerError, gin.H{"error": gin.H{"code": "internal_error", "message": "An internal error occurred."}})
 }
 
