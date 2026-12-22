@@ -52,11 +52,12 @@ type TrendPoint struct {
 // Trends is money, energy and charges over time, split by place. Steps with
 // nothing in them are there with zeros.
 type Trends struct {
-	Period Period        `json:"period"`
-	Bucket Bucket        `json:"bucket"`
-	Total  Amounts       `json:"total"`
-	Sites  []SiteAmounts `json:"sites"`
-	Points []TrendPoint  `json:"points"`
+	Period     Period        `json:"period"`
+	CowEnabled bool          `json:"cow_enabled"`
+	Bucket     Bucket        `json:"bucket"`
+	Total      Amounts       `json:"total"`
+	Sites      []SiteAmounts `json:"sites"`
+	Points     []TrendPoint  `json:"points"`
 }
 
 type running struct {
@@ -140,6 +141,9 @@ func (service *Service) Trends(ctx context.Context, principal auth.Principal, qu
 		total.add(row.running)
 	}
 	result := Trends{Period: period, Bucket: query.Bucket, Total: total.amounts(), Sites: sites.list(), Points: []TrendPoint{}}
+	if result.CowEnabled, err = cowEnabled(service.database.WithContext(ctx), who.cpoID); err != nil {
+		return Trends{}, err
+	}
 	for start := query.Bucket.start(period.Start); start.Before(period.End); start = query.Bucket.next(start) {
 		first, last := start, query.Bucket.next(start).AddDate(0, 0, -1)
 		if first.Before(period.Start) {

@@ -58,6 +58,7 @@ type UptimeRow struct {
 // apart, because a van's charger is switched off with the van.
 type Uptime struct {
 	Period       Period      `json:"period"`
+	CowEnabled   bool        `json:"cow_enabled"`
 	RecordedFrom time.Time   `json:"recorded_from"`
 	Overall      UptimeHours `json:"overall"`
 	Chargers     []UptimeRow `json:"chargers"`
@@ -187,6 +188,9 @@ func (service *Service) Uptime(ctx context.Context, principal auth.Principal, qu
 	}
 	database := service.database.WithContext(ctx)
 	result := Uptime{Period: period, Chargers: []UptimeRow{}, Vans: []UptimeRow{}}
+	if result.CowEnabled, err = cowEnabled(database, who.cpoID); err != nil {
+		return Uptime{}, err
+	}
 	if err := database.Raw(`SELECT applied_at FROM schema_migrations WHERE version = ?`, historyMigration).Row().Scan(&result.RecordedFrom); err != nil {
 		return Uptime{}, fmt.Errorf("read when recording began: %w", err)
 	}

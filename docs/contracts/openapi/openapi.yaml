@@ -19772,9 +19772,10 @@ components:
     CPOAnalyticsOverview:
       type: object
       additionalProperties: false
-      required: [as_of, current, previous, change_percent, chargers_now, van_chargers_now, support, charges_waiting_for_bill, needs_attention]
+      required: [as_of, cow_enabled, current, previous, change_percent, chargers_now, van_chargers_now, support, charges_waiting_for_bill, needs_attention]
       properties:
         as_of: {type: string, format: date-time}
+        cow_enabled: {type: boolean, description: "Whether the CoW (van) module is enabled for this CPO."}
         current: {$ref: "#/components/schemas/CPOAnalyticsFigures"}
         previous: {$ref: "#/components/schemas/CPOAnalyticsFigures"}
         change_percent:
@@ -19840,9 +19841,10 @@ components:
     CPOAnalyticsTrends:
       type: object
       additionalProperties: false
-      required: [period, bucket, total, sites, points]
+      required: [period, cow_enabled, bucket, total, sites, points]
       properties:
         period: {$ref: "#/components/schemas/CPOAnalyticsPeriod"}
+        cow_enabled: {type: boolean, description: "Whether the CoW (van) module is enabled for this CPO."}
         bucket: {type: string, enum: [day, week, month]}
         total: {$ref: "#/components/schemas/CPOAnalyticsAmounts"}
         sites:
@@ -19953,9 +19955,10 @@ components:
     CPOAnalyticsBusiestHours:
       type: object
       additionalProperties: false
-      required: [period, cells, busiest]
+      required: [period, cow_enabled, cells, busiest]
       properties:
         period: {$ref: "#/components/schemas/CPOAnalyticsPeriod"}
+        cow_enabled: {type: boolean, description: "Whether the CoW (van) module is enabled for this CPO."}
         cells:
           type: array
           items: {$ref: "#/components/schemas/CPOAnalyticsHourCell"}
@@ -20011,9 +20014,10 @@ components:
     CPOAnalyticsUptime:
       type: object
       additionalProperties: false
-      required: [period, recorded_from, overall, chargers, vans]
+      required: [period, cow_enabled, recorded_from, overall, chargers, vans]
       properties:
         period: {$ref: "#/components/schemas/CPOAnalyticsPeriod"}
+        cow_enabled: {type: boolean, description: "Whether the CoW (van) module is enabled for this CPO."}
         recorded_from: {type: string, format: date-time}
         overall: {$ref: "#/components/schemas/CPOAnalyticsUptimeHours"}
         chargers:

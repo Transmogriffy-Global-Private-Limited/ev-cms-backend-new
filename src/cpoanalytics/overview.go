@@ -82,6 +82,7 @@ type SupportNow struct {
 // now, each with what to do about it; it does not follow the range.
 type Overview struct {
 	AsOf               time.Time   `json:"as_of"`
+	CowEnabled         bool        `json:"cow_enabled"`
 	Current            Figures     `json:"current"`
 	Previous           Figures     `json:"previous"`
 	Change             Change      `json:"change_percent"`
@@ -109,6 +110,9 @@ func (service *Service) Overview(ctx context.Context, principal auth.Principal, 
 	}
 	database := service.database.WithContext(ctx)
 	result := Overview{AsOf: now}
+	if result.CowEnabled, err = cowEnabled(service.database.WithContext(ctx), who.cpoID); err != nil {
+		return Overview{}, err
+	}
 	if result.Current, err = loadFigures(database, who.cpoID, current); err != nil {
 		return Overview{}, err
 	}
