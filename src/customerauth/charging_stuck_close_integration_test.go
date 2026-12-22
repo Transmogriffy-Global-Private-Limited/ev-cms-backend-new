@@ -322,27 +322,42 @@ func TestStuckSessionAutoCloseWithPostgreSQL(t *testing.T) {
 		requireStillOpen(t, h, &run, "timeout raised")
 	})
 
-	t.Run("a closed session awaiting reconciliation is not re-settled by a late completion", func(t *testing.T) {
+	t.Run("an impossible last reading closes on the last believable one", func(t *testing.T) {
 		h := newSettlementHarness(t)
+		h.setChargerMaxPowerKW(60)
 		run := h.start(time.Hour)
-		// Energy above the hold that a 1 kW charger cannot deliver in an hour.
-		consumed := whForAmount(run.hold.Amount)
-		h.setChargerMaxPowerKW(1)
-		h.meterFact(run, 1, 100+consumed, time.Now().UTC().Add(-50*time.Minute))
+		start := run.evidence.ActualStartedAt
+		h.meterFact(run, 1, 100+7000, start.Add(9*time.Minute))
+		h.meterFact(run, 2, 100+5_000_000, start.Add(10*time.Minute))
 		h.setChargerConnection("OFFLINE")
-		h.setLastFact(&run, time.Now().UTC().Add(-time.Hour))
+		h.setLastFact(&run, time.Now().UTC().Add(-40*time.Minute))
 		h.stuckPass()
 		h.reload(&run)
-		if run.session.ClosedBy == nil || run.session.EndTime == nil || run.session.Status != constants.SessionStatusReconciliationRequired {
-			t.Fatalf("implausible close status=%s closed_by=%v end=%v, want closed RECONCILIATION_REQUIRED", run.session.Status, run.session.ClosedBy, run.session.EndTime)
+		if run.session.ClosedBy == nil || *run.session.ClosedBy != SessionClosedByAutoStuck {
+			t.Fatalf("closed_by=%v, want AUTO_STUCK", run.session.ClosedBy)
 		}
-		h.setChargerMaxPowerKW(0)
-		h.complete(&run, consumed+1000)
-		if run.session.Status != constants.SessionStatusReconciliationRequired || *run.session.MeterStopWh != 100+consumed {
-			t.Fatalf("after late completion status=%s meter_stop=%d, want unchanged reconciliation", run.session.Status, *run.session.MeterStopWh)
+		requireLimited(t, h, run, 7000, 5_000_000, "82.60")
+		// The same impossible reading as the charger's late end takes nothing.
+		h.complete(&run, 5_000_000)
+		if run.session.LateStatus == nil || *run.session.LateStatus != lateStatusReconciliationRequired || len(h.lateDebits(run)) != 0 {
+			t.Fatalf("late status=%v debits=%d, want nothing taken", run.session.LateStatus, len(h.lateDebits(run)))
 		}
-		if debits, payments := h.money(run); len(debits) != 0 || payments != 0 {
-			t.Fatalf("late completion debited a closed reconciliation session: ledger=%d payments=%d", len(debits), payments)
+		requireLimited(t, h, run, 7000, 5_000_000, "82.60")
+	})
+
+	t.Run("after a safe bill an impossible late reading is refused even within the hold", func(t *testing.T) {
+		h := newSettlementHarness(t)
+		h.setChargerMaxPowerKW(7)
+		run := h.start(time.Hour)
+		start := run.evidence.ActualStartedAt
+		h.meterFact(run, 1, 100+1000, start.Add(10*time.Minute))
+		h.meterFact(run, 2, 100+5_000_000, start.Add(11*time.Minute))
+		h.setChargerConnection("OFFLINE")
+		h.setLastFact(&run, time.Now().UTC().Add(-40*time.Minute))
+		h.stuckPass()
+		h.complete(&run, 40_000) // 472.00, within the hold, but 7 kW gives 7.7 kWh in the hour
+		if run.session.LateStatus == nil || *run.session.LateStatus != lateStatusReconciliationRequired || len(h.lateDebits(run)) != 0 {
+			t.Fatalf("late status=%v debits=%d, want nothing taken", run.session.LateStatus, len(h.lateDebits(run)))
 		}
 	})
 
@@ -481,6 +496,7 @@ func TestLateCompletionAfterCMSCloseWithPostgreSQL(t *testing.T) {
 
 	t.Run("extra past the hold may take the wallet negative", func(t *testing.T) {
 		h := newSettlementHarness(t)
+		h.setChargerMaxPowerKW(60)
 		run := h.startWithBalance(time.Hour, "100.00")
 		h.closeAt(&run, 0)
 		consumed := whForAmount(decimal.RequireFromString("150.00"))
@@ -670,22 +686,23 @@ func TestManualSessionCloseWithPostgreSQL(t *testing.T) {
 		requireStillOpen(t, h, &run, "staff close with HAL down")
 	})
 
-	t.Run("CPO staff settles an ended session awaiting reconciliation at the hold", func(t *testing.T) {
+	t.Run("CPO staff bills an ended session that was waiting for its bill", func(t *testing.T) {
 		h := newSettlementHarness(t)
-		run := h.start(time.Hour)
-		h.setChargerMaxPowerKW(1)
-		h.complete(&run, whForAmount(run.hold.Amount))
-		if run.session.Status != constants.SessionStatusReconciliationRequired || run.session.EndTime == nil {
-			t.Fatalf("setup status=%s end=%v, want ended RECONCILIATION_REQUIRED", run.session.Status, run.session.EndTime)
+		h.setChargerMaxPowerKW(60)
+		run := h.start(10 * time.Minute)
+		if err := h.db.Exec(`UPDATE charging_sessions SET status = 'RECONCILIATION_REQUIRED', settlement_status = 'RECONCILIATION_REQUIRED', meter_stop_wh = 5000100, total_kwh = 5000, total_amount = 59000, end_time = ? WHERE id = ?`,
+			run.evidence.ActualCompletedAt, run.session.ID).Error; err != nil {
+			t.Fatal(err)
 		}
 		staff := uuid.New()
-		result, err := h.service.CloseChargingSessionByCPO(h.ctx, h.fixture.cpo.ID, staff, run.session.ID, "meter glitch, bill the approved hold")
+		result, err := h.service.CloseChargingSessionByCPO(h.ctx, h.fixture.cpo.ID, staff, run.session.ID, "meter glitch")
 		if err != nil {
 			t.Fatalf("staff resolve: %v", err)
 		}
 		h.reload(&run)
-		requireSettled(t, h, run, run.hold.Amount, decimal.RequireFromString("1000.00").Sub(run.hold.Amount))
-		if run.session.ClosedBy == nil || *run.session.ClosedBy != SessionClosedByCPOStaff || *run.session.ClosedByActorID != staff || result.TotalAmount != run.hold.Amount.StringFixed(2) {
+		// Not the whole hold and not 5,000 kWh: what the charger could give.
+		requireLimited(t, h, run, 11000, 5_000_000, "129.80")
+		if run.session.ClosedBy == nil || *run.session.ClosedBy != SessionClosedByCPOStaff || *run.session.ClosedByActorID != staff || result.TotalAmount != "129.80" || result.TotalKWh != "11.000" || result.SettlementStatus != "SETTLED" {
 			t.Fatalf("resolve record closed_by=%v actor=%v result=%+v", run.session.ClosedBy, run.session.ClosedByActorID, result)
 		}
 		if len(h.hal.stopsFor(run.session.ID)) != 0 {
@@ -696,32 +713,23 @@ func TestManualSessionCloseWithPostgreSQL(t *testing.T) {
 		requireLate(t, run, lateStatusConfirmedNoExtra, *run.session.MeterStopWh, "0")
 	})
 
-	t.Run("CPO staff settling a CMS-closed session keeps its close record and late completion", func(t *testing.T) {
+	t.Run("CPO staff billing a CMS-closed session keeps its close record and late completion", func(t *testing.T) {
 		h := newSettlementHarness(t)
 		run := h.start(time.Hour)
-		consumed := whForAmount(run.hold.Amount)
-		h.setChargerMaxPowerKW(1)
-		h.meterFact(run, 1, 100+consumed, time.Now().UTC().Add(-50*time.Minute))
-		h.setChargerConnection("OFFLINE")
-		h.setLastFact(&run, time.Now().UTC().Add(-time.Hour))
-		h.stuckPass()
-		h.reload(&run)
-		if run.session.ClosedBy == nil || *run.session.ClosedBy != SessionClosedByAutoStuck || run.session.Status != constants.SessionStatusReconciliationRequired {
-			t.Fatalf("setup closed_by=%v status=%s, want AUTO_STUCK RECONCILIATION_REQUIRED", run.session.ClosedBy, run.session.Status)
+		closedAt := time.Now().UTC().Add(-time.Minute).Truncate(time.Microsecond)
+		if err := h.db.Exec(`UPDATE charging_sessions SET status = 'RECONCILIATION_REQUIRED', settlement_status = 'RECONCILIATION_REQUIRED', meter_stop_wh = 1100, total_kwh = 1, total_amount = 11.80,
+                end_time = ?, closed_by = 'AUTO_STUCK', closed_at = ?, close_reason = 'stuck_session_auto_close' WHERE id = ?`, run.evidence.ActualCompletedAt, closedAt, run.session.ID).Error; err != nil {
+			t.Fatal(err)
 		}
-		closedAt := *run.session.ClosedAt
-		if _, err := h.service.CloseChargingSessionByCPO(h.ctx, h.fixture.cpo.ID, uuid.New(), run.session.ID, "bill the approved hold"); err != nil {
+		if _, err := h.service.CloseChargingSessionByCPO(h.ctx, h.fixture.cpo.ID, uuid.New(), run.session.ID, "bill it"); err != nil {
 			t.Fatalf("staff resolve: %v", err)
 		}
 		h.reload(&run)
-		requireSettled(t, h, run, run.hold.Amount, decimal.RequireFromString("1000.00").Sub(run.hold.Amount))
+		requireSettled(t, h, run, decimal.RequireFromString("11.80"), decimal.RequireFromString("988.20"))
 		if *run.session.ClosedBy != SessionClosedByAutoStuck || !run.session.ClosedAt.Equal(closedAt) || run.session.LateStatus != nil {
-			t.Fatalf("close record closed_by=%s at=%s late=%v, want the original AUTO_STUCK close and no late status", *run.session.ClosedBy, run.session.ClosedAt, run.session.LateStatus)
+			t.Fatalf("close record closed_by=%s at=%s late=%v, want the original close and no late status", *run.session.ClosedBy, run.session.ClosedAt, run.session.LateStatus)
 		}
-		// The charger's end still arrives as a late completion.
-		h.setChargerMaxPowerKW(0)
-		h.complete(&run, consumed+1000)
-		h.reload(&run)
+		h.complete(&run, 2000)
 		if run.session.LateStatus == nil || *run.session.LateStatus != lateStatusBilled || len(h.lateDebits(run)) != 1 {
 			t.Fatalf("late status=%v debits=%d, want BILLED once", run.session.LateStatus, len(h.lateDebits(run)))
 		}

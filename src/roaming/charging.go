@@ -185,7 +185,8 @@ func (session bookingSession) deliveredWh() int64 {
 }
 
 // plausibleWh caps a charge at what its charger could deliver: max power x
-// hours x 1.10 (rule 19's meter check). No cap when the power is unknown.
+// hours x 1.10 (rule 19's meter check). The connector's rating stands in for a
+// charger with none on record; no cap when neither is known.
 func (session bookingSession) plausibleWh() int64 {
 	wh := session.deliveredWh()
 	if session.MaxPowerKW <= 0 || session.EndTime == nil {
@@ -217,8 +218,9 @@ func (facts chargeFacts) busy() bool    { return facts.startInFlight || facts.ru
 func loadChargeFacts(tx *gorm.DB, booking bookingRow) (chargeFacts, error) {
 	facts := chargeFacts{}
 	if err := tx.Raw(`SELECT s.id, s.charger_id, s.status, s.start_time, s.end_time, s.meter_start_wh, s.meter_stop_wh, s.latest_meter_wh,
-            s.late_meter_stop_wh, s.late_status, s.closed_by, s.requested_stop_initiator, s.ocpp_stop_reason, COALESCE(c.max_power_kw, 0) AS max_power_kw
+            s.late_meter_stop_wh, s.late_status, s.closed_by, s.requested_stop_initiator, s.ocpp_stop_reason, COALESCE(NULLIF(c.max_power_kw, 0), n.connector_total_capacity, 0) AS max_power_kw
         FROM charging_sessions s LEFT JOIN chargers c ON c.id = s.charger_id AND c.cpo_id = s.cpo_id
+        LEFT JOIN connectors n ON n.id = s.connector_id AND n.cpo_id = s.cpo_id
         WHERE s.cpo_id = ? AND s.roaming_booking_id = ? ORDER BY s.start_time, s.id`, booking.CPOID, booking.ID).Scan(&facts.sessions).Error; err != nil {
 		return facts, fmt.Errorf("load booking charges: %w", err)
 	}

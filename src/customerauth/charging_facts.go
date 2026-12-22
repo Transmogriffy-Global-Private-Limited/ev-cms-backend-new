@@ -586,6 +586,13 @@ func (service *Service) applyMeterFact(tx *gorm.DB, p models.JSONB) error {
 		// Only a rising reading moves the clock a flat-meter close reads.
 		updates["meter_changed_at"] = now
 	}
+	believable, err := readingPlausible(tx, session, meter, observed)
+	if err != nil {
+		return err
+	}
+	if believable {
+		updates["believable_meter_wh"], updates["believable_meter_at"] = meter, observed
+	}
 	return tx.Model(&session).Updates(updates).Error
 }
 
@@ -893,18 +900,6 @@ func (service *Service) settleCompletedSession(tx *gorm.DB, session *models.Char
 	if session.RoamingBookingID != nil {
 		return service.settleBookingOwnedSession(tx, session, &hold, now)
 	}
-	markReconciliation := func() error {
-		if err := tx.Model(&hold).Updates(map[string]any{"status": constants.WalletHoldStatusReconciling, "updated_at": now}).Error; err != nil {
-			return err
-		}
-		if err := tx.Model(&models.ChargingSession{}).Where("id = ?", session.ID).Updates(map[string]any{"status": constants.SessionStatusReconciliationRequired, "settlement_status": "RECONCILIATION_REQUIRED", "updated_at": now}).Error; err != nil {
-			return err
-		}
-		if session.TraceID != nil {
-			_ = service.recordChargingTraceWithRoot(tx, *session.TraceID, session.CPOID, chargingTraceRoot{StartIntentID: session.StartIntentID, SessionID: &session.ID}, "CMS", "CMS", "COMMERCIAL", "POSTGRES", "POST_STOP", "Settlement requires reconciliation", "", models.JSONB{"status": string(constants.SessionStatusReconciliationRequired), "settlement_status": "RECONCILIATION_REQUIRED", "wallet_hold_id": hold.ID.String()})
-		}
-		return nil
-	}
 	var payment models.Payment
 	err := tx.First(&payment, "session_id = ?", session.ID).Error
 	if err == nil {
@@ -923,19 +918,20 @@ func (service *Service) settleCompletedSession(tx *gorm.DB, session *models.Char
 		return err
 	}
 	// ADR 0018 rule 19: an amount above the hold (a stop that landed late) is
-	// debited in full and the wallet may go negative. Only a meter reading the
-	// charger could not physically have delivered still waits for
-	// reconciliation instead of being charged.
+	// debited in full and the wallet may go negative. A meter reading the
+	// charger could not physically have delivered is billed on a safe reading
+	// instead, never above the hold.
 	overshoot := decimal.Zero
 	if session.TotalAmount.GreaterThan(hold.Amount) {
-		plausible, err := overshootEnergyPlausible(tx, session)
+		plausible, err := readingPlausible(tx, *session, *session.MeterStopWh, *session.EndTime)
 		if err != nil {
 			return err
 		}
-		if !plausible {
-			return markReconciliation()
+		if plausible {
+			overshoot = session.TotalAmount.Sub(hold.Amount)
+		} else if err := service.limitImpossibleBill(tx, session, hold.Amount, now); err != nil {
+			return err
 		}
-		overshoot = session.TotalAmount.Sub(hold.Amount)
 	}
 	if session.TotalAmount.IsZero() {
 		if err := tx.Model(&hold).Updates(map[string]any{"status": constants.WalletHoldStatusCaptured, "captured_at": now, "updated_at": now}).Error; err != nil {
@@ -1004,30 +1000,6 @@ func (service *Service) settleBookingOwnedSession(tx *gorm.DB, session *models.C
 		_ = service.recordChargingTraceWithRoot(tx, *session.TraceID, session.CPOID, chargingTraceRoot{StartIntentID: session.StartIntentID, SessionID: &session.ID}, "CMS", "CMS", "COMMERCIAL", "POSTGRES", "POST_STOP", "Charge belongs to a van booking; the booking is billed once when it closes", "", models.JSONB{"amount": session.TotalAmount.String(), "currency": session.Currency, "status": string(constants.SessionStatusCompleted), "settlement_status": settlementStatusBooking, "wallet_hold_id": hold.ID.String(), "roaming_booking_id": session.RoamingBookingID.String()})
 	}
 	return nil
-}
-
-// overshootEnergyPlausibilityMargin allows 10% above the charger's rated
-// power for meter and clock tolerance before a reading is treated as bogus.
-var overshootEnergyPlausibilityMargin = decimal.RequireFromString("1.10")
-
-// overshootEnergyPlausible reports whether the session's metered energy could
-// have come from its charger: at most max_power_kw x session hours x 1.10. A
-// charger with no rated power (0) is not checked.
-func overshootEnergyPlausible(tx *gorm.DB, session *models.ChargingSession) (bool, error) {
-	var charger models.Charger
-	if err := tx.Select("id", "max_power_kw").First(&charger, "id = ? AND cpo_id = ?", session.ChargerID, session.CPOID).Error; err != nil {
-		return false, err
-	}
-	if charger.MaxPowerKW <= 0 {
-		return true, nil
-	}
-	consumedWh := decimal.NewFromInt(*session.MeterStopWh - session.MeterStartWh)
-	seconds := decimal.NewFromFloat(session.EndTime.Sub(session.StartTime).Seconds())
-	if seconds.IsNegative() {
-		return false, nil
-	}
-	maximumWh := decimal.NewFromFloat(charger.MaxPowerKW).Mul(seconds).Div(decimal.NewFromInt(3600)).Mul(decimal.NewFromInt(1000)).Mul(overshootEnergyPlausibilityMargin)
-	return consumedWh.LessThanOrEqual(maximumWh), nil
 }
 
 // ReconcileCompletedSettlements makes durable completion evidence recoverable

@@ -442,59 +442,163 @@ func TestHubSettlementOverHoldDebitsInFullWithPostgreSQL(t *testing.T) {
 	}
 }
 
-// TestHubSettlementImplausibleOvershootWaitsWithPostgreSQL pins the meter
-// sanity guard: energy above max_power_kw x hours x 1.10 is not debited and
-// waits in RECONCILIATION_REQUIRED; once plausible (e.g. the charger's rated
-// power is corrected) the settlement reconciler debits it in full. A charger
-// with no rated power is not checked.
-func TestHubSettlementImplausibleOvershootWaitsWithPostgreSQL(t *testing.T) {
-	h := newSettlementHarness(t)
-	opening := decimal.RequireFromString("1000.00")
-	h.setChargerMaxPowerKW(60)
-	run := h.start(10 * time.Minute) // 60 kW x 1/6 h x 1.10 = 11 kWh at most
-	h.complete(&run, whForAmount(run.hold.Amount))
-	if !run.session.TotalAmount.GreaterThan(run.hold.Amount) {
-		t.Fatalf("test energy billed %s, not above hold %s", run.session.TotalAmount, run.hold.Amount)
+// requireLimited checks a charge billed on a safe reading: what was billed,
+// what the charger said, and that energy and price still add up.
+func requireLimited(t *testing.T, h *settlementHarness, run settlementRun, billedWh, reportedWh int64, amount string) {
+	t.Helper()
+	s := run.session
+	if s.BillLimitedReason == nil || *s.BillLimitedReason != billLimitedImpossibleReading || s.BillLimitedAt == nil || s.ReportedEndTime == nil ||
+		s.ReportedMeterStopWh == nil || *s.ReportedMeterStopWh != s.MeterStartWh+reportedWh {
+		t.Fatalf("limit record reason=%v reported=%v, want %d Wh reported", s.BillLimitedReason, s.ReportedMeterStopWh, reportedWh)
 	}
-	if run.session.Status != constants.SessionStatusReconciliationRequired || run.session.SettlementStatus != "RECONCILIATION_REQUIRED" || run.hold.Status != constants.WalletHoldStatusReconciling {
-		t.Fatalf("implausible overshoot session=%s/%s hold=%s, want RECONCILIATION_REQUIRED", run.session.Status, run.session.SettlementStatus, run.hold.Status)
+	if *s.MeterStopWh != s.MeterStartWh+billedWh || *s.LatestMeterWh != *s.MeterStopWh || !s.TotalKWh.Equal(decimal.NewFromInt(billedWh).Div(decimal.NewFromInt(1000))) {
+		t.Fatalf("billed meter=%d latest=%d kwh=%s, want %d Wh", *s.MeterStopWh, *s.LatestMeterWh, s.TotalKWh, billedWh)
 	}
-	if debits, payments := h.money(run); len(debits) != 0 || payments != 0 {
-		t.Fatalf("implausible overshoot wrote ledger=%d payments=%d", len(debits), payments)
+	want := decimal.RequireFromString(amount)
+	if priced, err := chargingAmount(s.TariffSnapshot, s.TaxSnapshot, billedWh, s.StartTime, *s.EndTime); err != nil || !priced.Equal(want) {
+		t.Fatalf("billed energy prices at %s (%v), want %s", priced, err, want)
 	}
-	if balance := h.wallet(run).Balance; !balance.Equal(opening) {
-		t.Fatalf("implausible overshoot wallet balance=%s, want unchanged", balance)
+	if want.GreaterThan(run.hold.Amount) {
+		t.Fatalf("billed %s above the hold %s", want, run.hold.Amount)
 	}
-	if err := h.service.ReconcileCompletedSettlements(h.ctx, 50); err != nil {
-		t.Fatalf("settlement reconciler while implausible: %v", err)
+	requireSettled(t, h, run, want, decimal.RequireFromString("1000.00").Sub(want))
+	if h.customerOpen(run) {
+		t.Fatal("customer still can't charge after the safe bill")
 	}
-	h.reload(&run)
-	if run.session.Status != constants.SessionStatusReconciliationRequired {
-		t.Fatalf("reconciler settled an implausible reading: %s", run.session.Status)
-	}
+}
 
-	// The ceiling is inclusive: 7.4 kW x 1 h x 1.10 = 8140 Wh is debited,
-	// 8141 Wh waits. A 50.00 wallet keeps the hold below both amounts.
-	h.setChargerMaxPowerKW(7.4)
-	small := decimal.RequireFromString("50.00")
-	edge := h.startWithBalance(time.Hour, "50.00")
-	h.complete(&edge, 8140)
-	if !edge.session.TotalAmount.GreaterThan(edge.hold.Amount) {
-		t.Fatalf("edge energy billed %s, not above hold %s", edge.session.TotalAmount, edge.hold.Amount)
-	}
-	requireSettled(t, h, edge, edge.session.TotalAmount, small.Sub(edge.session.TotalAmount))
-	over := h.startWithBalance(time.Hour, "50.00")
-	h.complete(&over, 8141)
-	if over.session.Status != constants.SessionStatusReconciliationRequired {
-		t.Fatalf("8141 Wh on 7.4 kW for 1 h settled as %s, want RECONCILIATION_REQUIRED", over.session.Status)
-	}
+// TestImpossibleReadingIsBilledSafelyWithPostgreSQL pins ADR 0018 rule 19:
+// energy above rated power x hours x 1.10 is billed at once on the last
+// believable reading, else on the most the charger could give, never above
+// the hold. The price is 11.80 per kWh.
+func TestImpossibleReadingIsBilledSafelyWithPostgreSQL(t *testing.T) {
+	const impossible = 5_000_000
 
-	// Unknown rated power (0) is not checked; the waiting row from above is
-	// settled in full by the reconciler.
-	h.setChargerMaxPowerKW(0)
-	if err := h.service.ReconcileCompletedSettlements(h.ctx, 50); err != nil {
-		t.Fatalf("settlement reconciler: %v", err)
+	t.Run("last believable reading", func(t *testing.T) {
+		h := newSettlementHarness(t)
+		h.setChargerMaxPowerKW(60)
+		run := h.start(10 * time.Minute)
+		start := run.evidence.ActualStartedAt
+		h.meterFact(run, 1, 100+3000, start.Add(3*time.Minute))
+		h.meterFact(run, 2, 100+7000, start.Add(9*time.Minute))
+		h.meterFact(run, 3, 100+impossible, start.Add(9*time.Minute+30*time.Second)) // the glitch may come before the end too
+		h.complete(&run, impossible)
+		requireLimited(t, h, run, 7000, impossible, "82.60")
+		// Replays and recovery passes change nothing.
+		h.complete(&run, impossible)
+		if err := h.service.ReconcileCompletedSettlements(h.ctx, 50); err != nil {
+			t.Fatal(err)
+		}
+		h.reload(&run)
+		requireLimited(t, h, run, 7000, impossible, "82.60")
+		found := false
+		for _, summary := range h.traceSummaries(run) {
+			found = found || strings.HasPrefix(summary, "The charger reported more energy than it could deliver")
+		}
+		if !found {
+			t.Fatal("no trace of the safe bill")
+		}
+	})
+
+	t.Run("no reading: the most the charger could give", func(t *testing.T) {
+		h := newSettlementHarness(t)
+		h.setChargerMaxPowerKW(60)
+		run := h.start(10 * time.Minute)
+		h.complete(&run, impossible)
+		requireLimited(t, h, run, 11000, impossible, "129.80")
+	})
+
+	t.Run("never above the hold", func(t *testing.T) {
+		h := newSettlementHarness(t)
+		h.setChargerMaxPowerKW(300)
+		run := h.start(time.Hour) // 330 kWh possible, far more than 1000.00 pays for
+		h.complete(&run, impossible)
+		billed := *run.session.MeterStopWh - 100
+		requireLimited(t, h, run, billed, impossible, run.session.TotalAmount.StringFixed(2))
+		if next, err := chargingAmount(run.session.TariffSnapshot, run.session.TaxSnapshot, billed+1, run.session.StartTime, *run.session.EndTime); err != nil || !next.GreaterThan(run.hold.Amount) {
+			t.Fatalf("one more Wh costs %s (%v), so the bill was cut too far below the hold %s", next, err, run.hold.Amount)
+		}
+	})
+
+	t.Run("per-minute tariff: billed minutes fit the hold", func(t *testing.T) {
+		h := newSettlementHarness(t)
+		h.setChargerMaxPowerKW(60)
+		run := h.start(2 * time.Hour)
+		if err := h.db.Exec(`UPDATE charging_sessions SET tariff_snapshot = tariff_snapshot || '{"price_type":"time","units":"minutes","price_per_unit":"10.00"}' WHERE id = ?`, run.session.ID).Error; err != nil {
+			t.Fatal(err)
+		}
+		start := run.evidence.ActualStartedAt
+		h.meterFact(run, 1, 100+9000, start.Add(time.Hour))
+		h.complete(&run, impossible) // 120 min x 11.80 = 1416.00, above the hold
+		requireLimited(t, h, run, 9000, impossible, run.session.TotalAmount.StringFixed(2))
+		if minutes := run.session.EndTime.Sub(run.session.StartTime).Minutes(); minutes < 84 || minutes > 85 || !run.session.ReportedEndTime.Equal(run.evidence.ActualCompletedAt) {
+			t.Fatalf("billed %.2f min, reported end %v", minutes, run.session.ReportedEndTime)
+		}
+	})
+
+	t.Run("the limit is inclusive and the charger's rating wins over the connector's", func(t *testing.T) {
+		h := newSettlementHarness(t)
+		small := decimal.RequireFromString("50.00")
+		h.setChargerMaxPowerKW(8) // the connector says 7.4
+		edge := h.startWithBalance(time.Hour, "50.00")
+		h.complete(&edge, 8800)
+		if edge.session.BillLimitedReason != nil {
+			t.Fatal("8.8 kWh from 8 kW in an hour was limited")
+		}
+		requireSettled(t, h, edge, edge.session.TotalAmount, small.Sub(edge.session.TotalAmount))
+		over := h.startWithBalance(time.Hour, "50.00")
+		h.complete(&over, 8801)
+		if over.session.BillLimitedReason == nil || over.session.TotalAmount.GreaterThan(over.hold.Amount) || over.session.SettlementStatus != "SETTLED" {
+			t.Fatalf("8.801 kWh from 8 kW in an hour: %v %s", over.session.BillLimitedReason, over.session.TotalAmount)
+		}
+	})
+
+	t.Run("no charger rating: the connector's counts", func(t *testing.T) {
+		h := newSettlementHarness(t)
+		h.setChargerMaxPowerKW(0)
+		run := h.start(time.Hour) // 7.4 kW x 1.10
+		h.complete(&run, impossible)
+		requireLimited(t, h, run, 8140, impossible, "96.05")
+	})
+
+	t.Run("no rating at all is billed as reported", func(t *testing.T) {
+		h := newSettlementHarness(t)
+		h.setChargerMaxPowerKW(0)
+		run := h.start(time.Hour)
+		if err := h.db.Exec(`UPDATE connectors SET connector_total_capacity = 0 WHERE id = ?`, run.session.ConnectorID).Error; err != nil {
+			t.Fatal(err)
+		}
+		h.complete(&run, whForAmount(run.hold.Amount))
+		if run.session.BillLimitedReason != nil {
+			t.Fatal("unchecked charger was limited")
+		}
+		requireSettled(t, h, run, run.session.TotalAmount, decimal.RequireFromString("1000.00").Sub(run.session.TotalAmount))
+	})
+
+	t.Run("a charge waiting from before the fix is billed by the next pass", func(t *testing.T) {
+		h := newSettlementHarness(t)
+		h.setChargerMaxPowerKW(60)
+		run := h.start(10 * time.Minute)
+		if err := h.db.Exec(`UPDATE charging_sessions SET status = 'RECONCILIATION_REQUIRED', settlement_status = 'RECONCILIATION_REQUIRED', meter_stop_wh = ?, latest_meter_wh = ?, total_kwh = 5000, total_amount = 59000, end_time = ? WHERE id = ?`,
+			100+impossible, 100+impossible, run.evidence.ActualCompletedAt, run.session.ID).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := h.db.Exec(`UPDATE wallet_holds SET status = 'RECONCILIATION_REQUIRED' WHERE id = ?`, run.hold.ID).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := h.service.ReconcileCompletedSettlements(h.ctx, 50); err != nil {
+			t.Fatal(err)
+		}
+		h.reload(&run)
+		requireLimited(t, h, run, 11000, impossible, "129.80")
+	})
+}
+
+func TestLargestWithin(t *testing.T) {
+	price := func(value int64) (decimal.Decimal, error) { return decimal.NewFromInt(value * 2), nil }
+	for _, c := range []struct{ low, high, limit, want int64 }{{0, 100, 50, 25}, {0, 100, 51, 25}, {0, 100, 500, 100}, {10, 100, 5, 10}, {7, 7, 100, 7}, {0, 100, 0, 0}} {
+		if got, err := largestWithin(c.low, c.high, decimal.NewFromInt(c.limit), price); err != nil || got != c.want {
+			t.Errorf("largestWithin(%d, %d, %d) = %d (%v), want %d", c.low, c.high, c.limit, got, err, c.want)
+		}
 	}
-	h.reload(&run)
-	requireSettled(t, h, run, run.session.TotalAmount, opening.Sub(run.session.TotalAmount))
 }

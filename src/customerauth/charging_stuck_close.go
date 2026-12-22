@@ -426,10 +426,10 @@ func (service *Service) applyLateCompletion(tx *gorm.DB, session *models.Chargin
 		if err := tx.First(&hold, "start_intent_id = ?", session.StartIntentID).Error; err != nil {
 			return err
 		}
-		if full.GreaterThan(hold.Amount) {
-			check := *session
-			check.MeterStopWh, check.EndTime = &meterStop, &endedAt
-			plausible, err := overshootEnergyPlausible(tx, &check)
+		if full.GreaterThan(hold.Amount) || session.BillLimitedReason != nil {
+			// A charger that already sent an impossible reading is always
+			// checked.
+			plausible, err := readingPlausible(tx, *session, meterStop, endedAt)
 			if err != nil {
 				return err
 			}
