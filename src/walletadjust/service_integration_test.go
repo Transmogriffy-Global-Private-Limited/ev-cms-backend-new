@@ -269,7 +269,7 @@ func TestOfficeCreditWritesEverythingOnceWithPostgreSQL(t *testing.T) {
 func TestOfficeCorrectionLimitsWithPostgreSQL(t *testing.T) {
 	f := newFixture(t)
 	debit := func(amount string) walletadjust.Request {
-		return walletadjust.Request{Action: "CORRECTION", Direction: "DEBIT", Amount: amount, ReasonCategory: "BILLING_MISTAKE", Note: "Double top-up credited"}
+		return walletadjust.Request{Action: "CORRECTION", Direction: "DEBIT", Amount: amount, ReasonCategory: "OTHER", Note: "Double top-up credited"}
 	}
 	// Below zero is refused; down to exactly zero is fine.
 	_, err := f.service.Adjust(f.ctx, f.admin, f.customer, debit("100.01"), "d1")
@@ -280,7 +280,7 @@ func TestOfficeCorrectionLimitsWithPostgreSQL(t *testing.T) {
 	}
 	var row models.WalletTransaction
 	f.db.First(&row, "id = ?", result.Adjustment.WalletTransactionID)
-	if row.TransactionType != constants.WalletTransactionTypeDebit || row.Description != "Office correction: Billing mistake" {
+	if row.TransactionType != constants.WalletTransactionTypeDebit || row.Description != "Office correction: Other" {
 		t.Fatalf("debit row=%+v", row)
 	}
 	// Money held for a booking cannot be taken.
@@ -345,7 +345,7 @@ func TestOfficeActionChecksWithPostgreSQL(t *testing.T) {
 		_, err := f.service.Adjust(f.ctx, f.admin, f.customer, request, "t-"+label)
 		wantError(t, label, err, http.StatusBadRequest, "invalid_support_ticket")
 	}
-	request := walletadjust.Request{Action: "CREDIT_OFFICE", Amount: "5", ReasonCategory: "CHARGE_REFUND", Note: "Refund for dispute", SupportTicketID: &mine}
+	request := walletadjust.Request{Action: "CREDIT_OFFICE", Amount: "5", ReasonCategory: "GOODWILL", Note: "Refund for dispute", SupportTicketID: &mine}
 	result, err := f.service.Adjust(f.ctx, f.admin, f.customer, request, "t-mine")
 	if err != nil || result.Adjustment.SupportTicketID == nil || *result.Adjustment.SupportTicketID != mine {
 		t.Fatalf("linked credit: %+v %v", result, err)

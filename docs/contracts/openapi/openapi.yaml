@@ -7214,6 +7214,9 @@ paths:
         wallet transaction and one `wallet_adjustments` row, audit
         `CUSTOMER_WALLET_ADJUSTED`, and notifies the customer. Allowed while the
         customer is `BLOCKED` and while the CPO subscription has expired.
+        `CHARGE_REFUND` and `BILLING_MISTAKE` name the charge or van booking they
+        are about; money given back for one bill never exceeds what the customer
+        paid for it, and the answer says which GST paper is made.
       security:
         - BearerAuth: []
           CPOAppID: []
@@ -7253,7 +7256,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/CPOWalletAdjustmentResult"
         "400":
-          description: "`invalid_request`, `invalid_idempotency_key`, `invalid_action`, `invalid_direction`, `invalid_amount`, `amount_too_large`, `invalid_reason_category`, `invalid_note`, or `invalid_support_ticket`"
+          description: "`invalid_request`, `invalid_idempotency_key`, `invalid_action`, `invalid_direction`, `invalid_amount`, `amount_too_large`, `invalid_reason_category`, `invalid_note`, `invalid_support_ticket`, `bill_required`, `bill_not_allowed`, `invalid_bill`, or `dispute_other_bill`"
           content:
             application/json:
               schema:
@@ -7269,7 +7272,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
         "409":
-          description: "`customer_deleted`, `correction_exceeds_available`, or `idempotency_conflict`"
+          description: "`customer_deleted`, `correction_exceeds_available`, `bill_not_ready`, `refund_exceeds_paid` (the message says how much can still go back), or `idempotency_conflict`"
           content:
             application/json:
               schema:
@@ -15311,6 +15314,20 @@ components:
           format: uuid
           nullable: true
           description: "Optional dispute ticket UUID belonging to the same customer."
+        charging_session_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: >-
+            The charge this money is about. `CHARGE_REFUND` and `BILLING_MISTAKE`
+            need this or `roaming_booking_id`, unless the linked dispute names
+            the bill; the other reasons allow neither. A charge under a van
+            booking counts as its booking.
+        roaming_booking_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: "The van booking this money is about (see `charging_session_id`)."
     CPOWalletAdjustmentView:
       type: object
       additionalProperties: false
@@ -15327,6 +15344,16 @@ components:
         reason_label: {type: string}
         note: {type: string}
         support_ticket_id: {type: string, format: uuid, nullable: true}
+        charging_session_id: {type: string, format: uuid, description: "The bill this money is about; absent when none."}
+        roaming_booking_id: {type: string, format: uuid, description: "The bill this money is about; absent when none."}
+        gst_paper:
+          type: string
+          enum: [CREDIT_NOTE, DEBIT_NOTE, TOO_LATE]
+          description: >-
+            GST paper made for this action; absent when no bill changes.
+            `TOO_LATE`: the money went back after 30 November following the
+            bill's financial year, so the law allows no credit note.
+        gst_message: {type: string, description: "The same in words for staff; absent when no bill changes."}
         created_by_user_id: {type: string, format: uuid}
         created_at: {type: string, format: date-time}
     CPOWalletAdjustmentResult:

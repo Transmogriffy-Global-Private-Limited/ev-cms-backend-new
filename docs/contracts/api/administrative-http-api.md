@@ -98,7 +98,16 @@ Customer accounts and office wallet actions (migration `000110`):
     optional dispute of the same customer; returns `201` on create and `200`
     with `replayed: true` on idempotent replay. A DEBIT may not take usable
     money (balance minus held money) below zero (`409
-    correction_exceeds_available`). Writes one COMPLETED wallet row and one
+    correction_exceeds_available`). `CHARGE_REFUND` and `BILLING_MISTAKE` name
+    the bill they change, `charging_session_id` or `roaming_booking_id` (left
+    out when the linked dispute names it, else `400 bill_required`; a dispute
+    about another bill `400 dispute_other_bill`); the other reasons name none
+    (`400 bill_not_allowed`). Money given back for one bill never exceeds what
+    was paid for it (`409 refund_exceeds_paid`), and an unbilled charge or
+    booking cannot be corrected yet (`409 bill_not_ready`). The answer's
+    `gst_paper` is `CREDIT_NOTE`, `DEBIT_NOTE` (money taken) or `TOO_LATE`
+    (after 30 November following the bill's financial year: the money goes
+    back, no credit note), with `gst_message` for staff. Writes one COMPLETED wallet row and one
     `wallet_adjustments` row, audit `CUSTOMER_WALLET_ADJUSTED`, and tells the
     customer (`customer.wallet_adjusted`, saved to the inbox).
   - `POST /api/v1/cpo/customers/{customer_id}/block` (permission

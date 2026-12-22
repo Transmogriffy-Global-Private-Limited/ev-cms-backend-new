@@ -178,7 +178,7 @@ func TestWalletAdjustCPORoutesWithPostgreSQL(t *testing.T) {
 		"action":          "CORRECTION",
 		"direction":       "DEBIT",
 		"amount":          "999.00",
-		"reason_category": "BILLING_MISTAKE",
+		"reason_category": "OTHER",
 		"note":            "Debit exceeding available balance",
 	}
 	if code, body := call(path, app, adminToken, uuid.NewString(), debitBody); code != http.StatusConflict || errorCode(body) != "correction_exceeds_available" {
