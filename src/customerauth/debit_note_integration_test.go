@@ -67,11 +67,16 @@ func (h *settlementHarness) notes(runs ...settlementRun) (rows []noteRow) {
 
 func (h *settlementHarness) invoices(sender invoice.DeliverySender) *invoice.Service {
 	h.t.Helper()
+	return h.invoicesAt(h.t.TempDir(), sender)
+}
+
+func (h *settlementHarness) invoicesAt(root string, sender invoice.DeliverySender) *invoice.Service {
+	h.t.Helper()
 	zone, err := time.LoadLocation("Asia/Kolkata")
 	if err != nil {
 		h.t.Fatal(err)
 	}
-	service, err := invoice.NewService(h.db, config.Invoice{StorageRoot: h.t.TempDir(), WorkerPoll: time.Second, BatchSize: 50}, zone)
+	service, err := invoice.NewService(h.db, config.Invoice{StorageRoot: root, WorkerPoll: time.Second, BatchSize: 50}, zone)
 	if err != nil {
 		h.t.Fatal(err)
 	}
@@ -179,7 +184,7 @@ func TestLateExtraGetsOneDebitNoteWithPostgreSQL(t *testing.T) {
 
 	// The customer opens their own note; nobody else can.
 	summaries, err := invoice.ListDebitNotes(h.db, h.fixture.cpo.ID, []uuid.UUID{first.session.ID})
-	if err != nil || len(summaries[first.session.ID]) != 1 || summaries[first.session.ID][0].Status != invoice.DebitNoteReady || !strings.HasPrefix(summaries[first.session.ID][0].InvoiceNumber, "INV/") {
+	if err != nil || len(summaries[first.session.ID]) != 1 || summaries[first.session.ID][0].Status != invoice.NoteReady || !strings.HasPrefix(summaries[first.session.ID][0].InvoiceNumber, "INV/") {
 		t.Fatalf("summaries = %+v %v", summaries, err)
 	}
 	noteID := summaries[first.session.ID][0].ID

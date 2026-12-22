@@ -1,6 +1,6 @@
 # WI-20261222 Billing gaps: impossible readings, late extras, stuck billing
 
-- Status: Built; deploy and real-charger checks open. Owner: Anubhab (built by a Claude thread). Started 2026-12-22.
+- Status: Done, live on the development server since 2026-12-22 together with the CPO debit note routes. Real-charger checks stay open. Owner: Anubhab (built by a Claude thread). Started 2026-12-22.
 - Development-plan reference: Charging (settlement, invoices), CPO administration (analytics).
 - Outcome: migrations `000112` and `000113`; OpenAPI 408 operations.
 - Slice 1, one failure never stops the rest: settlement recovery, van booking sweeps and invoice discovery name the failed item, move past it and try it again on the next pass.

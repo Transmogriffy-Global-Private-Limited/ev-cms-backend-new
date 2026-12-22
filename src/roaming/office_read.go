@@ -647,7 +647,7 @@ func boardItems(database *gorm.DB, cpoID uuid.UUID, rows []bookingRow) ([]Office
 	}
 	for _, row := range rows {
 		item := OfficeBoardItem{ID: row.ID, Status: row.Status, Version: row.Version, CreatedAt: row.CreatedAt.UTC(),
-			StatusChangedAt: row.StatusChangedAt.UTC(), ClosedAt: row.ClosedAt, CloseReason: row.CloseReason,
+			StatusChangedAt: row.StatusChangedAt.UTC(), ClosedAt: utcPointer(row.ClosedAt), CloseReason: row.CloseReason,
 			Zone: ZoneRef{ID: row.ZoneID, Name: zoneNames[row.ZoneID]}, Customer: *personRef(customers, row.CustomerID),
 			Problems: problems[row.ID]}
 		if item.Problems == nil {
@@ -744,9 +744,9 @@ func (service *Service) officeDetail(database *gorm.DB, booking bookingRow) (Off
 		km, _ := roadOf(van)
 		detail.Vans = append(detail.Vans, OfficeVanRow{OfferID: van.ID, UnitID: van.UnitID, UnitCode: codes[van.UnitID],
 			Driver: personRef(drivers, van.DriverID), GivenBy: van.GivenBy, GivenByUserID: van.GivenByUserID, State: van.State,
-			OfferedAt: van.OfferedAt.UTC(), OfferExpiresAt: van.OfferExpiresAt.UTC(), RespondedAt: van.RespondedAt, DeclineReason: van.DeclineReason,
-			DispatchedAt: van.DispatchedAt, ArrivedAt: van.ArrivedAt, CableStowedAt: van.CableStowedAt, MovedEarlyAt: van.MovedEarlyAt,
-			EndedAt: van.EndedAt, EndReason: van.EndReason, RoadKM: km, SpareWh: van.SpareWh, Quote: offerQuote(van)})
+			OfferedAt: van.OfferedAt.UTC(), OfferExpiresAt: van.OfferExpiresAt.UTC(), RespondedAt: utcPointer(van.RespondedAt), DeclineReason: van.DeclineReason,
+			DispatchedAt: utcPointer(van.DispatchedAt), ArrivedAt: utcPointer(van.ArrivedAt), CableStowedAt: utcPointer(van.CableStowedAt), MovedEarlyAt: utcPointer(van.MovedEarlyAt),
+			EndedAt: utcPointer(van.EndedAt), EndReason: van.EndReason, RoadKM: km, SpareWh: van.SpareWh, Quote: offerQuote(van)})
 	}
 	var changes []struct {
 		Change    string          `gorm:"column:change"`
@@ -771,7 +771,7 @@ func (service *Service) officeDetail(database *gorm.DB, booking bookingRow) (Off
 	}
 	for _, session := range facts.sessions {
 		detail.Charges = append(detail.Charges, OfficeCharge{SessionID: session.ID, ChargerID: session.ChargerID, Status: session.Status,
-			StartedAt: session.StartTime.UTC(), EndedAt: session.EndTime, EnergyWh: session.deliveredWh(), ClosedBy: session.ClosedBy,
+			StartedAt: session.StartTime.UTC(), EndedAt: utcPointer(session.EndTime), EnergyWh: session.deliveredWh(), ClosedBy: session.ClosedBy,
 			OCPPStopReason: session.OCPPStopReason, LateStatus: session.LateStatus})
 	}
 	var late []struct {
@@ -889,7 +889,7 @@ func (service *Service) OfficeVanChoices(ctx context.Context, principal auth.Pri
 	pin := maps.Point{Latitude: booking.ServiceLatitude, Longitude: booking.ServiceLongitude}
 	for _, van := range vans {
 		choice := OfficeVanChoice{UnitID: van.UnitID, UnitCode: van.UnitCode, Eligible: van.Eligible, SpareWh: van.SpareWh,
-			PositionAt: van.PositionAt, BatteryAt: van.BatteryAt}
+			PositionAt: utcPointer(van.PositionAt), BatteryAt: utcPointer(van.BatteryAt)}
 		if van.DriverID != nil {
 			choice.Driver = personRef(drivers, *van.DriverID)
 		}

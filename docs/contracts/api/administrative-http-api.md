@@ -98,7 +98,16 @@ Customer accounts and office wallet actions (migration `000110`):
     optional dispute of the same customer; returns `201` on create and `200`
     with `replayed: true` on idempotent replay. A DEBIT may not take usable
     money (balance minus held money) below zero (`409
-    correction_exceeds_available`). Writes one COMPLETED wallet row and one
+    correction_exceeds_available`). `CHARGE_REFUND` and `BILLING_MISTAKE` name
+    the bill they change, `charging_session_id` or `roaming_booking_id` (left
+    out when the linked dispute names it, else `400 bill_required`; a dispute
+    about another bill `400 dispute_other_bill`); the other reasons name none
+    (`400 bill_not_allowed`). Money given back for one bill never exceeds what
+    was paid for it (`409 refund_exceeds_paid`), and an unbilled charge or
+    booking cannot be corrected yet (`409 bill_not_ready`). The answer's
+    `gst_paper` is `CREDIT_NOTE`, `DEBIT_NOTE` (money taken) or `TOO_LATE`
+    (after 30 November following the bill's financial year: the money goes
+    back, no credit note), with `gst_message` for staff. Writes one COMPLETED wallet row and one
     `wallet_adjustments` row, audit `CUSTOMER_WALLET_ADJUSTED`, and tells the
     customer (`customer.wallet_adjusted`, saved to the inbox).
   - `POST /api/v1/cpo/customers/{customer_id}/block` (permission
@@ -2335,7 +2344,7 @@ optional `site` (`HUB`, `COW_FIXED`, or `COW_ROAMING`).
 | `BusiestHours` | use for each hour of the week |
 | `Uptime` | online against offline time since the recorder of `000107` went live; vans apart |
 | `Customers` | who charges, comes back and owes |
-| `Money` | top-ups, money used, office actions, wallets now, GST by invoice month |
+| `Money` | top-ups, money used, office actions, wallets now, GST by the month on the paper (invoices, debit notes and credit notes apart) |
 | `VanService` | van bookings, trips, offers, duty and charging hours; `403 cow_not_enabled` without the van module |
 
 Shared rules:
@@ -2353,6 +2362,45 @@ Shared rules:
   ids without `cow.drivers.read`. No view gives an email or a phone number.
 - The session and wallet list routes also filter by place (`site`: `HUB`,
   `COW_FIXED` or `COW_ROAMING`), reading it into `SiteKind`.
+
+### 9.4E CSV downloads
+
+`ServeDownload` in `src/cpoanalytics` makes one CSV file per call for the CPO
+portal. It checks `reports.download` (Owner and Admin by default; not
+`analytics.read`) and reads one CPO. The CPO route that calls it is not mounted
+yet.
+
+| Report | One row per | Range goes by |
+| --- | --- | --- |
+| `charging-sessions` | charge | the day its bill was taken |
+| `wallet-ledger` | movement of a customer's money | the day it moved |
+| `top-ups` | top-up asked for, also failed and unfinished ones | the day it was asked |
+| `van-bookings` | van booking | the day it was asked |
+| `chargers` | charger, with use, money, failed starts and hours offline | the range |
+| `gst-register` | invoice, debit note or credit note | the date on the paper |
+| `gst-summary` | month, state and GST rate | the date on the paper |
+| `gst-documents` | month and number series: first, last, how many, how many missing | the date on the paper |
+
+- The range is the one of the analytics views (`from`, `to`, at most 366 days,
+  this month so far when left out). A file has at most 200,000 rows; more is
+  `400 report_too_large`.
+- `404 report_not_found` for another name, `503 downloads_busy` when two files
+  are being made and a third waited 20 seconds. A file is made in full before it
+  is sent, so an error is never half a file. Nothing is kept on the server.
+- UTF-8 with a byte order mark, comma separated. Moments are Indian time (the
+  only place outside the PDFs and emails; every JSON answer stays UTC), money has
+  2 decimals, kWh 3. Text that starts like a formula gets a leading apostrophe.
+- Customer names, emails and phones read `Not shown` without `customers.read`,
+  Driver names without `cow.drivers.read`.
+- A charge under a van booking has no money in `charging-sessions`; it is in
+  `van-bookings`, so the two files together hold every rupee once.
+- `gst-register` shows credit notes as positive amounts, as printed;
+  `gst-summary` takes them off in its net columns, and equals the register. The
+  state is where the power was given (the hub's or the Zone's). Its last rows
+  count bills and notes whose paper is not made yet. It is not an upload file
+  for the GST portal.
+- Every download writes audit `REPORT_DOWNLOADED` with the report, range, row
+  count and whether customer names were in it.
 
 ### 9.5 `POST /api/v1/cpo/hubs`
 
@@ -3933,8 +3981,9 @@ invoice_not_eligible`; a final session without a ready artifact is `409
 invoice_pending`; and a ready record whose bytes fail integrity verification is
 terminal `409 invoice_unavailable` rather than an automatic regeneration.
 
-Money taken after the invoice, because the charger sent its final reading late,
-gets a GST debit note (migration `000113`), for a charge and for a van booking.
+Money taken after the invoice, because the charger sent its final reading late or
+the office corrected a billing mistake, gets a GST debit note (migration
+`000113`), for a charge and for a van booking.
 One note per extra wallet debit: number `DN/26-27/000001` in its own series per
 CPO and financial year, the first invoice's number and date, taxable value,
 GST rates and amounts, total. The invoice never changes. The invoice worker
@@ -3953,9 +4002,31 @@ GET /api/v1/cpo/cow/roaming/bookings/{booking_id}/debit-notes/{debit_note_id}  #
 `409 debit_note_unavailable`. Session detail and history carry `debit_notes`
 only when there is one; a booking's `bill.debit_notes` is always present.
 
+Money the office gave back for a charge or a van booking (wallet action reasons
+`CHARGE_REFUND` and `BILLING_MISTAKE`) gets a GST credit note (migration
+`000114`) under the same rules: number `CN/26-27/000001` in its own series, one
+note per refund, a PDF, one email. The money is in the wallet at once; the note
+is only the paper. Refunds that give a bill back in full, in one or many parts,
+take back exactly the GST of its invoice and debit notes. Other wallet reasons,
+and refunds after 30 November following the invoice's financial year, get no
+note. The customer downloads it from:
+
+```text
+GET /api/v1/app/charging-sessions/{session_id}/credit-notes/{credit_note_id}
+GET /api/v1/app/cow/roaming/bookings/{booking_id}/credit-notes/{credit_note_id}
+```
+
+`404 credit_note_not_found`, `409 credit_note_pending`, `409
+credit_note_unavailable`. The customer's session detail and history carry
+`credit_notes` only when there is one; a booking's `bill.credit_notes` is always
+present.
+
 Session/history projections expose a small invoice lifecycle object. Customer
 projections contain readiness, immutable number/timestamps, and
-`download_available`; CPO projections additionally contain safe
+`download_available`; a PDF that failed 8 times shows as failed, is tried again
+once a day, and is emailed when it works. The office sees invoices and notes
+that could not be made (`PAPER_NOT_MADE`) and PDFs that keep failing
+(`PAPER_FILE_FAILED`) in the analytics attention list; CPO projections additionally contain safe
 `delivery_status`. Neither email delivery nor a download is evidence that a
 charging session settled.
 
@@ -4241,7 +4312,7 @@ the final absent-score segment. `created_at` uses the legacy `before` pair;
 CoW is a CMS-only module (migrations `000080` to `000093`, `000096`, `000100` and `000102` to `000106`). It is off by
 default for every CPO and is switched on by Platform. The detail of every
 operation is in its CoW contract and in the canonical OpenAPI; this section
-only maps the surface. The canonical OpenAPI has 419 operations in total.
+only maps the surface. The canonical OpenAPI has 421 operations in total.
 
 | Plane | Operations | Contracts |
 |---|---|---|

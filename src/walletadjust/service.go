@@ -4,7 +4,8 @@
 //
 // Every action, in one transaction under the customer's wallet lock: one
 // COMPLETED wallet row (no charge, booking or top-up link, so charge and
-// booking lists never show it), one wallet_adjustments row, the new balance,
+// booking lists never show it), one wallet_adjustments row (naming the bill for
+// a refund or billing mistake, see bill.go), the new balance,
 // an audit row and a customer message (live feed + inbox). The staff note is
 // internal; the customer sees the reason category's label.
 //
@@ -57,6 +58,11 @@ type Request struct {
 	ReasonCategory  string     `json:"reason_category"`
 	Note            string     `json:"note"`
 	SupportTicketID *uuid.UUID `json:"support_ticket_id,omitempty"`
+	// The bill the money is about: one of the two for CHARGE_REFUND and
+	// BILLING_MISTAKE (left out when the linked dispute names it), none for the
+	// other reasons.
+	ChargingSessionID *uuid.UUID `json:"charging_session_id,omitempty"`
+	RoamingBookingID  *uuid.UUID `json:"roaming_booking_id,omitempty"`
 }
 
 // View is one office wallet action as staff see it.
@@ -72,8 +78,14 @@ type View struct {
 	ReasonLabel         string     `json:"reason_label"`
 	Note                string     `json:"note"`
 	SupportTicketID     *uuid.UUID `json:"support_ticket_id,omitempty"`
-	CreatedByUserID     uuid.UUID  `json:"created_by_user_id"`
-	CreatedAt           time.Time  `json:"created_at"`
+	ChargingSessionID   *uuid.UUID `json:"charging_session_id,omitempty"`
+	RoamingBookingID    *uuid.UUID `json:"roaming_booking_id,omitempty"`
+	// GSTPaper is CREDIT_NOTE, DEBIT_NOTE or TOO_LATE (left out when no bill is
+	// changed); GSTMessage says it in words for staff.
+	GSTPaper        *string   `json:"gst_paper,omitempty"`
+	GSTMessage      string    `json:"gst_message,omitempty"`
+	CreatedByUserID uuid.UUID `json:"created_by_user_id"`
+	CreatedAt       time.Time `json:"created_at"`
 }
 
 // Result is the answer of Adjust. Replayed is true when the same
@@ -165,15 +177,28 @@ func (service *Service) Adjust(ctx context.Context, principal auth.Principal, cu
 		if customer.Status == constants.CustomerStatusDeleted {
 			return errDeleted
 		}
+		if clean.SupportTicketID != nil {
+			if err := requireDispute(tx, cpoID, customerID, *clean.SupportTicketID); err != nil {
+				return err
+			}
+		}
+		about, err := resolveBill(tx, cpoID, customerID, clean)
+		if err != nil {
+			return err
+		}
+		clean.ChargingSessionID, clean.RoamingBookingID = about.sessionID, about.bookingID
 		replay, found, err := replayed(tx, cpoID, wallet, key, customerID, clean, amount)
 		if err != nil || found {
 			result = replay
 			return err
 		}
-		if clean.SupportTicketID != nil {
-			if err := requireDispute(tx, cpoID, customerID, *clean.SupportTicketID); err != nil {
+		var paper *string
+		if !about.none() {
+			kind, err := checkBill(tx, cpoID, about, clean.Direction, amount, now)
+			if err != nil {
 				return err
 			}
+			paper = &kind
 		}
 		balance := wallet.Balance.Add(amount)
 		if clean.Direction == "DEBIT" {
@@ -188,7 +213,7 @@ func (service *Service) Adjust(ctx context.Context, principal auth.Principal, cu
 		} else if balance.Abs().GreaterThanOrEqual(maxBalance) {
 			return errTooLarge
 		}
-		row, err := service.write(tx, principal, wallet, clean, amount, key, balance, now)
+		row, err := service.write(tx, principal, wallet, clean, paper, amount, key, balance, now)
 		if err != nil {
 			return err
 		}
@@ -202,7 +227,7 @@ func (service *Service) Adjust(ctx context.Context, principal auth.Principal, cu
 }
 
 // write stores one action and its side effects (caller holds the wallet lock).
-func (service *Service) write(tx *gorm.DB, principal auth.Principal, wallet models.Wallet, request Request, amount decimal.Decimal, key string, balance decimal.Decimal, now time.Time) (View, error) {
+func (service *Service) write(tx *gorm.DB, principal auth.Principal, wallet models.Wallet, request Request, paper *string, amount decimal.Decimal, key string, balance decimal.Decimal, now time.Time) (View, error) {
 	cpoID := *principal.CPOID
 	label := constants.WalletAdjustmentReasonLabel(request.ReasonCategory)
 	description := "Office credit: " + label
@@ -221,7 +246,8 @@ func (service *Service) write(tx *gorm.DB, principal auth.Principal, wallet mode
 	}
 	adjustment := models.WalletAdjustment{ID: uuid.New(), CPOID: cpoID, CustomerID: wallet.CustomerID, WalletID: wallet.ID, WalletTransactionID: transaction.ID,
 		Action: request.Action, Direction: request.Direction, Amount: amount, ReasonCategory: request.ReasonCategory, Note: request.Note,
-		SupportTicketID: request.SupportTicketID, CreatedByUserID: principal.UserID, CreatedAt: now}
+		SupportTicketID: request.SupportTicketID, ChargingSessionID: request.ChargingSessionID, RoamingBookingID: request.RoamingBookingID, GSTPaper: paper,
+		CreatedByUserID: principal.UserID, CreatedAt: now}
 	if err := tx.Create(&adjustment).Error; err != nil {
 		return View{}, fmt.Errorf("create wallet adjustment: %w", err)
 	}
@@ -238,6 +264,15 @@ func (service *Service) write(tx *gorm.DB, principal auth.Principal, wallet mode
 		"amount": amount.StringFixed(2), "reason_category": request.ReasonCategory, "note": request.Note}
 	if request.SupportTicketID != nil {
 		details["support_ticket_id"] = request.SupportTicketID.String()
+	}
+	if request.ChargingSessionID != nil {
+		details["charging_session_id"] = request.ChargingSessionID.String()
+	}
+	if request.RoamingBookingID != nil {
+		details["roaming_booking_id"] = request.RoamingBookingID.String()
+	}
+	if paper != nil {
+		details["gst_paper"] = *paper
 	}
 	userID := principal.UserID
 	audit := models.AuditLog{ID: uuid.New(), CPOID: &cpoID, UserID: &userID, Action: AuditWalletAdjusted, Entity: "CUSTOMER",
@@ -260,6 +295,7 @@ func view(row models.WalletAdjustment) View {
 	return View{ID: row.ID, CustomerID: row.CustomerID, WalletID: row.WalletID, WalletTransactionID: row.WalletTransactionID,
 		Action: row.Action, Direction: row.Direction, Amount: row.Amount.StringFixed(2), ReasonCategory: row.ReasonCategory,
 		ReasonLabel: constants.WalletAdjustmentReasonLabel(row.ReasonCategory), Note: row.Note, SupportTicketID: row.SupportTicketID,
+		ChargingSessionID: row.ChargingSessionID, RoamingBookingID: row.RoamingBookingID, GSTPaper: row.GSTPaper, GSTMessage: paperMessage(row.GSTPaper),
 		CreatedByUserID: row.CreatedByUserID, CreatedAt: row.CreatedAt}
 }
 
@@ -281,10 +317,9 @@ func replayed(tx *gorm.DB, cpoID uuid.UUID, wallet models.Wallet, key string, cu
 	if err := tx.First(&row, "cpo_id = ? AND id = ?", cpoID, *transaction.WalletAdjustmentID).Error; err != nil {
 		return Result{}, false, fmt.Errorf("load earlier office wallet action: %w", err)
 	}
-	sameTicket := (row.SupportTicketID == nil && request.SupportTicketID == nil) ||
-		(row.SupportTicketID != nil && request.SupportTicketID != nil && *row.SupportTicketID == *request.SupportTicketID)
+	sameBill := bill{row.ChargingSessionID, row.RoamingBookingID}.same(bill{request.ChargingSessionID, request.RoamingBookingID})
 	if row.CustomerID != customerID || row.Action != request.Action || row.Direction != request.Direction || !row.Amount.Equal(amount) ||
-		row.ReasonCategory != request.ReasonCategory || row.Note != request.Note || !sameTicket {
+		row.ReasonCategory != request.ReasonCategory || row.Note != request.Note || !sameID(row.SupportTicketID, request.SupportTicketID) || !sameBill {
 		return Result{}, false, errConflict
 	}
 	return Result{Adjustment: view(row), WalletBalance: wallet.Balance.StringFixed(2), WalletCurrency: wallet.Currency, Replayed: true}, true, nil

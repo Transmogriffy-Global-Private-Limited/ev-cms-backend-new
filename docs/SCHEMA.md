@@ -312,6 +312,14 @@ Migration files:
   `invoice_deliveries`) and `debit_note_number_sequences` (own series per CPO
   and financial year; `invoice_number_sequences` is untouched). The down
   migration refuses once a note was issued.
+- Migration `000114` links office money to its bill and adds GST credit notes:
+  `wallet_adjustments` gains `charging_session_id` or `roaming_booking_id`
+  (same customer; only for `CHARGE_REFUND` and `BILLING_MISTAKE`; NULL on
+  older rows) and `gst_paper` (`CREDIT_NOTE`, `DEBIT_NOTE`, `TOO_LATE`).
+  `credit_notes`, `credit_note_deliveries` and `credit_note_number_sequences`
+  are the debit note tables for money given back, numbered
+  `CN/<year>/<serial>`. The down migration refuses once a refund named a bill
+  or a credit note was issued.
 
 ## Migration Behavior
 

@@ -160,12 +160,12 @@ func (service *Service) driverCurrent(tx *gorm.DB, principal driverauth.Principa
 		if van.RespondedAt != nil {
 			job.AcceptedAt = van.RespondedAt.UTC()
 		}
-		job.DispatchedAt, job.ArrivedAt = van.DispatchedAt, van.ArrivedAt
+		job.DispatchedAt, job.ArrivedAt = utcPointer(van.DispatchedAt), utcPointer(van.ArrivedAt)
 		if job.Charging, err = driverCharging(tx, booking, van, car.ConnectorTypes, now); err != nil {
 			return view, err
 		}
 		job.AllowedActions = driverJobActions(booking, job.Charging)
-		job.ClosedAt, job.CloseReason = booking.ClosedAt, booking.CloseReason
+		job.ClosedAt, job.CloseReason = utcPointer(booking.ClosedAt), booking.CloseReason
 		if booking.Status == StatusArrived && van.ArrivedAt != nil {
 			t, err := vanTerms(tx, booking, van)
 			if err != nil {

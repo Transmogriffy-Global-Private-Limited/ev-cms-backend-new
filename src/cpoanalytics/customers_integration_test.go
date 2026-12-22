@@ -1,6 +1,7 @@
 package cpoanalytics
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -24,6 +25,7 @@ func (f *fixture) office(c testCustomer, action, direction, amount, reason strin
 	f.exec(`INSERT INTO wallet_transactions (id, cpo_id, wallet_id, amount, transaction_type, status, created_at) VALUES (?, ?, ?, ?, ?, 'COMPLETED', ?)`, transaction, f.cpo, c.wallet, amount, direction, at)
 	f.exec(`INSERT INTO wallet_adjustments (id, cpo_id, customer_id, wallet_id, wallet_transaction_id, action, direction, amount, reason_category, note, created_by_user_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'test note', ?, ?)`,
 		id, f.cpo, c.id, c.wallet, transaction, action, direction, amount, reason, f.owner.UserID, at)
+	f.exec(`UPDATE wallet_transactions SET wallet_adjustment_id = ? WHERE id = ?`, id, transaction)
 }
 
 func (f *fixture) invoice(c testCustomer, session uuid.UUID, serial int, amount string, at time.Time) {
@@ -31,6 +33,22 @@ func (f *fixture) invoice(c testCustomer, session uuid.UUID, serial int, amount 
 	f.exec(`INSERT INTO charging_session_invoices (id, cpo_id, customer_id, session_id, invoice_number, financial_year, serial, issued_at, snapshot_version, renderer_version, snapshot, generation_status, available_at, created_at, updated_at)
         VALUES (?, ?, ?, ?, 'INV/26-27/' || lpad(?::int::text, 6, '0'), '26-27', ?, ?, 1, 'v1', jsonb_build_object('commercial', jsonb_build_object('TotalAmount', ?::text, 'Tax', '{"cgst_rate":"9","sgst_rate":"9","igst_rate":"0"}'::jsonb)), 'PENDING', ?, ?, ?)`,
 		uuid.New(), f.cpo, c.id, session, serial, serial, at, amount, at, at, at)
+}
+
+// invoiceAll gives every billed charge its invoice, but not the given ones.
+func (f *fixture) invoiceAll(except ...uuid.UUID) {
+	f.t.Helper()
+	var rows []struct {
+		ID, CustomerID uuid.UUID
+		TotalAmount    string
+		SettledAt      time.Time
+	}
+	f.must(f.db.Raw(`SELECT id, customer_id, total_amount::text, settled_at FROM charging_sessions WHERE cpo_id = ? AND settlement_status = 'SETTLED' ORDER BY settled_at`, f.cpo).Scan(&rows).Error)
+	for index, row := range rows {
+		if !slices.Contains(except, row.ID) {
+			f.invoice(testCustomer{id: row.CustomerID}, row.ID, index+1, row.TotalAmount, row.SettledAt)
+		}
+	}
 }
 
 func TestCustomersWithPostgreSQL(t *testing.T) {
@@ -110,8 +128,10 @@ func TestMoneyViewWithPostgreSQL(t *testing.T) {
 	if len(got.GSTByMonth) != 2 {
 		t.Fatalf("months = %+v", got.GSTByMonth)
 	}
-	equal(t, "November", got.GSTByMonth[0], GSTMonth{Month: "2026-11", Total: "0.00", Taxable: "0.00", GST: "0.00", LateExtraGST: "0.00", DebitNoteTotal: "0.00", DebitNoteTaxable: "0.00", DebitNoteGST: "0.00"})
-	equal(t, "December", got.GSTByMonth[1], GSTMonth{Month: "2026-12", Invoices: 2, Total: "1117.99", Taxable: "947.45", GST: "170.54", LateExtraGST: "1.80", DebitNoteTotal: "0.00", DebitNoteTaxable: "0.00", DebitNoteGST: "0.00"})
+	equal(t, "November", got.GSTByMonth[0], GSTMonth{Month: "2026-11", Total: "0.00", Taxable: "0.00", GST: "0.00", LateExtraGST: "0.00", DebitNoteTotal: "0.00", DebitNoteTaxable: "0.00", DebitNoteGST: "0.00",
+		CreditNoteTotal: "0.00", CreditNoteTaxable: "0.00", CreditNoteGST: "0.00"})
+	equal(t, "December", got.GSTByMonth[1], GSTMonth{Month: "2026-12", Invoices: 2, Total: "1117.99", Taxable: "947.45", GST: "170.54", LateExtraGST: "1.80", DebitNoteTotal: "0.00", DebitNoteTaxable: "0.00", DebitNoteGST: "0.00",
+		CreditNoteTotal: "0.00", CreditNoteTaxable: "0.00", CreditNoteGST: "0.00"})
 	equal(t, "GST on papers", got.GSTInvoiced, "170.54")
 	equal(t, "without invoice", got.BillsNoInvoice, int64(1))
 
@@ -124,7 +144,20 @@ func TestMoneyViewWithPostgreSQL(t *testing.T) {
 		t.Fatal(err)
 	}
 	equal(t, "December with a note", got.GSTByMonth[1], GSTMonth{Month: "2026-12", Invoices: 2, Total: "1117.99", Taxable: "947.45", GST: "170.54", LateExtraGST: "0.00",
-		DebitNotes: 1, DebitNoteTotal: "11.80", DebitNoteTaxable: "10.00", DebitNoteGST: "1.80"})
+		DebitNotes: 1, DebitNoteTotal: "11.80", DebitNoteTaxable: "10.00", DebitNoteGST: "1.80", CreditNoteTotal: "0.00", CreditNoteTaxable: "0.00", CreditNoteGST: "0.00"})
 	equal(t, "GST on papers with a note", got.GSTInvoiced, "172.34")
 	equal(t, "earned with a note", got.Earned.Total, "1188.79")
+
+	// Money given back has its own columns; earned and the invoices stay.
+	f.exec(`INSERT INTO credit_notes (id, cpo_id, customer_id, wallet_transaction_id, session_invoice_id, note_number, financial_year, serial, issued_at, taxable, gst, total,
+            snapshot_version, renderer_version, snapshot, generation_status, available_at, created_at, updated_at)
+        SELECT gen_random_uuid(), i.cpo_id, i.customer_id, w.id, i.id, 'CN/26-27/000001', '26-27', 1, ?, 5.00, 0.90, 5.90, 1, 'test', '{}', 'PENDING', now(), now(), now()
+        FROM charging_session_invoices i JOIN wallet_transactions w ON w.session_id = i.session_id WHERE i.cpo_id = ? ORDER BY w.created_at LIMIT 1`, ist(12, 10, 9, 0), f.cpo)
+	if got, err = f.service.Money(bg, f.owner, Query{From: "2026-11-15", To: "2026-12-22"}); err != nil {
+		t.Fatal(err)
+	}
+	equal(t, "December with a credit note", got.GSTByMonth[1], GSTMonth{Month: "2026-12", Invoices: 2, Total: "1117.99", Taxable: "947.45", GST: "170.54", LateExtraGST: "0.00",
+		DebitNotes: 1, DebitNoteTotal: "11.80", DebitNoteTaxable: "10.00", DebitNoteGST: "1.80", CreditNotes: 1, CreditNoteTotal: "5.90", CreditNoteTaxable: "5.00", CreditNoteGST: "0.90"})
+	equal(t, "GST on papers with a credit note", got.GSTInvoiced+" "+got.GSTGivenBack, "172.34 0.90")
+	equal(t, "earned with a credit note", got.Earned.Total, "1188.79")
 }

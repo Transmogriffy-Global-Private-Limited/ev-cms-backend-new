@@ -293,7 +293,7 @@ func (service *Service) recoverChargerOperations(ctx context.Context) error {
 				UpdateColumn("recovery_after", gorm.Expr("clock_timestamp() + interval '1 minute'")).Error
 			err = errors.Join(err, deferErr)
 			log.Printf("charger operation recovery failed operation_id=%s category=recovery_failed", operation.ID)
-			failures = append(failures, err)
+			failures = append(failures, workerobs.Item(err))
 		}
 	}
 	return errors.Join(failures...)
@@ -310,7 +310,9 @@ func (service *Service) RunChargerOperationRecovery(ctx context.Context, observe
 		err := service.recoverChargerOperations(cycleCtx)
 		cancel()
 		if observer != nil {
-			if err != nil {
+			fault, items := workerobs.Split(err)
+			_ = observer.ItemsFailing(ctx, "charger-operation-recovery", instanceKey, items)
+			if fault != nil {
 				_ = observer.MarkUnhealthy(ctx, "charger-operation-recovery", instanceKey)
 			} else {
 				_ = observer.JobCompleted(ctx, "charger-operation-recovery", instanceKey)

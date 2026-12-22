@@ -174,4 +174,5 @@ func TestAnalyticsReadsBookingMoneyPostgres(t *testing.T) {
 	if err != nil || one.Analytics.TotalRevenue.StringFixed(2) != "118.00" || one.Analytics.TotalSessions != 1 {
 		t.Errorf("hub totals = %+v, %v", one.Analytics, err)
 	}
+	f.downloadsAgree(analytics, days, debits)
 }

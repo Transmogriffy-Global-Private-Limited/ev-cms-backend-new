@@ -298,6 +298,24 @@ paths:
         "404": {description: "`booking_not_found` or `debit_note_not_found`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
         "409": {description: "`debit_note_pending` (still being prepared; try again in a minute) or `debit_note_unavailable`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
         "500": {$ref: "#/components/responses/InternalError"}
+  /api/v1/app/cow/roaming/bookings/{booking_id}/credit-notes/{credit_note_id}:
+    get:
+      tags: [App User CoW Van Booking]
+      operationId: downloadCoWRoamingBookingCreditNote
+      summary: Download a GST credit note of the booking
+      description: |
+        The paper for money the operator gave back for this booking (a refund or a corrected billing mistake). The money itself is already in the customer's wallet. The ids and status are in `bill.credit_notes`. It is also emailed to the customer.
+
+        Why it is needed: the invoice never changes, so the money given back has its own paper, and the charging credit note route is keyed by a charging session.
+      security: [{BearerAuth: []}]
+      parameters: [{$ref: "#/components/parameters/CPOAppIDHeader"}, {$ref: "#/components/parameters/CoWRoamingBookingID"}, {$ref: "#/components/parameters/CreditNoteID"}]
+      responses:
+        "200": {description: The credit note PDF, content: {application/pdf: {schema: {type: string, format: binary}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {description: "`cow_unavailable` or `cpo_app_id_mismatch`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "404": {description: "`booking_not_found` or `credit_note_not_found`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "409": {description: "`credit_note_pending` (still being prepared; try again in a minute) or `credit_note_unavailable`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
   /api/v1/app/cow/roaming/bookings/current:
     get:
       tags: [App User CoW Van Booking]
@@ -7214,6 +7232,9 @@ paths:
         wallet transaction and one `wallet_adjustments` row, audit
         `CUSTOMER_WALLET_ADJUSTED`, and notifies the customer. Allowed while the
         customer is `BLOCKED` and while the CPO subscription has expired.
+        `CHARGE_REFUND` and `BILLING_MISTAKE` name the charge or van booking they
+        are about; money given back for one bill never exceeds what the customer
+        paid for it, and the answer says which GST paper is made.
       security:
         - BearerAuth: []
           CPOAppID: []
@@ -7253,7 +7274,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/CPOWalletAdjustmentResult"
         "400":
-          description: "`invalid_request`, `invalid_idempotency_key`, `invalid_action`, `invalid_direction`, `invalid_amount`, `amount_too_large`, `invalid_reason_category`, `invalid_note`, or `invalid_support_ticket`"
+          description: "`invalid_request`, `invalid_idempotency_key`, `invalid_action`, `invalid_direction`, `invalid_amount`, `amount_too_large`, `invalid_reason_category`, `invalid_note`, `invalid_support_ticket`, `bill_required`, `bill_not_allowed`, `invalid_bill`, or `dispute_other_bill`"
           content:
             application/json:
               schema:
@@ -7269,7 +7290,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
         "409":
-          description: "`customer_deleted`, `correction_exceeds_available`, or `idempotency_conflict`"
+          description: "`customer_deleted`, `correction_exceeds_available`, `bill_not_ready`, `refund_exceeds_paid` (the message says how much can still go back), or `idempotency_conflict`"
           content:
             application/json:
               schema:
@@ -10520,6 +10541,30 @@ paths:
         "500": {$ref: "#/components/responses/InternalError"}
         "503": {description: "`invoice_unavailable`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
 
+  /api/v1/app/charging-sessions/{session_id}/credit-notes/{credit_note_id}:
+    get:
+      tags: [App Charging]
+      operationId: downloadCustomerChargingCreditNote
+      summary: Download a GST credit note of the customer's charging session
+      description: "The paper for money the operator gave back for this charge (a refund or a corrected billing mistake). The money itself is already in the customer's wallet. The ids and status are in `credit_notes` of the session and its history row. It is also emailed to the customer."
+      security: [{BearerAuth: []}]
+      parameters:
+        - {$ref: "#/components/parameters/CPOAppIDHeader"}
+        - name: session_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - {$ref: "#/components/parameters/CreditNoteID"}
+      responses:
+        "200": {description: The credit note PDF, content: {application/pdf: {schema: {type: string, format: binary}}}}
+        "400": {description: "`invalid_session_id` or `invalid_credit_note_id`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {description: "`credit_note_not_found`: absent, or not this customer's.", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "409": {description: "`credit_note_pending` (still being prepared; try again in a minute) or `credit_note_unavailable`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {description: "`invoice_unavailable`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+
   /api/v1/cpo/charging-sessions/{session_id}/debit-notes/{debit_note_id}:
     get:
       tags: [CPO Operations - Charging Sessions]
@@ -11696,6 +11741,11 @@ components:
   parameters:
     DebitNoteID:
       name: debit_note_id
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+    CreditNoteID:
+      name: credit_note_id
       in: path
       required: true
       schema: {type: string, format: uuid}
@@ -14926,7 +14976,15 @@ components:
           format: date-time
         metadata:
           type: object
+          description: >-
+            `failing_items` is how many single records (bills, invoices, starts,
+            charger commands) the last pass could not process, and
+            `failing_since` when that began. Both are absent when nothing fails.
+            They are an alert only: the worker stays HEALTHY.
           additionalProperties: true
+          properties:
+            failing_items: {type: integer, minimum: 1}
+            failing_since: {type: string, format: date-time}
 
     WorkerListResponse:
       type: object
@@ -15303,6 +15361,20 @@ components:
           format: uuid
           nullable: true
           description: "Optional dispute ticket UUID belonging to the same customer."
+        charging_session_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: >-
+            The charge this money is about. `CHARGE_REFUND` and `BILLING_MISTAKE`
+            need this or `roaming_booking_id`, unless the linked dispute names
+            the bill; the other reasons allow neither. A charge under a van
+            booking counts as its booking.
+        roaming_booking_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: "The van booking this money is about (see `charging_session_id`)."
     CPOWalletAdjustmentView:
       type: object
       additionalProperties: false
@@ -15319,6 +15391,16 @@ components:
         reason_label: {type: string}
         note: {type: string}
         support_ticket_id: {type: string, format: uuid, nullable: true}
+        charging_session_id: {type: string, format: uuid, description: "The bill this money is about; absent when none."}
+        roaming_booking_id: {type: string, format: uuid, description: "The bill this money is about; absent when none."}
+        gst_paper:
+          type: string
+          enum: [CREDIT_NOTE, DEBIT_NOTE, TOO_LATE]
+          description: >-
+            GST paper made for this action; absent when no bill changes.
+            `TOO_LATE`: the money went back after 30 November following the
+            bill's financial year, so the law allows no credit note.
+        gst_message: {type: string, description: "The same in words for staff; absent when no bill changes."}
         created_by_user_id: {type: string, format: uuid}
         created_at: {type: string, format: date-time}
     CPOWalletAdjustmentResult:
@@ -16467,7 +16549,8 @@ components:
         tax: {$ref: "#/components/schemas/ChargingSessionTax"}
         financial: {$ref: "#/components/schemas/ChargingSessionFinancial"}
         invoice: {$ref: "#/components/schemas/ChargingSessionInvoiceSummary"}
-        debit_notes: {type: array, description: "GST debit notes for money taken after the invoice, because the charger sent its final reading late; absent when there are none.", items: {$ref: "#/components/schemas/DebitNote"}}
+        debit_notes: {type: array, description: "GST debit notes for money taken after the invoice (a late final charger reading, or a billing mistake the operator corrected); absent when there are none.", items: {$ref: "#/components/schemas/DebitNote"}}
+        credit_notes: {type: array, description: "GST credit notes for money the operator gave back for this charge; absent when there are none.", items: {$ref: "#/components/schemas/CreditNote"}}
 
     CustomerLiveChargingSessionListResponse:
       type: object
@@ -16543,7 +16626,8 @@ components:
         charger: {$ref: "#/components/schemas/ChargingSessionCharger"}
         connector: {$ref: "#/components/schemas/ChargingSessionConnector"}
         invoice: {$ref: "#/components/schemas/ChargingSessionInvoiceSummary"}
-        debit_notes: {type: array, description: "GST debit notes for money taken after the invoice, because the charger sent its final reading late; absent when there are none.", items: {$ref: "#/components/schemas/DebitNote"}}
+        debit_notes: {type: array, description: "GST debit notes for money taken after the invoice (a late final charger reading, or a billing mistake the operator corrected); absent when there are none.", items: {$ref: "#/components/schemas/DebitNote"}}
+        credit_notes: {type: array, description: "GST credit notes for money the operator gave back for this charge; absent when there are none.", items: {$ref: "#/components/schemas/CreditNote"}}
 
     CustomerRatingHistoryItem:
       type: object
@@ -16592,6 +16676,21 @@ components:
         taxable: {type: string, example: "40.00"}
         gst: {type: string, example: "7.20"}
         total: {type: string, example: "47.20", description: "What was taken from the wallet: taxable + gst."}
+
+    CreditNote:
+      type: object
+      additionalProperties: false
+      required: [id, status, number, invoice_number, issued_at, taxable, gst, total]
+      description: The GST paper for money the operator gave back after an invoice was made. It names that invoice, which never changes.
+      properties:
+        id: {type: string, format: uuid}
+        status: {type: string, enum: [READY, PREPARING, UNAVAILABLE], description: "READY: download it; PREPARING: try again in a minute; UNAVAILABLE: contact the operator."}
+        number: {type: string, example: "CN/26-27/000001"}
+        invoice_number: {type: string, example: "INV/26-27/000001"}
+        issued_at: {type: string, format: date-time}
+        taxable: {type: string, example: "40.00"}
+        gst: {type: string, example: "7.20"}
+        total: {type: string, example: "47.20", description: "What was added to the wallet: taxable + gst."}
 
     CPOChargingSessionInvoiceSummary:
       type: object
@@ -17260,7 +17359,7 @@ components:
       type: object
       nullable: true
       description: What the closed booking billed; null while open and for bookings closed without a bill (free cancel before set off, abandoned).
-      required: [status, reason, amount, billed_at, road_km, without_maps, invoice, debit_notes]
+      required: [status, reason, amount, billed_at, road_km, without_maps, invoice, debit_notes, credit_notes]
       properties:
         status: {type: string, enum: [PENDING, BILLED, FREE], description: "PENDING: the fee of a cancel on the way is still being worked out (at most about 10 minutes); BILLED: paid from the wallet, one debit; FREE: nothing to pay."}
         reason: {type: string, enum: [EN_ROUTE_CANCEL, DOOR_CANCEL, NO_SHOW, CANNOT_CHARGE, CHARGED, CHARGED_FAULT, FREE], description: "CHARGED: visit fees + the larger of the slab minimum and the energy. CHARGED_FAULT: visit fees + the energy, minimum waived (ended on the operator's side). A charger reading that arrives after the bill is its own wallet debit linked to the booking, with its own GST debit note (`debit_notes`); the invoice stays as issued."}
@@ -17278,7 +17377,8 @@ components:
           properties:
             status: {type: string, enum: [READY, PREPARING, UNAVAILABLE]}
             number: {type: string, nullable: true}
-        debit_notes: {type: array, description: "GST debit notes for money taken after the invoice (a late final charger reading); empty for almost every booking.", items: {$ref: "#/components/schemas/DebitNote"}}
+        debit_notes: {type: array, description: "GST debit notes for money taken after the invoice (a late final charger reading, or a billing mistake the operator corrected); empty for almost every booking.", items: {$ref: "#/components/schemas/DebitNote"}}
+        credit_notes: {type: array, description: "GST credit notes for money the operator gave back for this booking; empty for almost every booking.", items: {$ref: "#/components/schemas/CreditNote"}}
     CoWRoamingHistory:
       type: object
       required: [items, has_more, next_before, next_before_id]
@@ -19733,7 +19833,7 @@ components:
       additionalProperties: false
       required: [entity_type, id, name, amount, since, detail]
       properties:
-        entity_type: {type: string, enum: [CHARGER, CHARGING_SESSION, SUPPORT_TICKET, CUSTOMER]}
+        entity_type: {type: string, enum: [CHARGER, CHARGING_SESSION, VAN_BOOKING, SUPPORT_TICKET, CUSTOMER]}
         id: {type: string, format: uuid, nullable: true}
         name: {type: string}
         amount: {type: string, nullable: true}
@@ -19760,6 +19860,8 @@ components:
             - BILLED_ON_SAFE_READING
             - LATE_EXTRA_NOT_TAKEN
             - CHARGER_WITHOUT_RATING
+            - PAPER_NOT_MADE
+            - PAPER_FILE_FAILED
         title: {type: string}
         count: {type: integer, format: int64}
         since: {type: string, format: date-time, nullable: true}
@@ -20072,7 +20174,7 @@ components:
     CPOAnalyticsMoney:
       type: object
       additionalProperties: false
-      required: [period, previous, earned, earned_before, top_ups, top_ups_before, office_given, office_taken, office_actions, wallet_in, wallet_out, wallets_now, gst_by_month, gst_invoiced, late_extra_gst, bills_without_invoice]
+      required: [period, previous, earned, earned_before, top_ups, top_ups_before, office_given, office_taken, office_actions, wallet_in, wallet_out, wallets_now, gst_by_month, gst_invoiced, gst_given_back, late_extra_gst, bills_without_invoice]
       properties:
         period: {$ref: "#/components/schemas/CPOAnalyticsPeriod"}
         previous: {$ref: "#/components/schemas/CPOAnalyticsPeriod"}
@@ -20122,7 +20224,7 @@ components:
           items:
             type: object
             additionalProperties: false
-            required: [month, invoices, total, taxable, gst, late_extra_gst, debit_notes, debit_note_total, debit_note_taxable, debit_note_gst]
+            required: [month, invoices, total, taxable, gst, late_extra_gst, debit_notes, debit_note_total, debit_note_taxable, debit_note_gst, credit_notes, credit_note_total, credit_note_taxable, credit_note_gst]
             properties:
               month: {type: string}
               invoices: {type: integer, format: int64}
@@ -20134,7 +20236,12 @@ components:
               debit_note_total: {type: string}
               debit_note_taxable: {type: string}
               debit_note_gst: {type: string}
-        gst_invoiced: {type: string}
+              credit_notes: {type: integer, format: int64}
+              credit_note_total: {type: string}
+              credit_note_taxable: {type: string}
+              credit_note_gst: {type: string, description: "The month's GST is gst + debit_note_gst + late_extra_gst - credit_note_gst."}
+        gst_invoiced: {type: string, description: GST on the invoices and debit notes made in the range.}
+        gst_given_back: {type: string, description: GST on the credit notes made in the range; not taken off gst_invoiced.}
         late_extra_gst: {type: string}
         bills_without_invoice: {type: integer, format: int64}
 

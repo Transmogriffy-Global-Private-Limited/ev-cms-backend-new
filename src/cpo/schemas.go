@@ -895,7 +895,7 @@ type ChargingSessionView struct {
 	StopIgnored           *ChargingSessionStopIgnoredView `json:"stop_ignored,omitempty"`
 	Close                 *ChargingSessionCloseView       `json:"close,omitempty"`
 	Invoice               invoice.CPOSummary              `json:"invoice"`
-	DebitNotes            []invoice.DebitNoteSummary      `json:"debit_notes,omitempty"`
+	DebitNotes            []invoice.NoteSummary           `json:"debit_notes,omitempty"`
 	ReportedMeterStopWh   *int64                          `json:"reported_meter_stop_wh,omitempty"`
 	ReportedEndTime       *time.Time                      `json:"reported_end_time,omitempty"`
 	BillLimitedReason     *string                         `json:"bill_limited_reason,omitempty"`

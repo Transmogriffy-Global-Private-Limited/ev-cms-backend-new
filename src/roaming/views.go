@@ -91,7 +91,9 @@ type BillView struct {
 	Invoice *InvoiceRef `json:"invoice"`
 	// DebitNotes: papers for money taken after the invoice (a late final
 	// charger reading); empty for almost every booking.
-	DebitNotes []invoice.DebitNoteSummary `json:"debit_notes"`
+	DebitNotes []invoice.NoteSummary `json:"debit_notes"`
+	// CreditNotes: papers for money the operator gave back for this booking.
+	CreditNotes []invoice.NoteSummary `json:"credit_notes"`
 }
 
 // InvoiceRef is the booking's invoice state.
@@ -287,7 +289,7 @@ func (service *Service) bookingView(tx *gorm.DB, booking bookingRow) (BookingVie
 // customer's 6-digit code (the office view).
 func (service *Service) bookingViewFor(tx *gorm.DB, booking bookingRow, withCode bool) (BookingView, error) {
 	view := BookingView{ID: booking.ID, Status: booking.Status, Version: booking.Version, CreatedAt: booking.CreatedAt.UTC(),
-		StatusChangedAt: booking.StatusChangedAt.UTC(), ClosedAt: booking.ClosedAt, CloseReason: booking.CloseReason,
+		StatusChangedAt: booking.StatusChangedAt.UTC(), ClosedAt: utcPointer(booking.ClosedAt), CloseReason: booking.CloseReason,
 		LastOutcome: booking.LastOutcome, Offers: []BookingOffer{}, AllowedActions: []string{}, CancelFee: "0.00"}
 	var names []string
 	if err := tx.Raw(`SELECT name FROM cow_zones WHERE cpo_id = ? AND id = ?`, booking.CPOID, booking.ZoneID).Scan(&names).Error; err != nil {
@@ -331,7 +333,7 @@ func (service *Service) bookingViewFor(tx *gorm.DB, booking bookingRow, withCode
 		if accepted.Driver, err = driverRef(tx, booking.CPOID, van.DriverID); err != nil {
 			return view, err
 		}
-		accepted.DispatchedAt, accepted.ArrivedAt = van.DispatchedAt, van.ArrivedAt
+		accepted.DispatchedAt, accepted.ArrivedAt = utcPointer(van.DispatchedAt), utcPointer(van.ArrivedAt)
 		if van.ArrivedAt == nil {
 			if accepted.Position, err = vanPosition(tx, booking.CPOID, van.UnitID); err != nil {
 				return view, err
@@ -383,7 +385,7 @@ func (service *Service) bookingViewFor(tx *gorm.DB, booking bookingRow, withCode
 	}
 	if booking.open() {
 		if booking.Status == StatusPicking {
-			view.PickBy = booking.DueAt
+			view.PickBy = utcPointer(booking.DueAt)
 			view.AllowedActions = append(view.AllowedActions, ActionPick)
 		}
 		busy := view.Charging != nil && (view.Charging.Running != nil || view.Charging.Starting)
@@ -416,7 +418,7 @@ func billView(tx *gorm.DB, booking bookingRow) (*BillView, error) {
 	if booking.BillStatus == nil {
 		return nil, nil
 	}
-	view := &BillView{Status: *booking.BillStatus, BilledAt: booking.BilledAt, WithoutMaps: booking.FeeWithoutMaps, DebitNotes: []invoice.DebitNoteSummary{}}
+	view := &BillView{Status: *booking.BillStatus, BilledAt: utcPointer(booking.BilledAt), WithoutMaps: booking.FeeWithoutMaps, DebitNotes: []invoice.NoteSummary{}, CreditNotes: []invoice.NoteSummary{}}
 	if booking.BillReason != nil {
 		view.Reason = *booking.BillReason
 	}
@@ -455,6 +457,11 @@ func billView(tx *gorm.DB, booking bookingRow) (*BillView, error) {
 		return nil, err
 	}
 	view.DebitNotes = append(view.DebitNotes, notes[booking.ID]...)
+	credits, err := invoice.ListCreditNotes(tx, booking.CPOID, []uuid.UUID{booking.ID})
+	if err != nil {
+		return nil, err
+	}
+	view.CreditNotes = append(view.CreditNotes, credits[booking.ID]...)
 	return view, nil
 }
 

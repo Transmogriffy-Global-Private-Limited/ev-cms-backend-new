@@ -91,7 +91,11 @@ durable heartbeat. The mail worker also reports durable heartbeats when mail is
 enabled. At startup the application assigns one process-incarnation key per
 enabled worker and readiness requires that exact key to have a fresh, healthy
 current row. It is false while a required worker is missing, starting, stale,
-degraded, or represented only by a previous process. Platform maintenance is
+degraded, or represented only by a previous process. One record that
+cannot be processed (a bill, an invoice, a start, a charger command) does not
+make its worker unhealthy: the worker's `metadata` shows `failing_items` and
+`failing_since`, and the CPO sees the record in the analytics attention list.
+Platform maintenance is
 always required; HAL reconciliation is required only when the HAL integration is
 enabled; mail is required only when `MAIL_ENABLED=true`; operational-event
 retention is observed but does not block serving because it only cleans durable

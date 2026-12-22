@@ -8,6 +8,7 @@ import (
 
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/constants"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/models"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/workerobs"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -202,7 +203,7 @@ func (service *Service) closeStopAcceptedFinishedSessions(ctx context.Context, l
 			},
 		})
 		if err != nil && !errors.Is(err, errStuckCloseHALNotAnswered) && !errors.Is(err, errSessionCloseNotEligible) {
-			failures = append(failures, fmt.Errorf("auto-close finished session %s: %w", item.ID, err))
+			failures = append(failures, workerobs.Item(fmt.Errorf("auto-close finished session %s: %w", item.ID, err)))
 		}
 	}
 	return errors.Join(failures...)

@@ -157,6 +157,7 @@ func TestOfficeAssignReassignAndCancelPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	wantUTC(t, detail)
 	raw, _ := json.Marshal(detail)
 	if strings.Contains(string(raw), *accepted.Code) || strings.Contains(string(raw), `"code"`) {
 		t.Fatalf("office detail shows the code: %s", raw)
@@ -195,6 +196,7 @@ func TestOfficeAssignReassignAndCancelPostgres(t *testing.T) {
 		t.Fatalf("open board = %+v %v", page, err)
 	}
 	page, err = service.OfficeBoard(bg, viewer, OfficeBoardQuery{Status: "closed", DriverID: &vanA.driverID})
+	wantUTC(t, page)
 	if err != nil || len(page.Items) != 1 || page.Items[0].Van == nil || page.Items[0].Van.UnitID != vanB.unitID || page.Items[0].Bill.Status != BillNone {
 		t.Fatalf("closed board = %+v %v", page, err)
 	}

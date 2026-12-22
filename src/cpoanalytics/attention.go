@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/invoice"
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 	"gorm.io/gorm"
@@ -22,8 +23,8 @@ type Attention struct {
 	Items    []AttentionItem `json:"items"`
 }
 
-// AttentionItem names one of them. ID is the id of a charger, charge, ticket
-// or customer (see EntityType). Name is a charger's name, or a customer's
+// AttentionItem names one of them. ID is the id of a charger, charge, van
+// booking, ticket or customer (see EntityType). Name is a charger's name, or a customer's
 // for staff who may view customers. Detail is one line that explains it, for
 // the kinds that need one.
 type AttentionItem struct {
@@ -57,7 +58,8 @@ const recentDays = `interval '7 days'`
 
 type attentionKind struct {
 	kind, title, customer, nextStep, entity string
-	// query answers id, name, amount, since, detail for :cpo at :now.
+	// query answers id, name, amount, since, detail for :cpo at :now, and
+	// entity when its rows are not all of the kind's entity.
 	query string
 }
 
@@ -103,6 +105,47 @@ var attentionKinds = []attentionKind{
             FROM charging_sessions s JOIN chargers c ON c.cpo_id = s.cpo_id AND c.id = s.charger_id
             WHERE s.cpo_id = @cpo AND s.roaming_booking_id IS NULL AND s.late_status = 'RECONCILIATION_REQUIRED' AND s.settled_at IS NOT NULL
                 AND s.updated_at > CAST(@now AS timestamptz) - ` + recentDays,
+	},
+	{
+		kind: "PAPER_NOT_MADE", entity: "CHARGING_SESSION", title: "Invoices that could not be made",
+		customer: "They paid as normal. In the app their invoice shows as being prepared.",
+		nextStep: "The bill is paid but its invoice or note could not be made. It is tried again by itself every few seconds. The usual cause is the invoice logo: upload it again in Settings. If this is still here an hour later, raise a support ticket to the platform with the id.",
+		query: `SELECT s.id, c.charger_name AS name, s.total_amount AS amount, COALESCE(s.settled_at, s.end_time) AS since, NULL::text AS detail, 'CHARGING_SESSION' AS entity
+            FROM charging_sessions s JOIN chargers c ON c.cpo_id = s.cpo_id AND c.id = s.charger_id
+            WHERE s.cpo_id = @cpo AND s.status = 'COMPLETED' AND s.settlement_status = 'SETTLED' AND s.roaming_booking_id IS NULL
+                AND COALESCE(s.settled_at, s.end_time) < CAST(@now AS timestamptz) - interval '10 minutes'
+                AND NOT EXISTS (SELECT 1 FROM charging_session_invoices i WHERE i.session_id = s.id)
+            UNION ALL SELECT b.id, z.name, b.bill_total, b.billed_at, NULL::text, 'VAN_BOOKING'
+            FROM cow_roaming_bookings b JOIN cow_zones z ON z.cpo_id = b.cpo_id AND z.id = b.zone_id
+            WHERE b.cpo_id = @cpo AND b.bill_status = 'BILLED' AND b.billed_at < CAST(@now AS timestamptz) - interval '10 minutes'
+                AND NOT EXISTS (SELECT 1 FROM cow_roaming_booking_invoices i WHERE i.cpo_id = b.cpo_id AND i.booking_id = b.id)
+            UNION ALL SELECT COALESCE(w.roaming_booking_id, w.session_id), 'Debit note', w.amount, w.created_at, NULL::text,
+                CASE WHEN w.roaming_booking_id IS NULL THEN 'CHARGING_SESSION' ELSE 'VAN_BOOKING' END
+            FROM (` + invoice.DebitNoteRowsSQL + `) w WHERE w.cpo_id = @cpo AND w.created_at < CAST(@now AS timestamptz) - interval '10 minutes'
+                AND NOT EXISTS (SELECT 1 FROM debit_notes n WHERE n.wallet_transaction_id = w.id)
+            UNION ALL SELECT COALESCE(w.roaming_booking_id, w.session_id), 'Credit note', w.amount, w.created_at, NULL::text,
+                CASE WHEN w.roaming_booking_id IS NULL THEN 'CHARGING_SESSION' ELSE 'VAN_BOOKING' END
+            FROM (` + invoice.CreditNoteRowsSQL + `) w WHERE w.cpo_id = @cpo AND w.created_at < CAST(@now AS timestamptz) - interval '10 minutes'
+                AND NOT EXISTS (SELECT 1 FROM credit_notes n WHERE n.wallet_transaction_id = w.id)`,
+	},
+	{
+		kind: "PAPER_FILE_FAILED", entity: "CHARGING_SESSION", title: "Invoice files that keep failing",
+		customer: "They paid as normal, but their invoice shows as unavailable and was not emailed.",
+		nextStep: "The invoice has its number, but its PDF failed 8 times. It is tried again once a day, and the email goes out when it works. If a customer needs it now, raise a support ticket to the platform with the number shown here.",
+		query: `SELECT i.session_id AS id, i.invoice_number AS name, NULL::numeric AS amount, i.issued_at AS since, NULL::text AS detail, 'CHARGING_SESSION' AS entity
+            FROM charging_session_invoices i WHERE i.cpo_id = @cpo AND i.generation_status = 'FAILED'
+            UNION ALL SELECT i.booking_id, i.invoice_number, NULL::numeric, i.issued_at, NULL::text, 'VAN_BOOKING'
+            FROM cow_roaming_booking_invoices i WHERE i.cpo_id = @cpo AND i.generation_status = 'FAILED'
+            UNION ALL SELECT COALESCE(b.booking_id, i.session_id), n.note_number, NULL::numeric, n.issued_at, NULL::text,
+                CASE WHEN b.id IS NULL THEN 'CHARGING_SESSION' ELSE 'VAN_BOOKING' END
+            FROM debit_notes n LEFT JOIN charging_session_invoices i ON i.id = n.session_invoice_id
+            LEFT JOIN cow_roaming_booking_invoices b ON b.id = n.booking_invoice_id
+            WHERE n.cpo_id = @cpo AND n.generation_status = 'FAILED'
+            UNION ALL SELECT COALESCE(b.booking_id, i.session_id), n.note_number, NULL::numeric, n.issued_at, NULL::text,
+                CASE WHEN b.id IS NULL THEN 'CHARGING_SESSION' ELSE 'VAN_BOOKING' END
+            FROM credit_notes n LEFT JOIN charging_session_invoices i ON i.id = n.session_invoice_id
+            LEFT JOIN cow_roaming_booking_invoices b ON b.id = n.booking_invoice_id
+            WHERE n.cpo_id = @cpo AND n.generation_status = 'FAILED'`,
 	},
 	{
 		kind: "START_NOT_CONFIRMED", entity: "CHARGER", title: "Starts we could not confirm",
@@ -185,6 +228,7 @@ func loadAttention(database *gorm.DB, who viewer, now time.Time) ([]Attention, e
 			Amount *decimal.Decimal
 			Since  *time.Time
 			Detail *string
+			Entity string
 			Total  int64
 		}
 		if err := database.Raw(`SELECT q.*, COUNT(*) OVER () AS total FROM (`+kind.query+`) q ORDER BY q.since NULLS LAST, q.id LIMIT @limit`,
@@ -198,6 +242,9 @@ func loadAttention(database *gorm.DB, who viewer, now time.Time) ([]Attention, e
 		for _, row := range rows {
 			id := row.ID
 			item := AttentionItem{EntityType: kind.entity, ID: &id, Name: row.Name, Since: utc(row.Since), Detail: row.Detail}
+			if row.Entity != "" {
+				item.EntityType = row.Entity
+			}
 			if kind.entity == "CUSTOMER" && !who.names {
 				item.ID, item.Name = nil, ""
 			}

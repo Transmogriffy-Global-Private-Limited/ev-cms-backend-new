@@ -73,6 +73,7 @@ func TestOverviewWithPostgreSQL(t *testing.T) {
 			one.exec(`UPDATE charging_start_intents SET status = 'EXPIRED' WHERE cpo_id = ? AND status = 'RECONCILIATION_REQUIRED'`, one.cpo)
 		})
 	}
+	f.invoiceAll()
 	got, err := f.service.Overview(bg, f.owner, Query{})
 	if err != nil {
 		t.Fatal(err)

@@ -186,7 +186,10 @@ func (service *Service) Uptime(ctx context.Context, principal auth.Principal, qu
 	if err != nil {
 		return Uptime{}, err
 	}
-	database := service.database.WithContext(ctx)
+	return loadUptime(service.database.WithContext(ctx), who.cpoID, period, now)
+}
+
+func loadUptime(database *gorm.DB, cpoID uuid.UUID, period Period, now time.Time) (Uptime, error) {
 	result := Uptime{Period: period, Chargers: []UptimeRow{}, Vans: []UptimeRow{}}
 	if result.CowEnabled, err = cowEnabled(database, who.cpoID); err != nil {
 		return Uptime{}, err
@@ -211,19 +214,19 @@ func (service *Service) Uptime(ctx context.Context, principal auth.Principal, qu
             CASE WHEN r.connection_state = 'OFFLINE' THEN COALESCE((SELECT o.observed_at FROM charger_connection_history o WHERE o.charger_id = c.id ORDER BY o.observed_at DESC, o.id DESC LIMIT 1), r.observed_at) END AS offline_since
         FROM chargers c LEFT JOIN hubs h ON h.cpo_id = c.cpo_id AND h.id = c.hub_id
         LEFT JOIN hal_charger_runtime r ON r.cpo_id = c.cpo_id AND r.cms_charger_id = c.id
-        WHERE c.cpo_id = ? AND c.status <> 'DECOMMISSIONED'`, who.cpoID).Scan(&chargers).Error; err != nil {
+        WHERE c.cpo_id = ? AND c.status <> 'DECOMMISSIONED'`, cpoID).Scan(&chargers).Error; err != nil {
 		return Uptime{}, fmt.Errorf("list chargers: %w", err)
 	}
-	links, err := loadChanges(database, "charger_connection_history", "charger_id", "connection_state", who.cpoID, from, to)
+	links, err := loadChanges(database, "charger_connection_history", "charger_id", "connection_state", cpoID, from, to)
 	if err != nil {
 		return Uptime{}, err
 	}
-	plugs, err := loadChanges(database, "connector_status_history", "connector_id", "ocpp_connector_status", who.cpoID, from, to)
+	plugs, err := loadChanges(database, "connector_status_history", "connector_id", "ocpp_connector_status", cpoID, from, to)
 	if err != nil {
 		return Uptime{}, err
 	}
 	var connectors []struct{ ID, ChargerID uuid.UUID }
-	if err := database.Raw(`SELECT id, charger_id FROM connectors WHERE cpo_id = ?`, who.cpoID).Scan(&connectors).Error; err != nil {
+	if err := database.Raw(`SELECT id, charger_id FROM connectors WHERE cpo_id = ?`, cpoID).Scan(&connectors).Error; err != nil {
 		return Uptime{}, fmt.Errorf("list connectors: %w", err)
 	}
 	faults := map[uuid.UUID][]span{}

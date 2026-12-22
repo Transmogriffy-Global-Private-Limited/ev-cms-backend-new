@@ -72,7 +72,7 @@ func chargingView(tx *gorm.DB, booking bookingRow, van vanRow) (*ChargingView, c
 		return nil, facts, nil
 	}
 	view := &ChargingView{Starting: facts.startInFlight, Charges: len(facts.sessions), DeliveredWh: facts.deliveredWh,
-		FailedStarts: facts.failedStarts, RestartUntil: booking.RestartUntil, StoppedBy: booking.StoppedBy, StopReason: booking.StopReason}
+		FailedStarts: facts.failedStarts, RestartUntil: utcPointer(booking.RestartUntil), StoppedBy: booking.StoppedBy, StopReason: booking.StopReason}
 	if facts.running != nil {
 		view.Running = &RunningCharge{SessionID: facts.running.ID, Status: facts.running.Status, StartedAt: facts.running.StartTime.UTC(),
 			EnergyWh: facts.running.deliveredWh()}

@@ -187,7 +187,19 @@ func (service *Service) Chargers(ctx context.Context, principal auth.Principal, 
 	if err != nil {
 		return ChargerList{}, err
 	}
-	database, now := service.database.WithContext(ctx), service.now()
+	rows, tallies, err := loadChargerRows(service.database.WithContext(ctx), who.cpoID, period, service.now(), query.HubID)
+	if err != nil {
+		return ChargerList{}, err
+	}
+	slices.SortFunc(rows, func(a, b ChargerRow) int {
+		return cmp.Or(tallies[a.ID].compare(tallies[b.ID], query.Sort), strings.Compare(a.Name, b.Name), strings.Compare(a.ID.String(), b.ID.String()))
+	})
+	return ChargerList{Period: period, Total: int64(len(rows)), Items: page(rows, query.Limit, query.Offset)}, nil
+}
+
+// loadChargerRows is every charger of a CPO, or of one hub, with its activity,
+// in no order. A decommissioned one is there only if it did something.
+func loadChargerRows(database *gorm.DB, cpoID uuid.UUID, period Period, now time.Time, hubID *uuid.UUID) ([]ChargerRow, map[uuid.UUID]*tally, error) {
 	var places []struct {
 		ID         uuid.UUID
 		ChargerID  string
@@ -202,12 +214,12 @@ func (service *Service) Chargers(ctx context.Context, principal auth.Principal, 
 	if err := database.Raw(`SELECT c.id, c.charger_id, c.charger_name AS name, c.hub_id, h.name AS hub_name, c.status, c.deployment_mode = 'MOBILE' AS van, c.created_at,
             (SELECT COUNT(*) FROM connectors n WHERE n.cpo_id = c.cpo_id AND n.charger_id = c.id) AS connectors
         FROM chargers c LEFT JOIN hubs h ON h.cpo_id = c.cpo_id AND h.id = c.hub_id
-        WHERE c.cpo_id = ? AND (CAST(? AS uuid) IS NULL OR c.hub_id = ?)`, who.cpoID, query.HubID, query.HubID).Scan(&places).Error; err != nil {
-		return ChargerList{}, fmt.Errorf("list chargers: %w", err)
+        WHERE c.cpo_id = ? AND (CAST(? AS uuid) IS NULL OR c.hub_id = ?)`, cpoID, hubID, hubID).Scan(&places).Error; err != nil {
+		return nil, nil, fmt.Errorf("list chargers: %w", err)
 	}
-	tallies, err := loadTallies(database, who.cpoID, period, now, byCharger)
+	tallies, err := loadTallies(database, cpoID, period, now, byCharger)
 	if err != nil {
-		return ChargerList{}, err
+		return nil, nil, err
 	}
 	rows := []ChargerRow{}
 	for _, place := range places {
@@ -223,10 +235,7 @@ func (service *Service) Chargers(ctx context.Context, principal auth.Principal, 
 		rows = append(rows, ChargerRow{ID: place.ID, ChargerID: place.ChargerID, Name: place.Name, HubID: place.HubID, HubName: place.HubName,
 			Status: place.Status, Van: place.Van, Connectors: place.Connectors, Activity: sum.activity()})
 	}
-	slices.SortFunc(rows, func(a, b ChargerRow) int {
-		return cmp.Or(tallies[a.ID].compare(tallies[b.ID], query.Sort), strings.Compare(a.Name, b.Name), strings.Compare(a.ID.String(), b.ID.String()))
-	})
-	return ChargerList{Period: period, Total: int64(len(rows)), Items: page(rows, query.Limit, query.Offset)}, nil
+	return rows, tallies, nil
 }
 
 // Hubs answers every hub with what took place at it.

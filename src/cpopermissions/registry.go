@@ -29,6 +29,7 @@ const (
 	ChargingSessionsClose  = "charging_sessions.close"
 	ChargingTracesRead     = "charging_traces.read"
 	AnalyticsRead          = "analytics.read"
+	ReportsDownload        = "reports.download"
 	SupportRead            = "support.read"
 	SupportCreate          = "support.create"
 	SupportReply           = "support.reply"
@@ -66,6 +67,7 @@ var catalog = append([]Definition{
 	{ChargingSessionsClose, "charging_sessions", "Close charging sessions", "Close a stuck charging session by hand: stop it, bill it on the last accepted meter value, and settle an ended session awaiting reconciliation."},
 	{ChargingTracesRead, "charging_traces", "View charging traces", "View diagnostic CMS and HAL transaction evidence for a CPO charging session."},
 	{AnalyticsRead, "analytics", "View analytics", "View CPO analytics and summarized operational reporting."},
+	{ReportsDownload, "analytics", "Download reports", "Download charging, wallet, GST, van and charger files; every download is logged."},
 	{SupportRead, "support", "View support", "View the CPO's support queue and ticket history."},
 	{SupportCreate, "support", "Create support tickets", "Open a new support ticket for the CPO."},
 	{SupportReply, "support", "Reply to support tickets", "Reply to an existing CPO support ticket."},

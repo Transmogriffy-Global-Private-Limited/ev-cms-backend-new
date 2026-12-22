@@ -328,6 +328,17 @@ func (service *Service) Heartbeat(
 			return fmt.Errorf("load worker instance: %w", err)
 		}
 
+		// Items that kept failing before a restart are still failing after it.
+		metadata := models.JSONB{}
+		var prior models.WorkerInstance
+		if err := tx.Where("worker_name = ? AND is_current = ?", workerName, true).Limit(1).Find(&prior).Error; err != nil {
+			return fmt.Errorf("load prior worker instance: %w", err)
+		}
+		for _, key := range []string{"failing_items", "failing_since"} {
+			if value, ok := prior.Metadata[key]; ok {
+				metadata[key] = value
+			}
+		}
 		// This deployment registers one current process incarnation for each
 		// logical worker. Retain prior rows as history but atomically supersede
 		// their current projection before creating the replacement.
@@ -339,7 +350,7 @@ func (service *Service) Heartbeat(
 		record = models.WorkerInstance{
 			ID: uuid.New(), WorkerName: workerName, InstanceKey: instanceKey,
 			IsCurrent: true, Required: required, ReportedStatus: "HEALTHY",
-			StartedAt: now, LastHeartbeatAt: now, Metadata: models.JSONB{}, UpdatedAt: now,
+			StartedAt: now, LastHeartbeatAt: now, Metadata: metadata, UpdatedAt: now,
 		}
 		if err := tx.Create(&record).Error; err != nil {
 			return fmt.Errorf("register current worker instance: %w", err)
@@ -358,6 +369,26 @@ func (service *Service) MarkUnhealthy(ctx context.Context, workerName, instanceK
 	}
 	if result.RowsAffected == 0 {
 		return errors.New("current worker instance is not registered")
+	}
+	return nil
+}
+
+// ItemsFailing saves how many single records the worker's last pass could not
+// process, and since when there were any. The worker stays healthy: this is an
+// alert, not a fault of the backend.
+func (service *Service) ItemsFailing(ctx context.Context, workerName, instanceKey string, count int) error {
+	current := service.database.WithContext(ctx).Model(&models.WorkerInstance{}).
+		Where("worker_name = ? AND instance_key = ? AND is_current = ?", workerName, instanceKey, true)
+	var err error
+	if count <= 0 {
+		err = current.Where("jsonb_exists(metadata, 'failing_items')").UpdateColumn("metadata", gorm.Expr("metadata - 'failing_items' - 'failing_since'")).Error
+	} else {
+		err = current.Where("metadata->'failing_items' IS DISTINCT FROM to_jsonb(CAST(? AS integer))", count).
+			UpdateColumn("metadata", gorm.Expr("metadata || jsonb_build_object('failing_items', CAST(? AS integer), 'failing_since', COALESCE(metadata->>'failing_since', ?))",
+				count, service.now().Format(time.RFC3339))).Error
+	}
+	if err != nil {
+		return fmt.Errorf("record failing items: %w", err)
 	}
 	return nil
 }
