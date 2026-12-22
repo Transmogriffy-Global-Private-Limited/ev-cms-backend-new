@@ -86,7 +86,7 @@ func TestCPOListSiteFilterRoutesWithPostgreSQL(t *testing.T) {
 		t.Fatalf("create hub charger: %v", err)
 	}
 	connector := models.Connector{
-		ID: uuid.New(), ChargerID: hubCharger.ID, ConnectorNumber: 1,
+		ID: uuid.New(), CPOID: cpoRow.ID, ChargerID: hubCharger.ID, ConnectorNumber: 1,
 		ConnectorType: "CCS2", Status: "ACTIVE",
 		CreatedAt: now, UpdatedAt: now,
 	}
@@ -111,12 +111,22 @@ func TestCPOListSiteFilterRoutesWithPostgreSQL(t *testing.T) {
 		t.Fatalf("create wallet: %v", err)
 	}
 
+	groupID := uuid.New()
+	if err := gormDB.Exec(`INSERT INTO user_groups (id, cpo_id, name) VALUES (?, ?, 'Test group')`, groupID, cpoRow.ID).Error; err != nil {
+		t.Fatalf("create user group: %v", err)
+	}
+	tariffID := uuid.New()
+	if err := gormDB.Exec(`INSERT INTO tariffs (id, cpo_id, price_per_unit, assigned_to, user_group_id) VALUES (?, ?, 10, 'usergroup', ?)`, tariffID, cpoRow.ID, groupID).Error; err != nil {
+		t.Fatalf("create tariff: %v", err)
+	}
+
 	sessionID := uuid.New()
 	meterStop := int64(5000)
 	session := models.ChargingSession{
 		ID: sessionID, CPOID: cpoRow.ID, CustomerID: customer.ID,
-		ChargerID: hubCharger.ID, ConnectorID: connector.ID,
-		Status: constants.SessionStatusCompleted, StartTime: now.Add(-time.Hour),
+		ChargerID: hubCharger.ID, ConnectorID: connector.ID, TariffID: tariffID,
+		TransactionID: time.Now().UnixNano(),
+		Status:        constants.SessionStatusCompleted, StartTime: now.Add(-time.Hour),
 		EndTime: &now, MeterStartWh: 0, MeterStopWh: &meterStop,
 		TotalAmount: decimal.NewFromInt(100), CreatedAt: now, UpdatedAt: now,
 	}
@@ -198,8 +208,8 @@ func TestCPOListSiteFilterRoutesWithPostgreSQL(t *testing.T) {
 	// 1. site=HUB returns only hub rows on all three lists.
 	if code, body := call("/api/v1/cpo/charging-sessions?site=HUB"); code != http.StatusOK {
 		t.Fatalf("GET /charging-sessions?site=HUB = %d %v, want 200", code, body)
-	} else if items, _ := body["items"].([]any); len(items) != 1 {
-		t.Fatalf("GET /charging-sessions?site=HUB len = %d, want 1", len(items))
+	} else if rows, _ := body["sessions"].([]any); len(rows) != 1 {
+		t.Fatalf("GET /charging-sessions?site=HUB len = %d, want 1", len(rows))
 	}
 
 	for _, p := range []string{
@@ -208,12 +218,30 @@ func TestCPOListSiteFilterRoutesWithPostgreSQL(t *testing.T) {
 	} {
 		if code, body := call(p + "?site=HUB"); code != http.StatusOK {
 			t.Fatalf("GET %s?site=HUB = %d %v, want 200", p, code, body)
-		} else if items, _ := body["items"].([]any); len(items) != 1 {
-			t.Fatalf("GET %s?site=HUB len = %d, want 1", p, len(items))
+		} else if rows, _ := body["transactions"].([]any); len(rows) != 1 {
+			t.Fatalf("GET %s?site=HUB len = %d, want 1", p, len(rows))
 		}
 	}
 
-	// 2. Wrong site returns 400 invalid_site on all three lists.
+	// 2. site=COW_ROAMING returns 0 rows on all three lists.
+	if code, body := call("/api/v1/cpo/charging-sessions?site=COW_ROAMING"); code != http.StatusOK {
+		t.Fatalf("GET /charging-sessions?site=COW_ROAMING = %d %v, want 200", code, body)
+	} else if rows, _ := body["sessions"].([]any); len(rows) != 0 {
+		t.Fatalf("GET /charging-sessions?site=COW_ROAMING len = %d, want 0", len(rows))
+	}
+
+	for _, p := range []string{
+		"/api/v1/cpo/wallet-transactions",
+		"/api/v1/cpo/customers/" + customer.ID.String() + "/wallet-transactions",
+	} {
+		if code, body := call(p + "?site=COW_ROAMING"); code != http.StatusOK {
+			t.Fatalf("GET %s?site=COW_ROAMING = %d %v, want 200", p, code, body)
+		} else if rows, _ := body["transactions"].([]any); len(rows) != 0 {
+			t.Fatalf("GET %s?site=COW_ROAMING len = %d, want 0", p, len(rows))
+		}
+	}
+
+	// 3. Wrong site returns 400 invalid_site on all three lists.
 	for _, p := range []string{
 		"/api/v1/cpo/charging-sessions",
 		"/api/v1/cpo/wallet-transactions",

@@ -95,23 +95,12 @@ func TestCPOAnalyticsRoutesWithPostgreSQL(t *testing.T) {
 		return tok
 	}
 
-	denyPerm := func(p auth.Principal, perm string) {
-		now := time.Now().UTC()
-		if err := database.Exec(
-			`INSERT INTO cpo_user_permission_overrides (id, cpo_id, user_id, permission_key, effect, reason, created_at, updated_at)
-			 VALUES (?, ?, ?, ?, 'DENY', 'test', ?, ?)`,
-			uuid.New(), f.cpo, p.UserID, perm, now, now,
-		).Error; err != nil {
-			t.Fatalf("deny permission %s: %v", perm, err)
-		}
-	}
-
 	ownerToken := issueToken(f.owner)
 	noAnalyticsStaff := f.staff(constants.CPORoleViewer)
-	denyPerm(noAnalyticsStaff, cpopermissions.AnalyticsRead)
+	f.deny(noAnalyticsStaff, cpopermissions.AnalyticsRead)
 	noAnalyticsToken := issueToken(noAnalyticsStaff)
 	noCustomersStaff := f.staff(constants.CPORoleOperator)
-	denyPerm(noCustomersStaff, cpopermissions.CustomersRead)
+	f.deny(noCustomersStaff, cpopermissions.CustomersRead)
 	noCustomersToken := issueToken(noCustomersStaff)
 
 	router := gin.New()
@@ -201,10 +190,10 @@ func TestCPOAnalyticsRoutesWithPostgreSQL(t *testing.T) {
 		t.Fatalf("cow off GET /vans = %d %v, want 403 cow_not_enabled", code, body)
 	}
 	if err := database.Exec(
-		`INSERT INTO cpo_module_grants (id, cpo_id, module_key, enabled, version, reason, created_at, updated_at)
-		 VALUES (?, ?, 'cow', true, 1, 'test', NOW(), NOW())
+		`INSERT INTO cpo_module_entitlements (cpo_id, module_key, enabled, version, reason, changed_by_user_id, changed_at)
+		 VALUES (?, 'cow', true, 1, 'enable cow', ?, NOW())
 		 ON CONFLICT (cpo_id, module_key) DO UPDATE SET enabled = true`,
-		uuid.New(), f.cpo,
+		f.cpo, f.owner.UserID,
 	).Error; err != nil {
 		t.Fatalf("enable cow: %v", err)
 	}
