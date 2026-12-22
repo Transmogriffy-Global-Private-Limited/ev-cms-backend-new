@@ -17,6 +17,7 @@ import (
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cowfleet"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cowpricing"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cpo"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cpoanalytics"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/customerauth"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/customerblock"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/driverauth"
@@ -303,6 +304,7 @@ func run() error {
 	walletAdjustService := walletadjust.NewService(gormDB).WithNotifier(notifier)
 	customerBlockService := customerblock.NewService(gormDB).WithNotifier(notifier)
 	routes.RegisterCPOCustomerAccountRoutes(httpRouter, authService, walletAdjustService, customerBlockService)
+	routes.RegisterCPOAnalyticsRoutes(httpRouter, authService, cpoanalytics.NewService(gormDB))
 	routes.RegisterInboxRoutes(httpRouter, customerAuthService, inbox.NewService(gormDB))
 	dutyService := driverduty.NewService(gormDB).WithNotifier(notifier)
 	if len(cfg.DriverDocuments.Key) > 0 {

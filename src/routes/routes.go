@@ -13,6 +13,7 @@ import (
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cowfleet"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cowpricing"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cpo"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cpoanalytics"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/customerauth"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/customerblock"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/driverauth"
@@ -241,4 +242,11 @@ func RegisterCPOCustomerAccountRoutes(router *gin.Engine, authService *auth.Serv
 	}
 	walletadjust.RegisterCPORoutes(router.Group("/api/v1/cpo"), authService, wallets)
 	customerblock.RegisterCPORoutes(router.Group("/api/v1/cpo"), authService, blocks)
+}
+
+func RegisterCPOAnalyticsRoutes(router *gin.Engine, authService *auth.Service, service *cpoanalytics.Service) {
+	if router == nil || authService == nil || service == nil {
+		return
+	}
+	cpoanalytics.RegisterCPORoutes(router.Group("/api/v1/cpo/analytics"), authService, service)
 }

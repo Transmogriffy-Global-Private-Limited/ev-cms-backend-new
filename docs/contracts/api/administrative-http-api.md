@@ -2310,9 +2310,22 @@ dates currently result in an unfiltered aggregate.
 
 ### 9.4D CPO analytics views
 
-Nine read-only views are ready as services in `src/cpoanalytics`; their CPO
-routes are not registered yet, so no path here serves them today. Each checks
-`analytics.read` and reads one CPO.
+Nine read-only CPO analytics routes are live under `/api/v1/cpo/analytics`
+(each checks `analytics.read` and reads one CPO):
+
+- `GET /api/v1/cpo/analytics/overview`
+- `GET /api/v1/cpo/analytics/trends`
+- `GET /api/v1/cpo/analytics/chargers`
+- `GET /api/v1/cpo/analytics/hubs`
+- `GET /api/v1/cpo/analytics/busiest-hours`
+- `GET /api/v1/cpo/analytics/uptime`
+- `GET /api/v1/cpo/analytics/customers`
+- `GET /api/v1/cpo/analytics/money`
+- `GET /api/v1/cpo/analytics/vans` (also requires CoW enabled; `403 cow_not_enabled` when off)
+
+`GET /api/v1/cpo/charging-sessions`, `GET /api/v1/cpo/wallet-transactions`, and
+`GET /api/v1/cpo/customers/{customer_id}/wallet-transactions` also accept
+optional `site` (`HUB`, `COW_FIXED`, or `COW_ROAMING`).
 
 | Service method | Answers |
 | --- | --- |
@@ -4188,7 +4201,7 @@ the final absent-score segment. `created_at` uses the legacy `before` pair;
 CoW is a CMS-only module (migrations `000080` to `000093`, `000096`, `000100` and `000102` to `000106`). It is off by
 default for every CPO and is switched on by Platform. The detail of every
 operation is in its CoW contract and in the canonical OpenAPI; this section
-only maps the surface. The canonical OpenAPI has 406 operations in total.
+only maps the surface. The canonical OpenAPI has 415 operations in total.
 
 | Plane | Operations | Contracts |
 |---|---|---|

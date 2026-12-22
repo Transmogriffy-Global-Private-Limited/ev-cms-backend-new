@@ -1110,7 +1110,9 @@ func parseSessionID(ctx *gin.Context) (uuid.UUID, bool) {
 }
 
 func parseChargingSessionListQuery(ctx *gin.Context) (ChargingSessionListQuery, bool) {
-	query := ChargingSessionListQuery{}
+	query := ChargingSessionListQuery{
+		SiteKind: strings.TrimSpace(ctx.Query("site")),
+	}
 
 	// ---- limit ----
 	if limitText := strings.TrimSpace(ctx.Query("limit")); limitText != "" {
@@ -3724,6 +3726,7 @@ func parseWalletTransactionListQuery(ctx *gin.Context) (WalletTransactionListQue
 		}
 		query.CustomerID = &customerID
 	}
+	query.SiteKind = strings.TrimSpace(ctx.Query("site"))
 	return query, true
 }
 

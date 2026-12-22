@@ -2769,6 +2769,13 @@ paths:
       parameters:
         # ---- page size ----
         - $ref: "#/components/parameters/ListLimit"
+        - name: site
+          in: query
+          required: false
+          description: Filter by charging site kind.
+          schema:
+            type: string
+            enum: [HUB, COW_FIXED, COW_ROAMING]
 
         # ---- legacy cursor (newest-first created_at only) ----
         - $ref: "#/components/parameters/ListBefore"
@@ -3234,6 +3241,13 @@ paths:
             type: string
             format: uuid
           description: Filter transactions by a specific customer.
+        - name: site
+          in: query
+          required: false
+          description: Filter by charging site kind.
+          schema:
+            type: string
+            enum: [HUB, COW_FIXED, COW_ROAMING]
       responses:
         "200":
           description: A list of wallet transactions.
@@ -3299,6 +3313,13 @@ paths:
         - $ref: "#/components/parameters/ListLimit"
         - $ref: "#/components/parameters/ListBefore"
         - $ref: "#/components/parameters/ListBeforeID"
+        - name: site
+          in: query
+          required: false
+          description: Filter by charging site kind.
+          schema:
+            type: string
+            enum: [HUB, COW_FIXED, COW_ROAMING]
       responses:
         "200":
           description: A list of wallet transactions for the customer.
@@ -6798,6 +6819,239 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/CPOBusinessForbidden"}
         "500": {$ref: "#/components/responses/InternalError"}
+  /api/v1/cpo/analytics/overview:
+    get:
+      tags: [CPO Operations - Account & Notifications]
+      operationId: getCPOAnalyticsOverview
+      summary: Get CPO analytics overview
+      description: "Requires `analytics.read`. Compares the selected period (default: this month so far in Indian days) against the previous period and lists open `needs_attention` items."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - name: from
+          in: query
+          schema: {type: string, format: date}
+          description: "Start date `YYYY-MM-DD` (Indian day, inclusive). Send both `from` and `to` or neither."
+        - name: to
+          in: query
+          schema: {type: string, format: date}
+          description: "End date `YYYY-MM-DD` (Indian day, inclusive). At most 366 days."
+      responses:
+        "200": {description: CPO analytics overview, content: {application/json: {schema: {$ref: "#/components/schemas/CPOAnalyticsOverview"}}}}
+        "400": {description: "`invalid_request`, `invalid_range`, or `range_too_long`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/CPOBusinessForbidden"}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/cpo/analytics/trends:
+    get:
+      tags: [CPO Operations - Account & Notifications]
+      operationId: getCPOAnalyticsTrends
+      summary: Get CPO analytics trends
+      description: "Requires `analytics.read`. Returns money, GST, energy, and charge counts over time split by site (`HUB`, `COW_FIXED`, `COW_ROAMING`, `UNKNOWN`)."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - name: from
+          in: query
+          schema: {type: string, format: date}
+        - name: to
+          in: query
+          schema: {type: string, format: date}
+        - name: bucket
+          in: query
+          schema: {type: string, enum: [day, week, month]}
+        - name: site
+          in: query
+          schema: {type: string, enum: [HUB, COW_FIXED, COW_ROAMING]}
+        - name: hub_id
+          in: query
+          schema: {type: string, format: uuid}
+      responses:
+        "200": {description: CPO analytics trends, content: {application/json: {schema: {$ref: "#/components/schemas/CPOAnalyticsTrends"}}}}
+        "400": {description: "`invalid_request`, `invalid_range`, `range_too_long`, `invalid_bucket`, or `invalid_site`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/CPOBusinessForbidden"}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/cpo/analytics/chargers:
+    get:
+      tags: [CPO Operations - Account & Notifications]
+      operationId: getCPOAnalyticsChargers
+      summary: Get CPO analytics per charger
+      description: "Requires `analytics.read`. Returns paginated per-charger earnings, usage, start failures, and ending reasons."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - name: from
+          in: query
+          schema: {type: string, format: date}
+        - name: to
+          in: query
+          schema: {type: string, format: date}
+        - name: hub_id
+          in: query
+          schema: {type: string, format: uuid}
+        - name: sort
+          in: query
+          schema: {type: string, enum: [money, kwh, charges, hours, failed]}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 200, default: 50}
+        - name: offset
+          in: query
+          schema: {type: integer, minimum: 0, default: 0}
+      responses:
+        "200": {description: Per-charger analytics, content: {application/json: {schema: {$ref: "#/components/schemas/CPOAnalyticsChargerList"}}}}
+        "400": {description: "`invalid_request`, `invalid_range`, `range_too_long`, `invalid_sort`, or `invalid_page`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/CPOBusinessForbidden"}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/cpo/analytics/hubs:
+    get:
+      tags: [CPO Operations - Account & Notifications]
+      operationId: getCPOAnalyticsHubs
+      summary: Get CPO analytics per hub
+      description: "Requires `analytics.read`. Returns paginated per-hub earnings, usage, start failures, and ending reasons."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - name: from
+          in: query
+          schema: {type: string, format: date}
+        - name: to
+          in: query
+          schema: {type: string, format: date}
+        - name: hub_id
+          in: query
+          schema: {type: string, format: uuid}
+        - name: sort
+          in: query
+          schema: {type: string, enum: [money, kwh, charges, hours, failed]}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 200, default: 50}
+        - name: offset
+          in: query
+          schema: {type: integer, minimum: 0, default: 0}
+      responses:
+        "200": {description: Per-hub analytics, content: {application/json: {schema: {$ref: "#/components/schemas/CPOAnalyticsHubList"}}}}
+        "400": {description: "`invalid_request`, `invalid_range`, `range_too_long`, `invalid_sort`, or `invalid_page`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/CPOBusinessForbidden"}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/cpo/analytics/busiest-hours:
+    get:
+      tags: [CPO Operations - Account & Notifications]
+      operationId: getCPOAnalyticsBusiestHours
+      summary: Get busiest charging hours over the week
+      description: "Requires `analytics.read`. Always returns 168 cells (Monday 00:00 first, Indian time)."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - name: from
+          in: query
+          schema: {type: string, format: date}
+        - name: to
+          in: query
+          schema: {type: string, format: date}
+        - name: site
+          in: query
+          schema: {type: string, enum: [HUB, COW_FIXED, COW_ROAMING]}
+        - name: hub_id
+          in: query
+          schema: {type: string, format: uuid}
+        - name: charger_id
+          in: query
+          schema: {type: string, format: uuid}
+      responses:
+        "200": {description: Weekly busiest-hours grid, content: {application/json: {schema: {$ref: "#/components/schemas/CPOAnalyticsBusiestHours"}}}}
+        "400": {description: "`invalid_request`, `invalid_range`, `range_too_long`, or `invalid_site`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/CPOBusinessForbidden"}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/cpo/analytics/uptime:
+    get:
+      tags: [CPO Operations - Account & Notifications]
+      operationId: getCPOAnalyticsUptime
+      summary: Get charger uptime and outages
+      description: "Requires `analytics.read`. Returns online, offline, not-known, and faulted hours plus longest outage per charger and van."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - name: from
+          in: query
+          schema: {type: string, format: date}
+        - name: to
+          in: query
+          schema: {type: string, format: date}
+      responses:
+        "200": {description: Charger uptime analytics, content: {application/json: {schema: {$ref: "#/components/schemas/CPOAnalyticsUptime"}}}}
+        "400": {description: "`invalid_request`, `invalid_range`, or `range_too_long`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/CPOBusinessForbidden"}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/cpo/analytics/customers:
+    get:
+      tags: [CPO Operations - Account & Notifications]
+      operationId: getCPOAnalyticsCustomers
+      summary: Get customer analytics
+      description: "Requires `analytics.read`. `customer_id` and `name` are null when the staff member lacks `customers.read`. No email or phone is returned."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - name: from
+          in: query
+          schema: {type: string, format: date}
+        - name: to
+          in: query
+          schema: {type: string, format: date}
+      responses:
+        "200": {description: Customer analytics, content: {application/json: {schema: {$ref: "#/components/schemas/CPOAnalyticsCustomers"}}}}
+        "400": {description: "`invalid_request`, `invalid_range`, or `range_too_long`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/CPOBusinessForbidden"}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/cpo/analytics/money:
+    get:
+      tags: [CPO Operations - Account & Notifications]
+      operationId: getCPOAnalyticsMoney
+      summary: Get wallet and GST money analytics
+      description: "Requires `analytics.read`. Returns earned revenue, top-ups, office credits/debits, wallet balances, and GST by month."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - name: from
+          in: query
+          schema: {type: string, format: date}
+        - name: to
+          in: query
+          schema: {type: string, format: date}
+      responses:
+        "200": {description: Money analytics, content: {application/json: {schema: {$ref: "#/components/schemas/CPOAnalyticsMoney"}}}}
+        "400": {description: "`invalid_request`, `invalid_range`, or `range_too_long`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/CPOBusinessForbidden"}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/cpo/analytics/vans:
+    get:
+      tags: [CPO Operations - Account & Notifications]
+      operationId: getCPOAnalyticsVans
+      summary: Get CoW van booking, trip, and Driver analytics
+      description: "Requires `analytics.read` and an enabled CoW module (`403 cow_not_enabled` when off). `driver_id` and `name` are null without `cow.drivers.read`."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - name: from
+          in: query
+          schema: {type: string, format: date}
+        - name: to
+          in: query
+          schema: {type: string, format: date}
+      responses:
+        "200": {description: CoW van analytics, content: {application/json: {schema: {$ref: "#/components/schemas/CPOAnalyticsVanService"}}}}
+        "400": {description: "`invalid_request`, `invalid_range`, or `range_too_long`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {description: "`cpo_permission_denied` or `cow_not_enabled`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+
   /api/v1/cpo/analytics:
     get:
       tags: [CPO Operations - Account & Notifications]
@@ -19244,6 +19498,34 @@ components:
               changed_by_user_id: {type: string, format: uuid}
               changed_at: {type: string, format: date-time}
         next_cursor: {type: string, nullable: true}
+
+    CPOAnalyticsOverview:
+      type: object
+      additionalProperties: true
+    CPOAnalyticsTrends:
+      type: object
+      additionalProperties: true
+    CPOAnalyticsChargerList:
+      type: object
+      additionalProperties: true
+    CPOAnalyticsHubList:
+      type: object
+      additionalProperties: true
+    CPOAnalyticsBusiestHours:
+      type: object
+      additionalProperties: true
+    CPOAnalyticsUptime:
+      type: object
+      additionalProperties: true
+    CPOAnalyticsCustomers:
+      type: object
+      additionalProperties: true
+    CPOAnalyticsMoney:
+      type: object
+      additionalProperties: true
+    CPOAnalyticsVanService:
+      type: object
+      additionalProperties: true
 
     CoWRoamingOfficePerson:
       type: object
