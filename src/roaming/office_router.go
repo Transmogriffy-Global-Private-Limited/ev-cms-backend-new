@@ -1,7 +1,10 @@
 package roaming
 
 import (
+	"errors"
+	"mime"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -10,6 +13,7 @@ import (
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cow"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cowpricing"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cpopermissions"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/invoice"
 	cmsmiddleware "github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/middleware"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -158,6 +162,49 @@ func RegisterCPORoutes(group *gin.RouterGroup, authService *auth.Service, servic
 		}
 		detail, err := service.OfficeBooking(ctx.Request.Context(), principal, bookingID)
 		respondOffice(ctx, detail, err)
+	})
+
+	jobsRead.GET("/bookings/:booking_id/debit-notes/:debit_note_id", func(ctx *gin.Context) {
+		principal, ok := requireOfficePrincipal(ctx)
+		if !ok {
+			return
+		}
+		bookingID, ok := officeBookingIDParam(ctx)
+		if !ok {
+			return
+		}
+		noteID, err := uuid.Parse(ctx.Param("debit_note_id"))
+		if err != nil || noteID == uuid.Nil {
+			cowpricing.WriteError(ctx, officeAPIError(http.StatusBadRequest, "invalid_debit_note_id", "The debit note ID is invalid."))
+			return
+		}
+		if service.invoices == nil {
+			cowpricing.WriteError(ctx, officeAPIError(http.StatusServiceUnavailable, "invoice_unavailable", "Invoices are temporarily unavailable."))
+			return
+		}
+		if principal.CPOID == nil {
+			cowpricing.WriteError(ctx, officeAPIError(http.StatusForbidden, "forbidden", "Access denied."))
+			return
+		}
+		content, name, modTime, err := service.invoices.OpenDebitNote(ctx.Request.Context(), *principal.CPOID, nil, bookingID, noteID)
+		switch {
+		case errors.Is(err, os.ErrNotExist):
+			err = officeAPIError(http.StatusNotFound, "debit_note_not_found", "The debit note was not found.")
+		case errors.Is(err, invoice.ErrNotReady):
+			err = officeAPIError(http.StatusConflict, "debit_note_pending", "The debit note is still being prepared. Try again in a minute.")
+		case errors.Is(err, invoice.ErrCorrupt):
+			err = officeAPIError(http.StatusConflict, "debit_note_unavailable", "The debit note cannot be shown right now. Contact the operator.")
+		}
+		if err != nil {
+			cowpricing.WriteError(ctx, err)
+			return
+		}
+		defer content.Close()
+		ctx.Header("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": name}))
+		ctx.Header("Content-Type", "application/pdf")
+		ctx.Header("Cache-Control", "no-store")
+		ctx.Header("X-Content-Type-Options", "nosniff")
+		http.ServeContent(ctx.Writer, ctx.Request, name, modTime, content)
 	})
 
 	jobsRead.GET("/bookings/:booking_id/van-choices", func(ctx *gin.Context) {

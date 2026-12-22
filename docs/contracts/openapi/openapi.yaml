@@ -2129,6 +2129,36 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "500": {$ref: "#/components/responses/InternalError"}
 
+  /api/v1/cpo/cow/roaming/bookings/{booking_id}/debit-notes/{debit_note_id}:
+    get:
+      tags: [CPO Operations - CoW Fleet]
+      operationId: downloadCPOCowRoamingBookingDebitNote
+      summary: Download a PDF debit note for a CoW van booking
+      description: "Requires `cow.jobs.read`, an active CPO, and an enabled CoW module grant."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - name: booking_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - name: debit_note_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "200":
+          description: PDF debit note
+          content:
+            application/pdf:
+              schema: {type: string, format: binary}
+        "400": {description: "Invalid booking_id or debit_note_id", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {description: "`debit_note_not_found`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "409": {description: "`debit_note_pending` or `debit_note_unavailable`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {description: "`invoice_unavailable`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+
   /api/v1/cpo/cow/roaming/bookings/{booking_id}:
     get:
       tags: [CPO Operations - CoW Fleet]
@@ -10490,6 +10520,36 @@ paths:
         "500": {$ref: "#/components/responses/InternalError"}
         "503": {description: "`invoice_unavailable`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
 
+  /api/v1/cpo/charging-sessions/{session_id}/debit-notes/{debit_note_id}:
+    get:
+      tags: [CPO Operations - Charging Sessions]
+      operationId: downloadCPOChargingDebitNote
+      summary: Download a PDF debit note for a charging session
+      description: "Requires the same permission as downloading the charging session invoice (`charging_sessions.read`)."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - name: session_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - name: debit_note_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "200":
+          description: PDF debit note
+          content:
+            application/pdf:
+              schema: {type: string, format: binary}
+        "400": {description: "Invalid session_id or debit_note_id", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/CPOBusinessForbidden"}
+        "404": {description: "`debit_note_not_found`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "409": {description: "`debit_note_pending` or `debit_note_unavailable`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {description: "`invoice_unavailable`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+
   /api/v1/cpo/charging-sessions/{session_id}/invoice:
     get:
       tags: [CPO Operations - Charging Sessions]
@@ -14760,6 +14820,35 @@ components:
         soc_freshness: {type: string, enum: [FRESH, STALE, UNKNOWN]}
         stop_ignored:
           $ref: "#/components/schemas/ChargingSessionStopIgnored"
+        debit_notes:
+          type: array
+          items: {$ref: "#/components/schemas/DebitNote"}
+        reported_meter_stop_wh:
+          type: integer
+          format: int64
+          nullable: true
+        reported_end_time:
+          type: string
+          format: date-time
+          nullable: true
+        bill_limited_reason:
+          type: string
+          nullable: true
+        bill_limited_at:
+          type: string
+          format: date-time
+          nullable: true
+        close_requested_at:
+          type: string
+          format: date-time
+          nullable: true
+        close_request_reason:
+          type: string
+          nullable: true
+        close_request_dropped_at:
+          type: string
+          format: date-time
+          nullable: true
 
     LiveChargingSessionListResponse:
       type: object
@@ -17928,6 +18017,35 @@ components:
           format: date-time
         stop_ignored:
           $ref: "#/components/schemas/ChargingSessionStopIgnored"
+        debit_notes:
+          type: array
+          items: {$ref: "#/components/schemas/DebitNote"}
+        reported_meter_stop_wh:
+          type: integer
+          format: int64
+          nullable: true
+        reported_end_time:
+          type: string
+          format: date-time
+          nullable: true
+        bill_limited_reason:
+          type: string
+          nullable: true
+        bill_limited_at:
+          type: string
+          format: date-time
+          nullable: true
+        close_requested_at:
+          type: string
+          format: date-time
+          nullable: true
+        close_request_reason:
+          type: string
+          nullable: true
+        close_request_dropped_at:
+          type: string
+          format: date-time
+          nullable: true
 
     SessionStatus:
       type: string

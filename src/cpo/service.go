@@ -242,6 +242,13 @@ func (service *Service) GetChargingSession(
 		return ChargingSessionView{}, fmt.Errorf("load invoice summary: %w", err)
 	}
 	view.Invoice = invoiceSummary
+	if service.database != nil {
+		notes, err := invoice.ListDebitNotes(service.database.WithContext(ctx), *principal.CPOID, []uuid.UUID{session.ID})
+		if err != nil {
+			return ChargingSessionView{}, fmt.Errorf("load debit notes: %w", err)
+		}
+		view.DebitNotes = notes[session.ID]
+	}
 	views := []ChargingSessionView{view}
 	if err := attachSessionSites(ctx, service.database, *principal.CPOID, views); err != nil {
 		return ChargingSessionView{}, err
@@ -720,22 +727,29 @@ func toChargerTransactionView(transaction ChargerTransaction) ChargerTransaction
 
 func toChargingSessionView(session models.ChargingSession) ChargingSessionView {
 	view := ChargingSessionView{
-		ID:                session.ID,
-		TransactionID:     session.TransactionID,
-		StartTime:         session.StartTime,
-		EndTime:           session.EndTime,
-		TotalKWh:          session.TotalKWh,
-		TotalAmount:       session.TotalAmount,
-		Currency:          session.Currency,
-		Status:            session.Status,
-		StopReason:        session.StopReason,
-		Stop:              chargingSessionStopView(session),
-		StopIgnored:       chargingSessionStopIgnoredView(session),
-		Close:             chargingSessionCloseView(session),
-		InitialSoCPercent: session.InitialSoCPercent,
-		FinalSoCPercent:   session.LatestSoCPercent,
-		SoCObservedAt:     session.SoCObservedAt,
-		CreatedAt:         session.CreatedAt,
+		ID:                    session.ID,
+		TransactionID:         session.TransactionID,
+		StartTime:             session.StartTime,
+		EndTime:               session.EndTime,
+		TotalKWh:              session.TotalKWh,
+		TotalAmount:           session.TotalAmount,
+		Currency:              session.Currency,
+		Status:                session.Status,
+		StopReason:            session.StopReason,
+		Stop:                  chargingSessionStopView(session),
+		StopIgnored:           chargingSessionStopIgnoredView(session),
+		Close:                 chargingSessionCloseView(session),
+		InitialSoCPercent:     session.InitialSoCPercent,
+		FinalSoCPercent:       session.LatestSoCPercent,
+		SoCObservedAt:         session.SoCObservedAt,
+		CreatedAt:             session.CreatedAt,
+		ReportedMeterStopWh:   session.ReportedMeterStopWh,
+		ReportedEndTime:       session.ReportedEndTime,
+		BillLimitedReason:     session.BillLimitedReason,
+		BillLimitedAt:         session.BillLimitedAt,
+		CloseRequestedAt:      session.CloseRequestedAt,
+		CloseRequestReason:    session.CloseRequestReason,
+		CloseRequestDroppedAt: session.CloseRequestDroppedAt,
 	}
 	view.PricePerUnit, view.Unit = sessionTariffDisplay(session)
 	view.SGSTPercent, view.CGSTPercent, view.IGSTPercent = sessionTaxDisplay(session)

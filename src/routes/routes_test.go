@@ -251,6 +251,8 @@ func TestCredentialRoutesAreRegisteredAndProtected(t *testing.T) {
 		{http.MethodGet, "/api/v1/cpo/analytics/customers"},
 		{http.MethodGet, "/api/v1/cpo/analytics/money"},
 		{http.MethodGet, "/api/v1/cpo/analytics/vans"},
+		{http.MethodGet, "/api/v1/cpo/charging-sessions/00000000-0000-0000-0000-000000000001/debit-notes/00000000-0000-0000-0000-000000000002"},
+		{http.MethodGet, "/api/v1/cpo/cow/roaming/bookings/00000000-0000-0000-0000-000000000001/debit-notes/00000000-0000-0000-0000-000000000002"},
 		{http.MethodGet, "/api/v1/app/me"},
 		{http.MethodPatch, "/api/v1/app/profile"},
 		{http.MethodPost, "/api/v1/app/vehicles"},
