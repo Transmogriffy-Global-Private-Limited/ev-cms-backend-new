@@ -193,7 +193,7 @@ func RegisterCPORoutes(group *gin.RouterGroup, authService *auth.Service, servic
 		case errors.Is(err, invoice.ErrNotReady):
 			err = officeAPIError(http.StatusConflict, "debit_note_pending", "The debit note is still being prepared. Try again in a minute.")
 		case errors.Is(err, invoice.ErrCorrupt):
-			err = officeAPIError(http.StatusConflict, "debit_note_unavailable", "The debit note cannot be shown right now. Contact the operator.")
+			err = officeAPIError(http.StatusConflict, "debit_note_unavailable", "The debit note file is not available. Contact platform support.")
 		}
 		if err != nil {
 			cowpricing.WriteError(ctx, err)

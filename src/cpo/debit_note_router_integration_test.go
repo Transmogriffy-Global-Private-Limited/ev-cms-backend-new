@@ -2,6 +2,8 @@ package cpo_test
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -81,9 +83,9 @@ func TestCPODebitNoteDownloadAndChargeDetailWithPostgreSQL(t *testing.T) {
 	ownerA := mkUser(cpoA.ID, constants.CPORoleOwner)
 	noReadA := mkUser(cpoA.ID, constants.CPORoleViewer)
 	if err := gormDB.Exec(
-		`INSERT INTO cpo_permission_overrides (id, cpo_id, user_id, permission_key, effect, reason, created_at, updated_at)
-		 VALUES (?, ?, ?, ?, 'DENY', 'test', ?, ?)`,
-		uuid.New(), cpoA.ID, noReadA.UserID, cpopermissions.ChargingSessionsRead, now, now,
+		`INSERT INTO cpo_membership_permission_overrides (membership_id, permission, effect, created_by)
+		 SELECT id, ?, 'DENY', user_id FROM cpo_memberships WHERE cpo_id = ? AND user_id = ?`,
+		cpopermissions.ChargingSessionsRead, cpoA.ID, noReadA.UserID,
 	).Error; err != nil {
 		t.Fatalf("deny permission: %v", err)
 	}
@@ -146,20 +148,47 @@ func TestCPODebitNoteDownloadAndChargeDetailWithPostgreSQL(t *testing.T) {
 		t.Fatalf("create sess2: %v", err)
 	}
 
+	pdfBytes := []byte("%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF\n")
 	storageRoot := t.TempDir()
 	relPath := filepath.Join("notes", "dn1.pdf")
 	fullPath := filepath.Join(storageRoot, relPath)
 	if err := os.MkdirAll(filepath.Dir(fullPath), 0o755); err != nil {
 		t.Fatalf("mkdir: %v", err)
 	}
-	if err := os.WriteFile(fullPath, []byte("%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF\n"), 0o644); err != nil {
+	if err := os.WriteFile(fullPath, pdfBytes, 0o644); err != nil {
 		t.Fatalf("write pdf: %v", err)
+	}
+	sum := sha256.Sum256(pdfBytes)
+	pdfSHA := hex.EncodeToString(sum[:])
+
+	walletID := uuid.New()
+	if err := gormDB.Create(&models.Wallet{
+		ID: walletID, CPOID: cpoA.ID, CustomerID: cust.ID, Currency: "INR",
+		Balance: decimal.NewFromInt(500), CreatedAt: now, UpdatedAt: now,
+	}).Error; err != nil {
+		t.Fatalf("create wallet: %v", err)
+	}
+	walletTxID := uuid.New()
+	if err := gormDB.Create(&models.WalletTransaction{
+		ID: walletTxID, WalletID: walletID, CPOID: cpoA.ID, SessionID: &sess1.ID,
+		Amount: decimal.NewFromFloat(11.80), TransactionType: constants.WalletTransactionTypeDebit,
+		Status: "COMPLETED", CreatedAt: now, UpdatedAt: now,
+	}).Error; err != nil {
+		t.Fatalf("create wallet tx: %v", err)
+	}
+	sessionInvoiceID := uuid.New()
+	if err := gormDB.Exec(
+		`INSERT INTO charging_session_invoices (id, cpo_id, session_id, invoice_number, financial_year, serial, issued_at, snapshot_version, renderer_version, snapshot, generation_status, available_at, created_at, updated_at)
+		 VALUES (?, ?, ?, 'INV/26-27/000001', '26-27', 1, ?, 1, 'v1', '{}'::jsonb, 'READY', ?, ?, ?)`,
+		sessionInvoiceID, cpoA.ID, sess1.ID, now, now, now, now,
+	).Error; err != nil {
+		t.Fatalf("insert charging_session_invoices: %v", err)
 	}
 	noteID := uuid.New()
 	if err := gormDB.Exec(
-		`INSERT INTO debit_notes (id, cpo_id, customer_id, owner_kind, owner_id, invoice_number, debit_note_number, generation_status, taxable_amount, gst_amount, total_amount, file_path, issued_at, created_at, updated_at)
-		 VALUES (?, ?, ?, 'CHARGING_SESSION', ?, 'INV/1', 'DN/1', 'READY', 10.00, 1.80, 11.80, ?, ?, ?, ?)`,
-		noteID, cpoA.ID, cust.ID, sess1.ID, relPath, now, now, now,
+		`INSERT INTO debit_notes (id, cpo_id, customer_id, wallet_transaction_id, session_invoice_id, note_number, financial_year, serial, issued_at, taxable, gst, total, snapshot_version, renderer_version, snapshot, generation_status, available_at, storage_path, mime_type, file_size, sha256, ready_at, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, 'DN/26-27/000001', '26-27', 1, ?, 10.00, 1.80, 11.80, 1, 'v1', '{}'::jsonb, 'READY', ?, ?, 'application/pdf', ?, ?, ?, ?, ?)`,
+		noteID, cpoA.ID, cust.ID, walletTxID, sessionInvoiceID, now, now, relPath, int64(len(pdfBytes)), pdfSHA, now, now, now,
 	).Error; err != nil {
 		t.Fatalf("insert debit note: %v", err)
 	}
@@ -223,7 +252,20 @@ func TestCPODebitNoteDownloadAndChargeDetailWithPostgreSQL(t *testing.T) {
 	if rec := call("/api/v1/cpo/charging-sessions/"+sess1.ID.String()+"/debit-notes/"+noteID.String(), cpoA.AppID, tokA); rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "application/pdf" || !strings.HasPrefix(rec.Body.String(), "%PDF-") {
 		t.Fatalf("ready GET debit note = %d %q, want 200 application/pdf", rec.Code, rec.Header().Get("Content-Type"))
 	}
-	// 5. A charge without notes and with every new column null still opens.
+	// 5. Charge detail of sess1 lists the note in debit_notes.
+	rec1 := call("/api/v1/cpo/charging-sessions/"+sess1.ID.String(), cpoA.AppID, tokA)
+	if rec1.Code != http.StatusOK {
+		t.Fatalf("GET session1 = %d %s, want 200", rec1.Code, rec1.Body.String())
+	}
+	var detail1 map[string]any
+	if err := json.Unmarshal(rec1.Body.Bytes(), &detail1); err != nil {
+		t.Fatalf("unmarshal session1: %v", err)
+	}
+	if notes, ok := detail1["debit_notes"].([]any); !ok || len(notes) != 1 {
+		t.Fatalf("session1 debit_notes = %v, want 1 note", detail1["debit_notes"])
+	}
+
+	// 6. A charge without notes and with every new column null still opens and omits all 8 fields.
 	rec := call("/api/v1/cpo/charging-sessions/"+sess2.ID.String(), cpoA.AppID, tokA)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET session2 = %d %s, want 200", rec.Code, rec.Body.String())
@@ -234,5 +276,14 @@ func TestCPODebitNoteDownloadAndChargeDetailWithPostgreSQL(t *testing.T) {
 	}
 	if detail["id"] != sess2.ID.String() {
 		t.Fatalf("session2 id = %v, want %s", detail["id"], sess2.ID)
+	}
+	for _, field := range []string{
+		"debit_notes", "reported_meter_stop_wh", "reported_end_time",
+		"bill_limited_reason", "bill_limited_at", "close_requested_at",
+		"close_request_reason", "close_request_dropped_at",
+	} {
+		if _, exists := detail[field]; exists {
+			t.Fatalf("session2 unexpectedly contains %s: %v", field, detail[field])
+		}
 	}
 }

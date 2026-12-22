@@ -25,6 +25,7 @@ Booking` and `CoW Driver Van Booking`).
 | `GET /api/v1/app/cow/roaming/bookings` | customer | Booking history with bills, 20 a page. `current` shows only the open booking and `{booking_id}` needs an id the app may not have after a reinstall. |
 | `GET /api/v1/app/cow/roaming/bookings/{booking_id}/invoice` | customer | The booking's invoice PDF. The charging invoice download is keyed by a charge, and a paid booking may have none (no-show, cancel on the way). |
 | `GET /api/v1/app/cow/roaming/bookings/{booking_id}/debit-notes/{debit_note_id}` | customer | The GST debit note PDF for money taken after the invoice (a late final charger reading). The invoice never changes, so the extra has its own paper. |
+| `GET /api/v1/cpo/cow/roaming/bookings/{booking_id}/debit-notes/{debit_note_id}` | CPO staff (`cow.jobs.read`) | Staff download of the same GST debit note PDF for a van booking. |
 | `GET /api/v1/driver/roaming/current` | Driver | The Driver's open request and accepted booking: the app rebuilds from it; the Driver stream only pushes changes and is not the source of truth. |
 | `GET /api/v1/driver/roaming/jobs` | Driver | The Driver's past jobs, 20 a page: `current` shows only the open request and job. |
 | `POST /api/v1/driver/roaming/offers/{offer_id}/accept` | Driver | Takes the booking. |

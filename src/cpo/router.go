@@ -1095,7 +1095,7 @@ func (handler *Handler) downloadDebitNote(ctx *gin.Context) {
 	case errors.Is(err, invoice.ErrNotReady):
 		err = &auth.APIError{Status: http.StatusConflict, Code: "debit_note_pending", Message: "The debit note is still being prepared. Try again in a minute."}
 	case errors.Is(err, invoice.ErrCorrupt):
-		err = &auth.APIError{Status: http.StatusConflict, Code: "debit_note_unavailable", Message: "The debit note cannot be shown right now. Contact the operator."}
+		err = &auth.APIError{Status: http.StatusConflict, Code: "debit_note_unavailable", Message: "The debit note file is not available. Contact platform support."}
 	}
 	if err != nil {
 		writeError(ctx, err)

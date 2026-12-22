@@ -14820,35 +14820,6 @@ components:
         soc_freshness: {type: string, enum: [FRESH, STALE, UNKNOWN]}
         stop_ignored:
           $ref: "#/components/schemas/ChargingSessionStopIgnored"
-        debit_notes:
-          type: array
-          items: {$ref: "#/components/schemas/DebitNote"}
-        reported_meter_stop_wh:
-          type: integer
-          format: int64
-          nullable: true
-        reported_end_time:
-          type: string
-          format: date-time
-          nullable: true
-        bill_limited_reason:
-          type: string
-          nullable: true
-        bill_limited_at:
-          type: string
-          format: date-time
-          nullable: true
-        close_requested_at:
-          type: string
-          format: date-time
-          nullable: true
-        close_request_reason:
-          type: string
-          nullable: true
-        close_request_dropped_at:
-          type: string
-          format: date-time
-          nullable: true
 
     LiveChargingSessionListResponse:
       type: object
@@ -18019,33 +17990,42 @@ components:
           $ref: "#/components/schemas/ChargingSessionStopIgnored"
         debit_notes:
           type: array
+          description: GST debit notes for money taken after the invoice. Returned on the charge detail only (not on the list) and absent when there are none.
           items: {$ref: "#/components/schemas/DebitNote"}
         reported_meter_stop_wh:
           type: integer
           format: int64
           nullable: true
+          description: Raw meter stop reading in Wh reported by the charger.
         reported_end_time:
           type: string
           format: date-time
           nullable: true
+          description: Raw end timestamp reported by the charger.
         bill_limited_reason:
           type: string
+          enum: [IMPOSSIBLE_READING]
           nullable: true
+          description: Why the bill used a safer reading instead of the charger's raw reading.
         bill_limited_at:
           type: string
           format: date-time
           nullable: true
+          description: When the bill was capped to a safer reading.
         close_requested_at:
           type: string
           format: date-time
           nullable: true
+          description: When a staff close was saved while waiting for the charger.
         close_request_reason:
           type: string
           nullable: true
+          description: Reason recorded for the saved staff close.
         close_request_dropped_at:
           type: string
           format: date-time
           nullable: true
+          description: When a saved staff close was dropped because the car was still charging.
 
     SessionStatus:
       type: string

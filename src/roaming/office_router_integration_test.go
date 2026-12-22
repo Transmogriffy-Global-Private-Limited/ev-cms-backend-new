@@ -2,9 +2,13 @@ package roaming
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -12,10 +16,13 @@ import (
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/auth"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/config"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/constants"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cpopermissions"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/invoice"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/models"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/security"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"github.com/shopspring/decimal"
 )
 
 func TestCPORoamingOfficeRoutesWithPostgreSQL(t *testing.T) {
@@ -245,5 +252,114 @@ func TestCPORoamingOfficeRoutesWithPostgreSQL(t *testing.T) {
 		t.Fatalf("GET /driver-offer-counts with range = %d %v, want 200", code, body)
 	} else if _, ok := body["items"].([]any); !ok {
 		t.Fatalf("GET /driver-offer-counts missing items array: %v", body)
+	}
+}
+
+func TestCPORoamingDebitNoteDownloadPostgres(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	f := newFixture(t)
+	other := newFixture(t)
+	vanA := f.van(f.zone.ID, zoneLat+0.012, zoneLng, 40)
+	customer := f.customer("3000")
+	service, _ := f.tripService()
+	now := time.Now().UTC()
+
+	list := search(t, service, customer, nil)
+	booking1, _, err := service.CreateBooking(bg, customer.principal, "dn1", BookingRequest{SearchID: list.SearchID, UnitIDs: []uuid.UUID{vanA.unitID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	booking2, _, err := service.CreateBooking(bg, customer.principal, "dn2", BookingRequest{SearchID: list.SearchID, UnitIDs: []uuid.UUID{vanA.unitID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	pdfBytes := []byte("%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF\n")
+	storageRoot := t.TempDir()
+	relPath := filepath.Join("notes", "roaming-dn1.pdf")
+	fullPath := filepath.Join(storageRoot, relPath)
+	f.must(os.MkdirAll(filepath.Dir(fullPath), 0o755))
+	f.must(os.WriteFile(fullPath, pdfBytes, 0o644))
+	sum := sha256.Sum256(pdfBytes)
+	pdfSHA := hex.EncodeToString(sum[:])
+
+	var walletRow models.Wallet
+	f.must(f.database.First(&walletRow, "cpo_id = ? AND customer_id = ?", f.cpo.ID, customer.principal.CustomerID).Error)
+	walletTxID := uuid.New()
+	f.must(f.database.Create(&models.WalletTransaction{
+		ID: walletTxID, WalletID: walletRow.ID, CPOID: f.cpo.ID, RoamingBookingID: &booking1.ID,
+		Amount: decimal.NewFromFloat(11.80), TransactionType: constants.WalletTransactionTypeDebit,
+		Status: "COMPLETED", CreatedAt: now, UpdatedAt: now,
+	}).Error)
+	bookingInvoiceID := uuid.New()
+	f.must(f.database.Exec(
+		`INSERT INTO cow_roaming_booking_invoices (id, cpo_id, booking_id, invoice_number, financial_year, serial, issued_at, snapshot_version, renderer_version, snapshot, generation_status, available_at, created_at, updated_at)
+		 VALUES (?, ?, ?, 'INV/26-27/000001', '26-27', 1, ?, 1, 'v1', '{}'::jsonb, 'READY', ?, ?, ?)`,
+		bookingInvoiceID, f.cpo.ID, booking1.ID, now, now, now, now,
+	).Error)
+	noteID := uuid.New()
+	f.must(f.database.Exec(
+		`INSERT INTO debit_notes (id, cpo_id, customer_id, wallet_transaction_id, booking_invoice_id, note_number, financial_year, serial, issued_at, taxable, gst, total, snapshot_version, renderer_version, snapshot, generation_status, available_at, storage_path, mime_type, file_size, sha256, ready_at, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, 'DN/26-27/000001', '26-27', 1, ?, 10.00, 1.80, 11.80, 1, 'v1', '{}'::jsonb, 'READY', ?, ?, 'application/pdf', ?, ?, ?, ?, ?)`,
+		noteID, f.cpo.ID, customer.principal.CustomerID, walletTxID, bookingInvoiceID, now, now, relPath, int64(len(pdfBytes)), pdfSHA, now, now, now,
+	).Error)
+
+	loc, _ := time.LoadLocation("Asia/Kolkata")
+	invService, err := invoice.NewService(f.database, config.Invoice{StorageRoot: storageRoot, WorkerPoll: time.Second, BatchSize: 10}, loc)
+	f.must(err)
+	service.WithInvoices(invService)
+
+	noJobsRead := f.staff(constants.CPORoleViewer)
+	f.must(f.database.Exec(
+		`INSERT INTO cpo_membership_permission_overrides (membership_id, permission, effect, created_by)
+		 SELECT id, ?, 'DENY', user_id FROM cpo_memberships WHERE cpo_id = ? AND user_id = ?`,
+		cpopermissions.CowJobsRead, f.cpo.ID, noJobsRead.UserID,
+	).Error)
+
+	tokens, err := security.NewTokenManager("roaming-dn-test", "roaming-dn-test-api", 15*time.Minute, []byte(strings.Repeat("s", 32)), []byte(strings.Repeat("e", 32)))
+	f.must(err)
+	authService, err := auth.NewService(f.database, config.Auth{Issuer: "roaming-dn-test", Audience: "roaming-dn-test-api", AccessTTL: 15 * time.Minute, SessionTTL: time.Hour, RateLimitWindow: time.Minute, RateLimitMax: 100}, false, nil, tokens)
+	f.must(err)
+
+	issueToken := func(p auth.Principal) string {
+		sid := uuid.New()
+		f.must(f.database.Create(&models.AuthSession{ID: sid, UserID: p.UserID, Scope: constants.AuthScopeCPO, CPOID: p.CPOID, Role: p.Role, TokenVersion: 1, CreatedAt: now, LastSeenAt: now, ExpiresAt: now.Add(time.Hour)}).Error)
+		tok, _, err := tokens.Issue(now, p.UserID, sid, constants.AuthScopeCPO, p.CPOID, p.Role, 1)
+		f.must(err)
+		return tok
+	}
+
+	ownerToken := issueToken(f.owner)
+	noPermToken := issueToken(noJobsRead)
+	otherToken := issueToken(other.owner)
+
+	router := gin.New()
+	RegisterCPORoutes(router.Group("/api/v1/cpo/cow/roaming"), authService, service)
+
+	call := func(path, appID, bearer string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req.Header.Set("Authorization", "Bearer "+bearer)
+		req.Header.Set("X-CPO-App-ID", appID)
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// 1. Ready note returns PDF for staff with cow.jobs.read.
+	if rec := call("/api/v1/cpo/cow/roaming/bookings/"+booking1.ID.String()+"/debit-notes/"+noteID.String(), f.cpo.AppID, ownerToken); rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "application/pdf" || !strings.HasPrefix(rec.Body.String(), "%PDF-") {
+		t.Fatalf("ready GET booking debit note = %d %q, want 200 application/pdf", rec.Code, rec.Header().Get("Content-Type"))
+	}
+	// 2. Staff without cow.jobs.read gets 403.
+	if rec := call("/api/v1/cpo/cow/roaming/bookings/"+booking1.ID.String()+"/debit-notes/"+noteID.String(), f.cpo.AppID, noPermToken); rec.Code != http.StatusForbidden {
+		t.Fatalf("no-perm GET booking debit note = %d, want 403", rec.Code)
+	}
+	// 3. Another company gets 404.
+	if rec := call("/api/v1/cpo/cow/roaming/bookings/"+booking1.ID.String()+"/debit-notes/"+noteID.String(), other.cpo.AppID, otherToken); rec.Code != http.StatusNotFound {
+		t.Fatalf("other CPO GET booking debit note = %d, want 404", rec.Code)
+	}
+	// 4. Another booking's id gets 404.
+	if rec := call("/api/v1/cpo/cow/roaming/bookings/"+booking2.ID.String()+"/debit-notes/"+noteID.String(), f.cpo.AppID, ownerToken); rec.Code != http.StatusNotFound {
+		t.Fatalf("different booking GET booking debit note = %d, want 404", rec.Code)
 	}
 }
