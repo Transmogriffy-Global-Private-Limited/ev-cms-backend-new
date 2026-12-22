@@ -78,6 +78,27 @@ func (h *settlementHarness) invoices(sender invoice.DeliverySender) *invoice.Ser
 	return service.WithDeliverySender(sender)
 }
 
+// othersMayFail accepts errors about rows that other tests left in the shared
+// test database, never about the given charges or their late debits.
+func (h *settlementHarness) othersMayFail(err error, runs ...settlementRun) {
+	h.t.Helper()
+	if err == nil {
+		return
+	}
+	for _, run := range runs {
+		ids := []uuid.UUID{run.session.ID}
+		for _, debit := range h.lateDebits(run) {
+			ids = append(ids, debit.ID)
+		}
+		for _, id := range ids {
+			if strings.Contains(err.Error(), id.String()) {
+				h.t.Fatal(err)
+			}
+		}
+	}
+	h.t.Logf("rows of other tests in the shared database: %v", err)
+}
+
 // lateExtra closes a charge at 5.90 and lets the charger's real reading add
 // another 5.90 later.
 func (h *settlementHarness) lateExtra() settlementRun {
@@ -107,15 +128,11 @@ func TestLateExtraGetsOneDebitNoteWithPostgreSQL(t *testing.T) {
 	}
 
 	// No first invoice yet: the note waits for it and uses no number.
-	if err := invoices.ReconcileDebitNotes(h.ctx, 50); err != nil {
-		t.Fatal(err)
-	}
+	h.othersMayFail(invoices.ReconcileDebitNotes(h.ctx, 1000), first, second)
 	if got := h.notes(first, second); len(got) != 0 {
 		t.Fatalf("notes before the invoice = %+v", got)
 	}
-	if err := invoices.Reconcile(h.ctx, 1000); err != nil {
-		t.Fatal(err)
-	}
+	h.othersMayFail(invoices.Reconcile(h.ctx, 1000), first, second)
 	var before, after []models.ChargingSessionInvoice
 	load := func(target *[]models.ChargingSessionInvoice) {
 		if err := h.db.Where("session_id IN ?", []uuid.UUID{first.session.ID, second.session.ID}).Order("serial").Find(target).Error; err != nil {
@@ -127,9 +144,7 @@ func TestLateExtraGetsOneDebitNoteWithPostgreSQL(t *testing.T) {
 		t.Fatalf("first invoices = %d", len(before))
 	}
 	for range 3 { // repeating changes nothing
-		if err := invoices.ReconcileDebitNotes(h.ctx, 1000); err != nil {
-			t.Fatal(err)
-		}
+		h.othersMayFail(invoices.ReconcileDebitNotes(h.ctx, 1000), first, second)
 		if err := invoices.DeliverPendingDebitNotes(h.ctx, 1000); err != nil {
 			t.Fatal(err)
 		}
@@ -199,9 +214,7 @@ func TestBrokenDebitNoteDoesNotBlockOthersWithPostgreSQL(t *testing.T) {
 	h := newSettlementHarness(t)
 	invoices := h.invoices(nil)
 	broken, healthy := h.lateExtra(), h.lateExtra()
-	if err := invoices.Reconcile(h.ctx, 1000); err != nil {
-		t.Fatal(err)
-	}
+	h.othersMayFail(invoices.Reconcile(h.ctx, 1000), broken, healthy)
 	var kept string
 	if err := h.db.Raw(`SELECT snapshot::text FROM charging_session_invoices WHERE session_id = ?`, broken.session.ID).Scan(&kept).Error; err != nil {
 		t.Fatal(err)
@@ -219,9 +232,7 @@ func TestBrokenDebitNoteDoesNotBlockOthersWithPostgreSQL(t *testing.T) {
 		t.Fatalf("notes = %+v, want the healthy one with number 1", got)
 	}
 	set(kept)
-	if err := invoices.ReconcileDebitNotes(h.ctx, 1000); err != nil {
-		t.Fatal(err)
-	}
+	h.othersMayFail(invoices.ReconcileDebitNotes(h.ctx, 1000), broken, healthy)
 	if got := h.notes(broken, healthy); len(got) != 2 || got[1].Serial != 2 {
 		t.Fatalf("notes after repair = %+v", got)
 	}
