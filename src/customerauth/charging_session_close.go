@@ -110,7 +110,7 @@ type CPOSessionCloseResult struct {
 var (
 	ErrCPOSessionCloseNotFound       = errors.New("charging session not found for this CPO")
 	ErrCPOSessionCloseNotAllowed     = errors.New("charging session cannot be closed")
-	ErrCPOSessionCloseHALUnavailable = errors.New("HAL did not answer; the session was not closed")
+	ErrCPOSessionCloseHALUnavailable = errors.New("HAL did not answer; the close is remembered and finishes once it does")
 )
 
 type CPOSessionCloseReasonError struct{ Message string }
@@ -120,9 +120,9 @@ func (err *CPOSessionCloseReasonError) Error() string { return err.Message }
 // CloseChargingSessionByCPO is the CPO staff close (ADR 0018 rule 21). The
 // CPO route checks permission charging_sessions.close and passes the trusted
 // CPO and staff user IDs. Staff may close any open session (no silence
-// minimum) with a reason. A session that ended but is still awaiting
-// reconciliation (its meter failed the sanity guard) is settled at the lower
-// of its amount and its wallet hold. A settled session is returned as it is.
+// minimum) with a reason. A session that ended but could not be billed yet is
+// billed now, by the same rules as the automatic bill. A settled session is
+// returned as it is.
 func (service *Service) CloseChargingSessionByCPO(ctx context.Context, cpoID, staffUserID, sessionID uuid.UUID, reason string) (CPOSessionCloseResult, error) {
 	reason = strings.TrimSpace(reason)
 	if reason == "" || utf8.RuneCountInString(reason) > cpoStaffCloseMaxReasonRunes {
@@ -151,7 +151,14 @@ func (service *Service) CloseChargingSessionByCPO(ctx context.Context, cpoID, st
 		})
 		switch {
 		case errors.Is(err, errStuckCloseHALNotAnswered):
-			return CPOSessionCloseResult{}, ErrCPOSessionCloseHALUnavailable
+			// The close is remembered and finished by the recovery pass once
+			// HAL answers, so nobody has to come back to it.
+			if err := service.rememberCloseRequest(ctx, sessionID, staffUserID, reason); err == nil {
+				return CPOSessionCloseResult{}, ErrCPOSessionCloseHALUnavailable
+			} else if !errors.Is(err, errSessionCloseNotEligible) {
+				return CPOSessionCloseResult{}, err
+			}
+			// It ended meanwhile; report the current state.
 		case errors.Is(err, errSessionCloseNotEligible):
 			// Another close or the completion won; report the current state.
 		case err != nil:
@@ -188,9 +195,9 @@ func cpoSessionCloseResult(session models.ChargingSession) CPOSessionCloseResult
 	return result
 }
 
-// resolveEndedReconciliationByCPO settles an ended session whose bill failed
-// the meter sanity guard (plan Q8): the amount is capped at the wallet hold
-// the customer approved, and staff, time and reason are recorded.
+// resolveEndedReconciliationByCPO bills an ended session whose bill could not
+// be made yet, with the normal settlement: an impossible reading is billed on
+// a safe reading (rule 19). Staff, time and reason are recorded.
 func (service *Service) resolveEndedReconciliationByCPO(ctx context.Context, sessionID, staffUserID uuid.UUID, reason string) error {
 	return service.database.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var session models.ChargingSession
@@ -205,13 +212,12 @@ func (service *Service) resolveEndedReconciliationByCPO(ctx context.Context, ses
 			// its own (zero) charge hold.
 			return nil
 		}
-		var hold models.WalletHold
-		if err := tx.First(&hold, "start_intent_id = ?", session.StartIntentID).Error; err != nil {
+		// Bill first: the close record below then carries what was billed.
+		if err := service.settleCompletedSession(tx, &session); err != nil {
 			return err
 		}
-		amount := decimal.Min(session.TotalAmount, hold.Amount)
 		now := service.now()
-		updates := map[string]any{"total_amount": amount, "updated_at": now}
+		updates := map[string]any{"updated_at": now}
 		if session.ClosedBy == nil {
 			// The charger itself ended this session, so its end is already in
 			// hand: record the staff close and mark the end confirmed, which
@@ -228,11 +234,7 @@ func (service *Service) resolveEndedReconciliationByCPO(ctx context.Context, ses
 			return err
 		}
 		if session.TraceID != nil {
-			_ = service.recordChargingTraceWithRoot(tx, *session.TraceID, session.CPOID, chargingTraceRoot{StartIntentID: session.StartIntentID, SessionID: &session.ID}, "CMS", "CMS", "COMMERCIAL", "POSTGRES", "POST_STOP", "CPO staff settled a session awaiting reconciliation at no more than the wallet hold", "", models.JSONB{"closed_by": SessionClosedByCPOStaff, "reason": reason, "amount": amount.String(), "hold_amount": hold.Amount.String(), "currency": session.Currency})
-		}
-		session.TotalAmount = amount
-		if err := service.settleCompletedSession(tx, &session); err != nil {
-			return err
+			_ = service.recordChargingTraceWithRoot(tx, *session.TraceID, session.CPOID, chargingTraceRoot{StartIntentID: session.StartIntentID, SessionID: &session.ID}, "CMS", "CMS", "COMMERCIAL", "POSTGRES", "POST_STOP", "CPO staff billed a session that was waiting for its bill", "", models.JSONB{"closed_by": SessionClosedByCPOStaff, "reason": reason, "amount": session.TotalAmount.String(), "currency": session.Currency})
 		}
 		return service.emitChargingSessionChanged(tx, session)
 	})

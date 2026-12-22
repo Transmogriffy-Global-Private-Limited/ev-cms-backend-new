@@ -69,12 +69,7 @@ func RegisterCustomerRoutes(group *gin.RouterGroup, customers *customerauth.Serv
 		view, err := service.ListBookings(ctx.Request.Context(), principal, query)
 		respond(ctx, http.StatusOK, view, err)
 	})
-	roaming.GET("/bookings/:booking_id/invoice", func(ctx *gin.Context) {
-		principal, bookingID, ok := customerBooking(ctx)
-		if !ok {
-			return
-		}
-		file, err := service.OpenInvoice(ctx.Request.Context(), principal, bookingID)
+	sendPDF := func(ctx *gin.Context, file InvoiceFile, err error) {
 		if err != nil {
 			writeError(ctx, err)
 			return
@@ -84,6 +79,27 @@ func RegisterCustomerRoutes(group *gin.RouterGroup, customers *customerauth.Serv
 		ctx.Header("Content-Type", "application/pdf")
 		ctx.Header("X-Content-Type-Options", "nosniff")
 		http.ServeContent(ctx.Writer, ctx.Request, file.Name, file.ModTime, file.Content)
+	}
+	roaming.GET("/bookings/:booking_id/invoice", func(ctx *gin.Context) {
+		principal, bookingID, ok := customerBooking(ctx)
+		if !ok {
+			return
+		}
+		file, err := service.OpenInvoice(ctx.Request.Context(), principal, bookingID)
+		sendPDF(ctx, file, err)
+	})
+	roaming.GET("/bookings/:booking_id/debit-notes/:debit_note_id", func(ctx *gin.Context) {
+		principal, bookingID, ok := customerBooking(ctx)
+		if !ok {
+			return
+		}
+		noteID, err := uuid.Parse(ctx.Param("debit_note_id"))
+		if err != nil {
+			writeError(ctx, errDebitNoteNone)
+			return
+		}
+		file, err := service.OpenDebitNote(ctx.Request.Context(), principal, bookingID, noteID)
+		sendPDF(ctx, file, err)
 	})
 	roaming.GET("/bookings/current", func(ctx *gin.Context) {
 		principal, ok := customerauth.CurrentPrincipal(ctx)

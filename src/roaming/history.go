@@ -78,9 +78,10 @@ type InvoiceFile struct {
 	ModTime time.Time
 }
 
-// InvoiceOpener opens a customer's booking invoice (the invoice service).
+// InvoiceOpener opens a customer's booking papers (the invoice service).
 type InvoiceOpener interface {
 	OpenCustomerBooking(ctx context.Context, cpoID, customerID, bookingID uuid.UUID) (io.ReadSeekCloser, string, time.Time, error)
+	OpenDebitNote(ctx context.Context, cpoID uuid.UUID, customerID *uuid.UUID, ownerID, noteID uuid.UUID) (io.ReadSeekCloser, string, time.Time, error)
 }
 
 // WithInvoices sets the booking invoice store.
@@ -96,6 +97,12 @@ var (
 		"The invoice is still being prepared. Try again in a minute.")
 	errInvoiceUnavailable = apiError(http.StatusConflict, "invoice_unavailable",
 		"The invoice cannot be shown right now. Contact the operator.")
+	errDebitNoteNone = apiError(http.StatusNotFound, "debit_note_not_found",
+		"The debit note was not found.")
+	errDebitNoteNotReady = apiError(http.StatusConflict, "debit_note_pending",
+		"The debit note is still being prepared. Try again in a minute.")
+	errDebitNoteUnavailable = apiError(http.StatusConflict, "debit_note_unavailable",
+		"The debit note cannot be shown right now. Contact the operator.")
 )
 
 // OpenInvoice is the booking's invoice PDF (decision Q19).
@@ -131,6 +138,33 @@ func (service *Service) OpenInvoice(ctx context.Context, principal customerauth.
 		return InvoiceFile{}, errInvoiceNotReady
 	case errors.Is(err, invoice.ErrCorrupt):
 		return InvoiceFile{}, errInvoiceUnavailable
+	case err != nil:
+		return InvoiceFile{}, err
+	}
+	return InvoiceFile{Content: content, Name: name, ModTime: modTime}, nil
+}
+
+// OpenDebitNote is the PDF of one of the booking's debit notes (rule 22).
+func (service *Service) OpenDebitNote(ctx context.Context, principal customerauth.Principal, bookingID, noteID uuid.UUID) (InvoiceFile, error) {
+	ctx = requireContext(ctx)
+	database := service.database.WithContext(ctx)
+	if err := service.customers.RequireCowCustomer(ctx, database, principal, false); err != nil {
+		return InvoiceFile{}, err
+	}
+	if _, err := service.loadCustomerBooking(database, principal, bookingID, false); err != nil {
+		return InvoiceFile{}, err
+	}
+	if service.invoices == nil {
+		return InvoiceFile{}, errDebitNoteNotReady
+	}
+	content, name, modTime, err := service.invoices.OpenDebitNote(ctx, principal.CPOID, &principal.CustomerID, bookingID, noteID)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return InvoiceFile{}, errDebitNoteNone
+	case errors.Is(err, invoice.ErrNotReady):
+		return InvoiceFile{}, errDebitNoteNotReady
+	case errors.Is(err, invoice.ErrCorrupt):
+		return InvoiceFile{}, errDebitNoteUnavailable
 	case err != nil:
 		return InvoiceFile{}, err
 	}

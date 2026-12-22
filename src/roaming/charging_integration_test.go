@@ -493,6 +493,44 @@ func TestBookingOfficeCloseSilentCloseAndLateExtraPostgres(t *testing.T) {
 	if len(f.debits(booking.ID)) != 2 {
 		t.Fatal("late extra billed twice")
 	}
+	// The extra has its own GST debit note, naming the booking's invoice.
+	zone, err := time.LoadLocation("Asia/Kolkata")
+	f.must(err)
+	invoices, err := invoice.NewService(f.database, config.Invoice{StorageRoot: t.TempDir(), WorkerPoll: time.Second, BatchSize: 50}, zone)
+	f.must(err)
+	for range 2 {
+		f.must(invoices.ReconcileBookings(bg, 100))
+		// Late debits left in the shared test database by other tests may
+		// fail; this booking's own note is checked below.
+		if err := invoices.ReconcileDebitNotes(bg, 1000); err != nil {
+			t.Logf("rows of other tests in the shared database: %v", err)
+		}
+	}
+	notes, err := invoice.ListDebitNotes(f.database, f.cpo.ID, []uuid.UUID{booking.ID})
+	f.must(err)
+	if got := notes[booking.ID]; len(got) != 1 || got[0].Taxable != "40.00" || got[0].GST != "7.20" || got[0].Total != "47.20" ||
+		got[0].Status != invoice.DebitNoteReady || !strings.HasPrefix(got[0].Number, "DN/") || !strings.HasPrefix(got[0].InvoiceNumber, "INV/") {
+		t.Fatalf("booking debit notes = %+v", notes)
+	}
+	view, err = service.WithInvoices(invoices).GetBooking(bg, customer.principal, booking.ID)
+	if err != nil || len(view.Bill.DebitNotes) != 1 || view.Bill.Amount.Total != "188.80" {
+		t.Fatalf("bill with debit note = %+v %v", view.Bill, err)
+	}
+	file, err := service.OpenDebitNote(bg, customer.principal, booking.ID, view.Bill.DebitNotes[0].ID)
+	f.must(err)
+	file.Content.Close()
+	if !strings.HasPrefix(file.Name, "DN-") {
+		t.Fatalf("debit note file = %s", file.Name)
+	}
+	_, err = service.OpenDebitNote(bg, customer.principal, booking.ID, uuid.New())
+	wantAPIError(t, err, http.StatusNotFound, "debit_note_not_found")
+	_, err = service.OpenDebitNote(bg, f.customer("3000").principal, booking.ID, view.Bill.DebitNotes[0].ID)
+	if err == nil {
+		t.Fatal("another customer opened the debit note")
+	}
+	if got := countType(f.events(booking.ID), notify.CustomerBookingExtraCharged); got != 1 {
+		t.Fatalf("extra charged messages = %d, want 1", got)
+	}
 	if _, err := service.CableStowed(bg, driver, booking.ID, TripRequest{}); err != nil {
 		t.Fatal(err)
 	}

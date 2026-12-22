@@ -488,12 +488,18 @@ func (service *Service) ReconcilePending(ctx context.Context, limit int) error {
 	if err := service.database.WithContext(ctx).Where("state = ?", "RECONCILIATION_REQUIRED").Order("updated_at ASC").Limit(limit).Find(&commands).Error; err != nil {
 		return fmt.Errorf("list pending HAL commands: %w", err)
 	}
+	// Errors are collected: one broken row must not stop the rows and the
+	// steps after it on every pass.
+	var failures []error
 	for _, command := range commands {
+		if ctx.Err() != nil {
+			return errors.Join(append(failures, ctx.Err())...)
+		}
 		result, err := service.ReconcileCommand(ctx, command.CMSCommandID)
 		if err == nil {
 			if command.Kind == "STOP" && service.stopCommandReconciler != nil {
 				if err := service.stopCommandReconciler(ctx, command.CMSCommandID, result); err != nil {
-					return fmt.Errorf("reconcile stop command %s: %w", command.CMSCommandID, err)
+					failures = append(failures, fmt.Errorf("reconcile stop command %s: %w", command.CMSCommandID, err))
 				}
 			}
 			continue
@@ -505,7 +511,7 @@ func (service *Service) ReconcilePending(ctx context.Context, limit int) error {
 					continue
 				}
 				if err := service.stopCommandAbsentHandler(ctx, command.CMSCommandID); err != nil {
-					return fmt.Errorf("reconcile confirmed-absent stop command %s: %w", command.CMSCommandID, err)
+					failures = append(failures, fmt.Errorf("reconcile confirmed-absent stop command %s: %w", command.CMSCommandID, err))
 				}
 				continue
 			}
@@ -514,31 +520,28 @@ func (service *Service) ReconcilePending(ctx context.Context, limit int) error {
 				continue
 			}
 			if err := service.startCommandAbsentHandler(ctx, command.CMSCommandID); err != nil {
-				return fmt.Errorf("terminalize confirmed-absent start command %s: %w", command.CMSCommandID, err)
+				failures = append(failures, fmt.Errorf("terminalize confirmed-absent start command %s: %w", command.CMSCommandID, err))
 			}
 			continue
 		}
 		service.recordCommandLookupFailure(ctx, command.CMSCommandID, err)
 	}
-	// The errors of starts and of the stuck-session close are kept apart: one
-	// broken row must not stop the steps after it on every pass.
-	closeErr := service.reconcileStrandedStarts(ctx, limit)
-	if err := service.reconcileMaterializedSessions(ctx, limit); err != nil {
-		return errors.Join(closeErr, err)
-	}
+	failures = append(failures, service.reconcileStrandedStarts(ctx, limit), service.reconcileMaterializedSessions(ctx, limit))
 	// The stuck-session close runs after HAL was asked about every open
-	// session, so a real completion always wins over a CMS close.
+	// session, so a real completion comes before a CMS close. When reading one
+	// completion failed above, that session may still be closed here; the late
+	// completion then corrects its bill (ADR 0018 rule 22).
 	if service.stuckSessionCloser != nil {
 		if err := service.stuckSessionCloser(ctx, limit); err != nil {
-			closeErr = errors.Join(closeErr, fmt.Errorf("close stuck charging sessions: %w", err))
+			failures = append(failures, fmt.Errorf("close stuck charging sessions: %w", err))
 		}
 	}
 	if service.settlementReconciler != nil {
 		if err := service.settlementReconciler(ctx, limit); err != nil {
-			return errors.Join(closeErr, err)
+			failures = append(failures, err)
 		}
 	}
-	return closeErr
+	return errors.Join(failures...)
 }
 
 // reconcileMaterializedSessions reads only known HAL transaction identities.
@@ -555,7 +558,11 @@ func (service *Service) reconcileMaterializedSessions(ctx context.Context, limit
 	if err != nil {
 		return err
 	}
+	var failures []error
 	for _, session := range sessions {
+		if ctx.Err() != nil {
+			return errors.Join(append(failures, ctx.Err())...)
+		}
 		if session.HALTransactionID == nil || *session.HALTransactionID == uuid.Nil {
 			continue
 		}
@@ -563,20 +570,20 @@ func (service *Service) reconcileMaterializedSessions(ctx context.Context, limit
 		if err != nil {
 			classification := classifyCompletionLookupError(err)
 			if err := service.observeCompletionReconciliation(ctx, session.ID, classification.category, classification.detail, classification.reconciliationRequired); err != nil {
-				return err
+				failures = append(failures, err)
 			}
 			continue
 		}
 		evidence, completed, err := completionEvidenceFromTransaction(transaction)
 		if err != nil {
 			if err := service.observeCompletionReconciliation(ctx, session.ID, "hal_completion_evidence_invalid", "HAL transaction completion evidence is incomplete or inconsistent; CMS completion was not applied", true); err != nil {
-				return err
+				failures = append(failures, err)
 			}
 			continue
 		}
 		if !completed {
 			if err := service.observeCompletionReconciliation(ctx, session.ID, "", "", false); err != nil {
-				return err
+				failures = append(failures, err)
 			}
 			continue
 		}
@@ -584,14 +591,14 @@ func (service *Service) reconcileMaterializedSessions(ctx context.Context, limit
 			var projectionError *FactProjectionError
 			if errors.As(err, &projectionError) {
 				if err := service.observeCompletionReconciliation(ctx, session.ID, "hal_completion_identity_conflict", "HAL completion evidence conflicts with the established CMS session; CMS completion was not applied", true); err != nil {
-					return err
+					failures = append(failures, err)
 				}
 				continue
 			}
-			return fmt.Errorf("materialize reconciled HAL completion %s: %w", session.ID, err)
+			failures = append(failures, fmt.Errorf("materialize reconciled HAL completion %s: %w", session.ID, err))
 		}
 	}
-	return nil
+	return errors.Join(failures...)
 }
 
 // closedSessionCompletionPollWindow is how long HAL is still asked for the

@@ -116,6 +116,9 @@ type ChargingSessionView struct {
 	Tax                  ChargingSessionTaxView        `json:"tax"`
 	Financial            *ChargingSessionFinancialView `json:"financial,omitempty"`
 	Invoice              invoice.Summary               `json:"invoice"`
+	// DebitNotes: papers for money taken after the invoice (a late final
+	// reading); absent for almost every charge.
+	DebitNotes []invoice.DebitNoteSummary `json:"debit_notes,omitempty"`
 }
 
 // ChargingSessionStopView preserves distinct request provenance and charger
@@ -203,6 +206,9 @@ type ChargingSessionHistoryView struct {
 	Charger           ChargingSessionChargerView   `json:"charger"`
 	Connector         ChargingSessionConnectorView `json:"connector"`
 	Invoice           invoice.Summary              `json:"invoice"`
+	// DebitNotes: papers for money taken after the invoice (a late final
+	// reading); absent for almost every charge.
+	DebitNotes []invoice.DebitNoteSummary `json:"debit_notes,omitempty"`
 }
 
 type ChargingSessionChargerView struct {
@@ -1378,9 +1384,14 @@ func (service *Service) ListCustomerChargingSessions(ctx context.Context, princi
 	if err != nil {
 		return ChargingSessionHistoryResponse{}, fmt.Errorf("load invoice summaries: %w", err)
 	}
+	debitNotes, err := invoice.ListDebitNotes(service.database.WithContext(ctx), principal.CPOID, sessionIDs)
+	if err != nil {
+		return ChargingSessionHistoryResponse{}, err
+	}
 	for _, record := range records {
 		view := customerChargingSessionHistoryView(record)
 		view.Invoice = invoiceSummaries[record.ID]
+		view.DebitNotes = append(view.DebitNotes, debitNotes[record.ID]...)
 		response.Sessions = append(response.Sessions, view)
 	}
 	if hasMore && len(records) > 0 {
@@ -1446,6 +1457,11 @@ func (service *Service) GetChargingSession(ctx context.Context, principal Princi
 		return ChargingSessionView{}, fmt.Errorf("load invoice summary: %w", err)
 	}
 	view.Invoice = invoiceSummary
+	debitNotes, err := invoice.ListDebitNotes(service.database.WithContext(ctx), principal.CPOID, []uuid.UUID{session.ID})
+	if err != nil {
+		return ChargingSessionView{}, err
+	}
+	view.DebitNotes = append(view.DebitNotes, debitNotes[session.ID]...)
 	if session.Status == constants.SessionStatusStopPending || session.Status == constants.SessionStatusReconciliationRequired {
 		value := "REQUESTED"
 		view.StopProgress = &value

@@ -133,6 +133,38 @@ type Service struct {
 	workerName    string
 	instanceKey   string
 	lastHeartbeat time.Time
+	// Discovery positions of this worker (see discoveryCursor).
+	sessionCursor, bookingCursor, debitNoteCursor discoveryCursor
+}
+
+// discoveryCursor walks the queue of settled charges (or billed bookings, or
+// late debits) that still lack their paper. A full page moves it forward and a short page
+// sends it back to the start, so a page of rows that cannot be issued never
+// hides the healthy rows behind it. It lives in memory only: a restart simply
+// starts from the oldest row again.
+type discoveryCursor struct {
+	at time.Time
+	id uuid.UUID
+}
+
+type discoveredRow struct {
+	ID uuid.UUID `gorm:"column:id"`
+	At time.Time `gorm:"column:at"`
+}
+
+// next moves the cursor past a page and returns the ids on it.
+func (cursor *discoveryCursor) next(rows []discoveredRow, limit int) []uuid.UUID {
+	ids := make([]uuid.UUID, 0, len(rows))
+	for _, row := range rows {
+		ids = append(ids, row.ID)
+	}
+	if len(rows) < limit {
+		*cursor = discoveryCursor{}
+	} else {
+		last := rows[len(rows)-1]
+		*cursor = discoveryCursor{at: last.At, id: last.ID}
+	}
+	return ids
 }
 
 func NewService(database *gorm.DB, cfg config.Invoice, displayZone *time.Location) (*Service, error) {
@@ -191,6 +223,17 @@ func (service *Service) Run(ctx context.Context) {
 				service.unhealthy(ctx)
 			}
 		}
+		// Debit notes last: each names an invoice made above.
+		if err := service.ReconcileDebitNotes(ctx, service.batchSize); err != nil && ctx.Err() == nil {
+			log.Printf("debit note reconciliation failed: %v", err)
+			service.unhealthy(ctx)
+		}
+		if service.sender != nil {
+			if err := service.DeliverPendingDebitNotes(ctx, service.batchSize); err != nil && ctx.Err() == nil {
+				log.Printf("debit note delivery failed: %v", err)
+				service.unhealthy(ctx)
+			}
+		}
 		select {
 		case <-ctx.Done():
 			return
@@ -225,18 +268,19 @@ func (service *Service) Reconcile(ctx context.Context, limit int) error {
 	if limit < 1 {
 		limit = 20
 	}
-	var sessionIDs []uuid.UUID
+	var settled []discoveredRow
 	if err := service.database.WithContext(ctx).Raw(`
-		SELECT s.id
+		SELECT s.id, COALESCE(s.end_time, s.created_at) AS at
 		  FROM charging_sessions s
 		 WHERE s.status = ? AND s.settlement_status = 'SETTLED'
 		   AND s.roaming_booking_id IS NULL
 		   AND NOT EXISTS (SELECT 1 FROM charging_session_invoices i WHERE i.session_id = s.id)
-		 ORDER BY s.end_time NULLS LAST, s.id
-		 LIMIT ?`, constants.SessionStatusCompleted, limit).Scan(&sessionIDs).Error; err != nil {
+		   AND (COALESCE(s.end_time, s.created_at), s.id) > (?, ?)
+		 ORDER BY COALESCE(s.end_time, s.created_at), s.id
+		 LIMIT ?`, constants.SessionStatusCompleted, service.sessionCursor.at, service.sessionCursor.id, limit).Scan(&settled).Error; err != nil {
 		return fmt.Errorf("discover settled sessions: %w", err)
 	}
-	ensureErr := service.ensureInvoices(ctx, sessionIDs)
+	ensureErr := service.ensureInvoices(ctx, service.sessionCursor.next(settled, limit))
 	// Continue bounded artifact generation even when one historical session
 	// cannot yet be issued. The returned error makes the worker health/report
 	// truthfully reflect that an issuance remains unresolved.
@@ -465,11 +509,17 @@ func (inputs invoiceIssuanceInputs) snapshotSession() models.ChargingSession {
 }
 
 func allocateSerial(tx *gorm.DB, cpoID uuid.UUID, year string, now time.Time) (int64, error) {
+	return allocateSerialIn(tx, "invoice_number_sequences", cpoID, year, now)
+}
+
+// allocateSerialIn takes the next number of one series; sequences is the
+// series' table (a constant, never input).
+func allocateSerialIn(tx *gorm.DB, sequences string, cpoID uuid.UUID, year string, now time.Time) (int64, error) {
 	var serial int64
-	row := tx.Raw(`INSERT INTO invoice_number_sequences (cpo_id, financial_year, next_serial, updated_at) VALUES (?, ?, 2, ?)
+	row := tx.Raw(`INSERT INTO `+sequences+` AS series (cpo_id, financial_year, next_serial, updated_at) VALUES (?, ?, 2, ?)
 		ON CONFLICT (cpo_id, financial_year) DO UPDATE
-		SET next_serial = invoice_number_sequences.next_serial + 1, updated_at = EXCLUDED.updated_at
-		WHERE invoice_number_sequences.next_serial <= ?
+		SET next_serial = series.next_serial + 1, updated_at = EXCLUDED.updated_at
+		WHERE series.next_serial <= ?
 		RETURNING next_serial - 1`, cpoID, year, now, maxInvoiceSerial).Row()
 	if err := row.Scan(&serial); err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) || errors.Is(err, sql.ErrNoRows) {

@@ -127,8 +127,8 @@ func (service *Service) Overview(ctx context.Context, principal auth.Principal, 
 	if result.Support, err = loadSupport(database, who.cpoID, current); err != nil {
 		return Overview{}, err
 	}
-	if err := database.Raw(`SELECT (SELECT COUNT(*) FROM charging_sessions s WHERE s.cpo_id = ? AND `+waitingForBill+`)
-            + (SELECT COUNT(*) FROM cow_roaming_bookings b WHERE b.cpo_id = ? AND b.bill_status = 'PENDING')`, who.cpoID, who.cpoID).
+	if err := database.Raw(`SELECT (SELECT COUNT(*) FROM `+notBilledYet+`)
+            + (SELECT COUNT(*) FROM cow_roaming_bookings b WHERE b.cpo_id = @cpo AND b.bill_status = 'PENDING')`, map[string]any{"cpo": who.cpoID, "now": now}).
 		Row().Scan(&result.ChargesWaitingBill); err != nil {
 		return Overview{}, fmt.Errorf("count charges waiting for a bill: %w", err)
 	}

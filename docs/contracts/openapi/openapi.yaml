@@ -280,6 +280,24 @@ paths:
         "404": {description: "`booking_not_found`, or `invoice_not_found` (nothing was paid)", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
         "409": {description: "`invoice_pending` (still being prepared; try again in a minute) or `invoice_unavailable`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
         "500": {$ref: "#/components/responses/InternalError"}
+  /api/v1/app/cow/roaming/bookings/{booking_id}/debit-notes/{debit_note_id}:
+    get:
+      tags: [App User CoW Van Booking]
+      operationId: downloadCoWRoamingBookingDebitNote
+      summary: Download a GST debit note of the booking
+      description: |
+        The paper for money taken after the booking's invoice, because the charger sent its final reading late. The ids and status are in `bill.debit_notes`. It is also emailed to the customer.
+
+        Why it is needed: the invoice never changes, so the extra money has its own paper, and the charging debit note route is keyed by a charging session.
+      security: [{BearerAuth: []}]
+      parameters: [{$ref: "#/components/parameters/CPOAppIDHeader"}, {$ref: "#/components/parameters/CoWRoamingBookingID"}, {$ref: "#/components/parameters/DebitNoteID"}]
+      responses:
+        "200": {description: The debit note PDF, content: {application/pdf: {schema: {type: string, format: binary}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {description: "`cow_unavailable` or `cpo_app_id_mismatch`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "404": {description: "`booking_not_found` or `debit_note_not_found`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "409": {description: "`debit_note_pending` (still being prepared; try again in a minute) or `debit_note_unavailable`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
   /api/v1/app/cow/roaming/bookings/current:
     get:
       tags: [App User CoW Van Booking]
@@ -3050,6 +3068,8 @@ paths:
       description: |
         Closes an open charging session or settles a `RECONCILIATION_REQUIRED` session on behalf of CPO staff.
         Requires `charging_sessions.close` and a non-empty `reason` (1-200 characters).
+        A session whose meter reading is more than the charger could give is billed on its last believable reading, never above the money held.
+        `503 hal_unavailable` means the charger gateway did not answer: the close is saved and finishes by itself once it does. If the car is still charging then, the charge goes on and staff can close it again.
       security:
         - BearerAuth: []
           CPOAppID: []
@@ -3096,7 +3116,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
         "503":
-          description: "`hal_unavailable` or `charging_session_close_unavailable`"
+          description: "`hal_unavailable` (the close is saved and finishes by itself) or `charging_session_close_unavailable`"
           content:
             application/json:
               schema:
@@ -7049,7 +7069,7 @@ paths:
         "200": {description: CoW van analytics, content: {application/json: {schema: {$ref: "#/components/schemas/CPOAnalyticsVanService"}}}}
         "400": {description: "`invalid_request`, `invalid_range`, or `range_too_long`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
         "401": {$ref: "#/components/responses/Unauthorized"}
-        "403": {description: "`cpo_permission_denied` or `cow_not_enabled`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "403": {description: "`forbidden`, `password_change_required`, `cpo_app_id_mismatch`, or `cow_not_enabled`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
         "500": {$ref: "#/components/responses/InternalError"}
 
   /api/v1/cpo/analytics:
@@ -10446,6 +10466,30 @@ paths:
         "409": {description: "`invoice_not_eligible`, `invoice_pending`, or `invoice_unavailable`.", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
         "503": {description: Invoice reads are temporarily unavailable.}
 
+  /api/v1/app/charging-sessions/{session_id}/debit-notes/{debit_note_id}:
+    get:
+      tags: [App Charging]
+      operationId: downloadCustomerChargingDebitNote
+      summary: Download a GST debit note of the customer's charging session
+      description: "The paper for money taken after the invoice, because the charger sent its final reading late. The ids and status are in `debit_notes` of the session and its history row. It is also emailed to the customer."
+      security: [{BearerAuth: []}]
+      parameters:
+        - {$ref: "#/components/parameters/CPOAppIDHeader"}
+        - name: session_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - {$ref: "#/components/parameters/DebitNoteID"}
+      responses:
+        "200": {description: The debit note PDF, content: {application/pdf: {schema: {type: string, format: binary}}}}
+        "400": {description: "`invalid_session_id` or `invalid_debit_note_id`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {description: "`debit_note_not_found`: absent, or not this customer's.", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "409": {description: "`debit_note_pending` (still being prepared; try again in a minute) or `debit_note_unavailable`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {description: "`invoice_unavailable`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+
   /api/v1/cpo/charging-sessions/{session_id}/invoice:
     get:
       tags: [CPO Operations - Charging Sessions]
@@ -11590,6 +11634,11 @@ components:
         routing metadata, not an authentication secret or tenant selector.
 
   parameters:
+    DebitNoteID:
+      name: debit_note_id
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
     CoWRoamingBookingID:
       name: booking_id
       in: path
@@ -16358,6 +16407,7 @@ components:
         tax: {$ref: "#/components/schemas/ChargingSessionTax"}
         financial: {$ref: "#/components/schemas/ChargingSessionFinancial"}
         invoice: {$ref: "#/components/schemas/ChargingSessionInvoiceSummary"}
+        debit_notes: {type: array, description: "GST debit notes for money taken after the invoice, because the charger sent its final reading late; absent when there are none.", items: {$ref: "#/components/schemas/DebitNote"}}
 
     CustomerLiveChargingSessionListResponse:
       type: object
@@ -16433,6 +16483,7 @@ components:
         charger: {$ref: "#/components/schemas/ChargingSessionCharger"}
         connector: {$ref: "#/components/schemas/ChargingSessionConnector"}
         invoice: {$ref: "#/components/schemas/ChargingSessionInvoiceSummary"}
+        debit_notes: {type: array, description: "GST debit notes for money taken after the invoice, because the charger sent its final reading late; absent when there are none.", items: {$ref: "#/components/schemas/DebitNote"}}
 
     CustomerRatingHistoryItem:
       type: object
@@ -16466,6 +16517,21 @@ components:
         issued_at: {type: string, format: date-time, nullable: true}
         ready_at: {type: string, format: date-time, nullable: true}
         download_available: {type: boolean, description: True only for an integrity-ready artifact.}
+
+    DebitNote:
+      type: object
+      additionalProperties: false
+      required: [id, status, number, invoice_number, issued_at, taxable, gst, total]
+      description: The GST paper for money taken after an invoice was made. It names that invoice, which never changes.
+      properties:
+        id: {type: string, format: uuid}
+        status: {type: string, enum: [READY, PREPARING, UNAVAILABLE], description: "READY: download it; PREPARING: try again in a minute; UNAVAILABLE: contact the operator."}
+        number: {type: string, example: "DN/26-27/000001"}
+        invoice_number: {type: string, example: "INV/26-27/000001"}
+        issued_at: {type: string, format: date-time}
+        taxable: {type: string, example: "40.00"}
+        gst: {type: string, example: "7.20"}
+        total: {type: string, example: "47.20", description: "What was taken from the wallet: taxable + gst."}
 
     CPOChargingSessionInvoiceSummary:
       type: object
@@ -17134,10 +17200,10 @@ components:
       type: object
       nullable: true
       description: What the closed booking billed; null while open and for bookings closed without a bill (free cancel before set off, abandoned).
-      required: [status, reason, amount, billed_at, road_km, without_maps, invoice]
+      required: [status, reason, amount, billed_at, road_km, without_maps, invoice, debit_notes]
       properties:
         status: {type: string, enum: [PENDING, BILLED, FREE], description: "PENDING: the fee of a cancel on the way is still being worked out (at most about 10 minutes); BILLED: paid from the wallet, one debit; FREE: nothing to pay."}
-        reason: {type: string, enum: [EN_ROUTE_CANCEL, DOOR_CANCEL, NO_SHOW, CANNOT_CHARGE, CHARGED, CHARGED_FAULT, FREE], description: "CHARGED: visit fees + the larger of the slab minimum and the energy. CHARGED_FAULT: visit fees + the energy, minimum waived (ended on the operator's side). A charger reading that arrives after the bill is its own wallet debit linked to the booking; the invoice stays as issued."}
+        reason: {type: string, enum: [EN_ROUTE_CANCEL, DOOR_CANCEL, NO_SHOW, CANNOT_CHARGE, CHARGED, CHARGED_FAULT, FREE], description: "CHARGED: visit fees + the larger of the slab minimum and the energy. CHARGED_FAULT: visit fees + the energy, minimum waived (ended on the operator's side). A charger reading that arrives after the bill is its own wallet debit linked to the booking, with its own GST debit note (`debit_notes`); the invoice stays as issued."}
         amount:
           nullable: true
           allOf: [{$ref: "#/components/schemas/CoWRoamingAmount"}]
@@ -17152,6 +17218,7 @@ components:
           properties:
             status: {type: string, enum: [READY, PREPARING, UNAVAILABLE]}
             number: {type: string, nullable: true}
+        debit_notes: {type: array, description: "GST debit notes for money taken after the invoice (a late final charger reading); empty for almost every booking.", items: {$ref: "#/components/schemas/DebitNote"}}
     CoWRoamingHistory:
       type: object
       required: [items, has_more, next_before, next_before_id]
@@ -19499,33 +19566,541 @@ components:
               changed_at: {type: string, format: date-time}
         next_cursor: {type: string, nullable: true}
 
+    CPOAnalyticsPeriod:
+      type: object
+      additionalProperties: false
+      required: [from, to, days]
+      properties:
+        from: {type: string, format: date}
+        to: {type: string, format: date}
+        days: {type: integer}
+
+    CPOAnalyticsMoneyBreakdown:
+      type: object
+      additionalProperties: false
+      required: [total, charging, visit_fees, cancel_fees, gst]
+      properties:
+        total: {type: string}
+        charging: {type: string}
+        visit_fees: {type: string}
+        cancel_fees: {type: string}
+        gst: {type: string}
+
+    CPOAnalyticsStarts:
+      type: object
+      additionalProperties: false
+      required: [accepted, began, failed, open, failed_percent]
+      properties:
+        accepted: {type: integer, format: int64}
+        began: {type: integer, format: int64}
+        failed: {type: integer, format: int64}
+        open: {type: integer, format: int64}
+        failed_percent: {type: string, nullable: true}
+
+    CPOAnalyticsOwing:
+      type: object
+      additionalProperties: false
+      required: [customers, amount]
+      properties:
+        customers: {type: integer, format: int64}
+        amount: {type: string}
+
+    CPOAnalyticsFigures:
+      type: object
+      additionalProperties: false
+      required: [period, money, kwh, charges, customers, average_kwh, average_minutes, average_charging, starts]
+      properties:
+        period: {$ref: "#/components/schemas/CPOAnalyticsPeriod"}
+        money: {$ref: "#/components/schemas/CPOAnalyticsMoneyBreakdown"}
+        kwh: {type: string}
+        charges: {type: integer, format: int64}
+        customers: {type: integer, format: int64}
+        average_kwh: {type: string, nullable: true}
+        average_minutes: {type: string, nullable: true}
+        average_charging: {type: string, nullable: true}
+        starts: {$ref: "#/components/schemas/CPOAnalyticsStarts"}
+
+    CPOAnalyticsChargersNow:
+      type: object
+      additionalProperties: false
+      required: [in_service, online, offline, not_known]
+      properties:
+        in_service: {type: integer, format: int64}
+        online: {type: integer, format: int64}
+        offline: {type: integer, format: int64}
+        not_known: {type: integer, format: int64}
+
+    CPOAnalyticsAttentionItem:
+      type: object
+      additionalProperties: false
+      required: [entity_type, id, name, amount, since, detail]
+      properties:
+        entity_type: {type: string, enum: [CHARGER, CHARGING_SESSION, SUPPORT_TICKET, CUSTOMER]}
+        id: {type: string, format: uuid, nullable: true}
+        name: {type: string}
+        amount: {type: string, nullable: true}
+        since: {type: string, format: date-time, nullable: true}
+        detail: {type: string, nullable: true}
+
+    CPOAnalyticsAttention:
+      type: object
+      additionalProperties: false
+      required: [kind, title, count, since, customer_sees, next_step, items]
+      properties:
+        kind:
+          type: string
+          enum:
+            - BILL_WAITING
+            - START_NOT_CONFIRMED
+            - CHARGER_OFFLINE
+            - CONNECTOR_FAULTED
+            - REPEATED_FAILED_STARTS
+            - DISPUTE_WAITING
+            - CUSTOMER_OWES
+            - CLOSE_REMEMBERED
+            - CLOSE_DROPPED
+            - BILLED_ON_SAFE_READING
+            - LATE_EXTRA_NOT_TAKEN
+            - CHARGER_WITHOUT_RATING
+        title: {type: string}
+        count: {type: integer, format: int64}
+        since: {type: string, format: date-time, nullable: true}
+        customer_sees: {type: string}
+        next_step: {type: string}
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/CPOAnalyticsAttentionItem"}
+
     CPOAnalyticsOverview:
       type: object
-      additionalProperties: true
+      additionalProperties: false
+      required: [as_of, current, previous, change_percent, chargers_now, van_chargers_now, support, charges_waiting_for_bill, needs_attention]
+      properties:
+        as_of: {type: string, format: date-time}
+        current: {$ref: "#/components/schemas/CPOAnalyticsFigures"}
+        previous: {$ref: "#/components/schemas/CPOAnalyticsFigures"}
+        change_percent:
+          type: object
+          additionalProperties: false
+          required: [money, kwh, charges, customers]
+          properties:
+            money: {type: string, nullable: true}
+            kwh: {type: string, nullable: true}
+            charges: {type: string, nullable: true}
+            customers: {type: string, nullable: true}
+        chargers_now: {$ref: "#/components/schemas/CPOAnalyticsChargersNow"}
+        van_chargers_now: {$ref: "#/components/schemas/CPOAnalyticsChargersNow"}
+        support:
+          type: object
+          additionalProperties: false
+          required: [open_tickets, open_disputes, average_first_reply_minutes]
+          properties:
+            open_tickets: {type: integer, format: int64}
+            open_disputes: {type: integer, format: int64}
+            average_first_reply_minutes: {type: string, nullable: true}
+        charges_waiting_for_bill: {type: integer, format: int64}
+        needs_attention:
+          type: array
+          items: {$ref: "#/components/schemas/CPOAnalyticsAttention"}
+
+    CPOAnalyticsAmounts:
+      type: object
+      additionalProperties: false
+      required: [money, gst, kwh, charges]
+      properties:
+        money: {type: string}
+        gst: {type: string}
+        kwh: {type: string}
+        charges: {type: integer, format: int64}
+
+    CPOAnalyticsSiteAmounts:
+      type: object
+      additionalProperties: false
+      required: [site, money, gst, kwh, charges]
+      properties:
+        site: {type: string, enum: [HUB, COW_FIXED, COW_ROAMING, UNKNOWN]}
+        money: {type: string}
+        gst: {type: string}
+        kwh: {type: string}
+        charges: {type: integer, format: int64}
+
+    CPOAnalyticsTrendPoint:
+      type: object
+      additionalProperties: false
+      required: [from, to, money, gst, kwh, charges, sites]
+      properties:
+        from: {type: string, format: date}
+        to: {type: string, format: date}
+        money: {type: string}
+        gst: {type: string}
+        kwh: {type: string}
+        charges: {type: integer, format: int64}
+        sites:
+          type: array
+          items: {$ref: "#/components/schemas/CPOAnalyticsSiteAmounts"}
+
     CPOAnalyticsTrends:
       type: object
-      additionalProperties: true
+      additionalProperties: false
+      required: [period, bucket, total, sites, points]
+      properties:
+        period: {$ref: "#/components/schemas/CPOAnalyticsPeriod"}
+        bucket: {type: string, enum: [day, week, month]}
+        total: {$ref: "#/components/schemas/CPOAnalyticsAmounts"}
+        sites:
+          type: array
+          items: {$ref: "#/components/schemas/CPOAnalyticsSiteAmounts"}
+        points:
+          type: array
+          items: {$ref: "#/components/schemas/CPOAnalyticsTrendPoint"}
+
+    CPOAnalyticsFailures:
+      type: object
+      additionalProperties: false
+      properties:
+        REFUSED: {type: integer, format: int64}
+        NO_CHARGE_BEGAN: {type: integer, format: int64}
+        CHARGER_NO_REPLY: {type: integer, format: int64}
+        OTHER: {type: integer, format: int64}
+
+    CPOAnalyticsEndings:
+      type: object
+      additionalProperties: false
+      properties:
+        CLOSED_WITHOUT_CHARGER: {type: integer, format: int64}
+        LIMIT_REACHED: {type: integer, format: int64}
+        STOPPED_REMOTELY: {type: integer, format: int64}
+        ENDED_AT_CHARGER: {type: integer, format: int64}
+        CHARGER_PROBLEM: {type: integer, format: int64}
+        NOT_KNOWN: {type: integer, format: int64}
+
+    CPOAnalyticsChargerRow:
+      type: object
+      additionalProperties: false
+      required: [id, charger_id, name, hub_id, hub_name, status, van, connectors, charges, kwh, money, gst, hours_in_use, use_percent, starts, failures, endings, rating, ratings]
+      properties:
+        id: {type: string, format: uuid}
+        charger_id: {type: string}
+        name: {type: string}
+        hub_id: {type: string, format: uuid, nullable: true}
+        hub_name: {type: string, nullable: true}
+        status: {type: string}
+        van: {type: boolean}
+        connectors: {type: integer, format: int64}
+        charges: {type: integer, format: int64}
+        kwh: {type: string}
+        money: {type: string}
+        gst: {type: string}
+        hours_in_use: {type: string}
+        use_percent: {type: string, nullable: true}
+        starts: {$ref: "#/components/schemas/CPOAnalyticsStarts"}
+        failures: {$ref: "#/components/schemas/CPOAnalyticsFailures"}
+        endings: {$ref: "#/components/schemas/CPOAnalyticsEndings"}
+        rating: {type: string, nullable: true}
+        ratings: {type: integer, format: int64}
+
     CPOAnalyticsChargerList:
       type: object
-      additionalProperties: true
+      additionalProperties: false
+      required: [period, total, items]
+      properties:
+        period: {$ref: "#/components/schemas/CPOAnalyticsPeriod"}
+        total: {type: integer, format: int64}
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/CPOAnalyticsChargerRow"}
+
+    CPOAnalyticsHubRow:
+      type: object
+      additionalProperties: false
+      required: [id, name, chargers, connectors, charges, kwh, money, gst, hours_in_use, use_percent, starts, failures, endings, rating, ratings]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        chargers: {type: integer, format: int64}
+        connectors: {type: integer, format: int64}
+        charges: {type: integer, format: int64}
+        kwh: {type: string}
+        money: {type: string}
+        gst: {type: string}
+        hours_in_use: {type: string}
+        use_percent: {type: string, nullable: true}
+        starts: {$ref: "#/components/schemas/CPOAnalyticsStarts"}
+        failures: {$ref: "#/components/schemas/CPOAnalyticsFailures"}
+        endings: {$ref: "#/components/schemas/CPOAnalyticsEndings"}
+        rating: {type: string, nullable: true}
+        ratings: {type: integer, format: int64}
+
     CPOAnalyticsHubList:
       type: object
-      additionalProperties: true
+      additionalProperties: false
+      required: [period, total, items]
+      properties:
+        period: {$ref: "#/components/schemas/CPOAnalyticsPeriod"}
+        total: {type: integer, format: int64}
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/CPOAnalyticsHubRow"}
+
+    CPOAnalyticsHourCell:
+      type: object
+      additionalProperties: false
+      required: [weekday, hour, started, average_in_use]
+      properties:
+        weekday: {type: integer}
+        hour: {type: integer}
+        started: {type: integer, format: int64}
+        average_in_use: {type: string}
+
     CPOAnalyticsBusiestHours:
       type: object
-      additionalProperties: true
+      additionalProperties: false
+      required: [period, cells, busiest]
+      properties:
+        period: {$ref: "#/components/schemas/CPOAnalyticsPeriod"}
+        cells:
+          type: array
+          items: {$ref: "#/components/schemas/CPOAnalyticsHourCell"}
+        busiest:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/CPOAnalyticsHourCell"
+
+    CPOAnalyticsUptimeHours:
+      type: object
+      additionalProperties: false
+      required: [online_hours, offline_hours, not_known_hours, faulted_hours, uptime_percent]
+      properties:
+        online_hours: {type: string}
+        offline_hours: {type: string}
+        not_known_hours: {type: string}
+        faulted_hours: {type: string}
+        uptime_percent: {type: string, nullable: true}
+
+    CPOAnalyticsOutage:
+      type: object
+      additionalProperties: false
+      required: [from, to, hours, ongoing]
+      properties:
+        from: {type: string, format: date-time}
+        to: {type: string, format: date-time}
+        hours: {type: string}
+        ongoing: {type: boolean}
+
+    CPOAnalyticsUptimeRow:
+      type: object
+      additionalProperties: false
+      required: [id, charger_id, name, hub_id, hub_name, status, outages, longest_outage, offline_since, online_hours, offline_hours, not_known_hours, faulted_hours, uptime_percent]
+      properties:
+        id: {type: string, format: uuid}
+        charger_id: {type: string}
+        name: {type: string}
+        hub_id: {type: string, format: uuid, nullable: true}
+        hub_name: {type: string, nullable: true}
+        status: {type: string}
+        outages: {type: integer}
+        longest_outage:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/CPOAnalyticsOutage"
+        offline_since: {type: string, format: date-time, nullable: true}
+        online_hours: {type: string}
+        offline_hours: {type: string}
+        not_known_hours: {type: string}
+        faulted_hours: {type: string}
+        uptime_percent: {type: string, nullable: true}
+
     CPOAnalyticsUptime:
       type: object
-      additionalProperties: true
+      additionalProperties: false
+      required: [period, recorded_from, overall, chargers, vans]
+      properties:
+        period: {$ref: "#/components/schemas/CPOAnalyticsPeriod"}
+        recorded_from: {type: string, format: date-time}
+        overall: {$ref: "#/components/schemas/CPOAnalyticsUptimeHours"}
+        chargers:
+          type: array
+          items: {$ref: "#/components/schemas/CPOAnalyticsUptimeRow"}
+        vans:
+          type: array
+          items: {$ref: "#/components/schemas/CPOAnalyticsUptimeRow"}
+
+    CPOAnalyticsCustomerCounts:
+      type: object
+      additionalProperties: false
+      required: [period, signed_up, active, new, returning, repeat, repeat_percent, average_charges]
+      properties:
+        period: {$ref: "#/components/schemas/CPOAnalyticsPeriod"}
+        signed_up: {type: integer, format: int64}
+        active: {type: integer, format: int64}
+        new: {type: integer, format: int64}
+        returning: {type: integer, format: int64}
+        repeat: {type: integer, format: int64}
+        repeat_percent: {type: string, nullable: true}
+        average_charges: {type: string, nullable: true}
+
+    CPOAnalyticsTopCustomer:
+      type: object
+      additionalProperties: false
+      required: [rank, customer_id, name, money, kwh, charges]
+      properties:
+        rank: {type: integer}
+        customer_id: {type: string, format: uuid, nullable: true}
+        name: {type: string, nullable: true}
+        money: {type: string}
+        kwh: {type: string}
+        charges: {type: integer, format: int64}
+
     CPOAnalyticsCustomers:
       type: object
-      additionalProperties: true
+      additionalProperties: false
+      required: [current, previous, top_by_money, top_by_kwh, owing_now, blocked_now]
+      properties:
+        current: {$ref: "#/components/schemas/CPOAnalyticsCustomerCounts"}
+        previous: {$ref: "#/components/schemas/CPOAnalyticsCustomerCounts"}
+        top_by_money:
+          type: array
+          items: {$ref: "#/components/schemas/CPOAnalyticsTopCustomer"}
+        top_by_kwh:
+          type: array
+          items: {$ref: "#/components/schemas/CPOAnalyticsTopCustomer"}
+        owing_now: {$ref: "#/components/schemas/CPOAnalyticsOwing"}
+        blocked_now: {type: integer, format: int64}
+
     CPOAnalyticsMoney:
       type: object
-      additionalProperties: true
+      additionalProperties: false
+      required: [period, previous, earned, earned_before, top_ups, top_ups_before, office_given, office_taken, office_actions, wallet_in, wallet_out, wallets_now, gst_by_month, gst_invoiced, late_extra_gst, bills_without_invoice]
+      properties:
+        period: {$ref: "#/components/schemas/CPOAnalyticsPeriod"}
+        previous: {$ref: "#/components/schemas/CPOAnalyticsPeriod"}
+        earned: {$ref: "#/components/schemas/CPOAnalyticsMoneyBreakdown"}
+        earned_before: {$ref: "#/components/schemas/CPOAnalyticsMoneyBreakdown"}
+        top_ups:
+          type: object
+          additionalProperties: false
+          required: [count, amount]
+          properties:
+            count: {type: integer, format: int64}
+            amount: {type: string}
+        top_ups_before:
+          type: object
+          additionalProperties: false
+          required: [count, amount]
+          properties:
+            count: {type: integer, format: int64}
+            amount: {type: string}
+        office_given: {type: string}
+        office_taken: {type: string}
+        office_actions:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [action, reason, reason_label, count, given, taken]
+            properties:
+              action: {type: string}
+              reason: {type: string}
+              reason_label: {type: string}
+              count: {type: integer, format: int64}
+              given: {type: string}
+              taken: {type: string}
+        wallet_in: {type: string}
+        wallet_out: {type: string}
+        wallets_now:
+          type: object
+          additionalProperties: false
+          required: [in_wallets, held, owing]
+          properties:
+            in_wallets: {type: string}
+            held: {type: string}
+            owing: {$ref: "#/components/schemas/CPOAnalyticsOwing"}
+        gst_by_month:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [month, invoices, total, taxable, gst, late_extra_gst, debit_notes, debit_note_total, debit_note_taxable, debit_note_gst]
+            properties:
+              month: {type: string}
+              invoices: {type: integer, format: int64}
+              total: {type: string}
+              taxable: {type: string}
+              gst: {type: string}
+              late_extra_gst: {type: string}
+              debit_notes: {type: integer, format: int64}
+              debit_note_total: {type: string}
+              debit_note_taxable: {type: string}
+              debit_note_gst: {type: string}
+        gst_invoiced: {type: string}
+        late_extra_gst: {type: string}
+        bills_without_invoice: {type: integer, format: int64}
+
+    CPOAnalyticsVanBookings:
+      type: object
+      additionalProperties: false
+      required: [asked, accepted_by_driver, accepted_percent, completed, cancelled_by_customer, cancelled_by_office, no_show, no_van, could_not_charge, open]
+      properties:
+        asked: {type: integer, format: int64}
+        accepted_by_driver: {type: integer, format: int64}
+        accepted_percent: {type: string, nullable: true}
+        completed: {type: integer, format: int64}
+        cancelled_by_customer: {type: integer, format: int64}
+        cancelled_by_office: {type: integer, format: int64}
+        no_show: {type: integer, format: int64}
+        no_van: {type: integer, format: int64}
+        could_not_charge: {type: integer, format: int64}
+        open: {type: integer, format: int64}
+
+    CPOAnalyticsVanOffers:
+      type: object
+      additionalProperties: false
+      required: [accepted, declined, missed, withdrawn]
+      properties:
+        accepted: {type: integer, format: int64}
+        declined: {type: integer, format: int64}
+        missed: {type: integer, format: int64}
+        withdrawn: {type: integer, format: int64}
+
     CPOAnalyticsVanService:
       type: object
-      additionalProperties: true
+      additionalProperties: false
+      required: [period, previous, bookings, bookings_before, trips, booking_money, spot_money, offers, duty_hours, charging_hours, charging_percent, drivers]
+      properties:
+        period: {$ref: "#/components/schemas/CPOAnalyticsPeriod"}
+        previous: {$ref: "#/components/schemas/CPOAnalyticsPeriod"}
+        bookings: {$ref: "#/components/schemas/CPOAnalyticsVanBookings"}
+        bookings_before: {$ref: "#/components/schemas/CPOAnalyticsVanBookings"}
+        trips:
+          type: object
+          additionalProperties: false
+          required: [trips, arrived, average_arrival_minutes, average_drive_minutes, km, km_trips]
+          properties:
+            trips: {type: integer, format: int64}
+            arrived: {type: integer, format: int64}
+            average_arrival_minutes: {type: string, nullable: true}
+            average_drive_minutes: {type: string, nullable: true}
+            km: {type: string}
+            km_trips: {type: integer, format: int64}
+        booking_money: {$ref: "#/components/schemas/CPOAnalyticsMoneyBreakdown"}
+        spot_money: {$ref: "#/components/schemas/CPOAnalyticsMoneyBreakdown"}
+        offers: {$ref: "#/components/schemas/CPOAnalyticsVanOffers"}
+        duty_hours: {type: string}
+        charging_hours: {type: string}
+        charging_percent: {type: string, nullable: true}
+        drivers:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [driver_id, name, duty_hours, charging_hours, charging_percent, offers]
+            properties:
+              driver_id: {type: string, format: uuid, nullable: true}
+              name: {type: string, nullable: true}
+              duty_hours: {type: string}
+              charging_hours: {type: string}
+              charging_percent: {type: string, nullable: true}
+              offers: {$ref: "#/components/schemas/CPOAnalyticsVanOffers"}
 
     CoWRoamingOfficePerson:
       type: object

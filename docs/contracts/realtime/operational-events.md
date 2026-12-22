@@ -140,6 +140,8 @@ Current event types:
 | `customer.wallet_adjusted` | `WALLET_ADJUSTMENT` | the wallet's customer: the operator's office added money or corrected the balance (`wallet_adjustment_id`, `wallet_transaction_id`, `kind`, `direction`, `reason_label`); no amount and no staff note: read the wallet for the money. Also saved to the inbox |
 | `customer.account_unblocked` | `CUSTOMER` | the customer: the operator unblocked the account. Also saved to the inbox |
 | `customer.charge_not_started` | `CHARGING_START` | the customer: a start they asked for ended without a charge and its held money is free (`start_intent_id`, `charger_id`, `connector_id`, `reason`: `start_refused`, `start_accepted_not_begun`, `start_no_answer`, `start_not_sent` or `confirmed_absent`). Also saved to the inbox. Not sent for a start under a van booking |
+| `customer.extra_charged` | `CHARGING_SESSION` | the customer: more was taken for a billed charge, because the charger sent its final reading late (`session_id`, `wallet_transaction_id`); no amount: read the session's `debit_notes`, there within about a minute. Also saved to the inbox |
+| `cow.booking_extra_charged` | `COW_BOOKING` | the booking's customer: the same for a van booking (`booking_id`, `status`, `version`); read `bill.debit_notes`. Also saved to the inbox |
 
 On the Driver stream, a Driver message meant as a push message
 (`driver.duty_ended`, `driver.duty_ending_soon`, `driver.account_*`,
@@ -155,7 +157,8 @@ short English title and line. Nothing extra is stored: replay from
 for `cow.booking_accepted`, `cow.booking_declined`,
 `cow.booking_driver_cancelled`, `cow.booking_charging_changed`,
 `cow.booking_office_cancelled`, `customer.wallet_adjusted`,
-`customer.account_unblocked` and `customer.charge_not_started`. Office streams never carry `push` frames.
+`customer.account_unblocked`, `customer.charge_not_started`,
+`customer.extra_charged` and `cow.booking_extra_charged`. Office streams never carry `push` frames.
 
 Every Driver-scoped CoW record's `data` carries `driver_id` (and `unit_id`
 for Unit records), because the Driver scope itself is not serialized.

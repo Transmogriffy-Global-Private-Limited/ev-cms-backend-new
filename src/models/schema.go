@@ -423,6 +423,24 @@ type ChargingSession struct {
 	StopIgnoredAt *time.Time `gorm:"type:timestamptz" json:"stop_ignored_at,omitempty"`
 	// MeterChangedAt is the CMS clock of the last meter reading that rose.
 	MeterChangedAt *time.Time `gorm:"type:timestamptz" json:"meter_changed_at,omitempty"`
+	// Believable*: the newest reading the charger could physically have
+	// delivered by then (rule 19).
+	BelievableMeterWh *int64     `gorm:"type:bigint" json:"-"`
+	BelievableMeterAt *time.Time `gorm:"type:timestamptz" json:"-"`
+	// Reported* and BillLimited* are set together when the charger reported
+	// an impossible reading: MeterStopWh, EndTime, TotalKWh and TotalAmount
+	// then hold what was billed, Reported* what the charger said (rule 19).
+	ReportedMeterStopWh *int64     `gorm:"type:bigint" json:"-"`
+	ReportedEndTime     *time.Time `gorm:"type:timestamptz" json:"-"`
+	BillLimitedReason   *string    `gorm:"type:varchar(32)" json:"-"`
+	BillLimitedAt       *time.Time `gorm:"type:timestamptz" json:"-"`
+	// CloseRequest* remember a staff close our charger link could not answer
+	// (rule 21); CloseRequestDroppedAt is set when the charger was still
+	// charging once the link was back.
+	CloseRequestedAt      *time.Time `gorm:"type:timestamptz" json:"-"`
+	CloseRequestedBy      *uuid.UUID `gorm:"type:uuid" json:"-"`
+	CloseRequestReason    *string    `gorm:"type:varchar(200)" json:"-"`
+	CloseRequestDroppedAt *time.Time `gorm:"type:timestamptz" json:"-"`
 	// RoamingBookingID is the CoW ROAMING booking that owns the session
 	// (ADR 0018 rule 18); NULL for hub and FIXED sessions. Never serialized.
 	RoamingBookingID *uuid.UUID `gorm:"type:uuid" json:"-"`

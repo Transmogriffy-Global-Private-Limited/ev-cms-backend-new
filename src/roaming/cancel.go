@@ -2,6 +2,7 @@ package roaming
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"time"
@@ -245,20 +246,27 @@ func (service *Service) sweepPendingBills(ctx context.Context, database *gorm.DB
 		return 0, fmt.Errorf("load pending bills: %w", err)
 	}
 	changed := 0
+	var failures []error
 	for _, row := range due {
 		booking, ok, err := loadBooking(database, row.CPOID, row.ID, false)
-		if err != nil || !ok {
-			return changed, err
+		if err != nil {
+			failures = append(failures, fmt.Errorf("pending bill of booking %s: %w", row.ID, err))
+			continue
+		}
+		if !ok {
+			continue
 		}
 		van, ok, err := servedVan(database, booking)
 		if err != nil {
-			return changed, err
+			failures = append(failures, fmt.Errorf("pending bill of booking %s: %w", row.ID, err))
+			continue
 		}
 		var route *routeAnswer
 		if ok {
 			answer, err := service.drivenMeters(ctx, database, van, booking.ClosedAt)
 			if err != nil {
-				return changed, err
+				failures = append(failures, fmt.Errorf("pending bill of booking %s: %w", row.ID, err))
+				continue
 			}
 			route = &answer
 		}
@@ -324,8 +332,9 @@ func (service *Service) sweepPendingBills(ctx context.Context, database *gorm.DB
 			return service.tellCustomer(tx, booking, eventType)
 		})
 		if err != nil {
-			return changed, err
+			failures = append(failures, fmt.Errorf("pending bill of booking %s: %w", row.ID, err))
+			continue
 		}
 	}
-	return changed, nil
+	return changed, errors.Join(failures...)
 }

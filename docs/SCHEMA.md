@@ -294,6 +294,24 @@ Migration files:
   `connector_status_history`, dated when `000107` was applied, for each
   charger and connector that has not changed since. The down migration drops
   the indexes and keeps the rows.
+- Migration `000112` adds to `charging_sessions` the last believable meter
+  reading (`believable_meter_wh`, `believable_meter_at`), what the charger
+  reported when a bill was limited to a safe reading
+  (`reported_meter_stop_wh`, `reported_end_time`, `bill_limited_reason`
+  `IMPOSSIBLE_READING`, `bill_limited_at`) and a remembered staff close
+  (`close_requested_at`, `close_requested_by`, `close_request_reason`,
+  `close_request_dropped_at`), with CHECKs that each group goes together and
+  partial indexes for the limited bills and the open requests. Running
+  charges start from their latest reading. The down migration refuses once a
+  bill was limited.
+- Migration `000113` adds GST debit notes: `debit_notes` (one per late wallet
+  debit, unique `wallet_transaction_id`; exactly one of `session_invoice_id`
+  and `booking_invoice_id`; number `DN/<year>/<serial>`, taxable + gst =
+  total; immutable `snapshot`; the same generation states and READY checks as
+  invoices), `debit_note_deliveries` (one email per note, same states as
+  `invoice_deliveries`) and `debit_note_number_sequences` (own series per CPO
+  and financial year; `invoice_number_sequences` is untouched). The down
+  migration refuses once a note was issued.
 
 ## Migration Behavior
 

@@ -3,6 +3,7 @@ package roaming
 import (
 	"context"
 	"crypto/subtle"
+	"errors"
 	"fmt"
 	"net/http"
 	"regexp"
@@ -184,7 +185,8 @@ func (session bookingSession) deliveredWh() int64 {
 }
 
 // plausibleWh caps a charge at what its charger could deliver: max power x
-// hours x 1.10 (rule 19's meter check). No cap when the power is unknown.
+// hours x 1.10 (rule 19's meter check). The connector's rating stands in for a
+// charger with none on record; no cap when neither is known.
 func (session bookingSession) plausibleWh() int64 {
 	wh := session.deliveredWh()
 	if session.MaxPowerKW <= 0 || session.EndTime == nil {
@@ -216,8 +218,9 @@ func (facts chargeFacts) busy() bool    { return facts.startInFlight || facts.ru
 func loadChargeFacts(tx *gorm.DB, booking bookingRow) (chargeFacts, error) {
 	facts := chargeFacts{}
 	if err := tx.Raw(`SELECT s.id, s.charger_id, s.status, s.start_time, s.end_time, s.meter_start_wh, s.meter_stop_wh, s.latest_meter_wh,
-            s.late_meter_stop_wh, s.late_status, s.closed_by, s.requested_stop_initiator, s.ocpp_stop_reason, COALESCE(c.max_power_kw, 0) AS max_power_kw
+            s.late_meter_stop_wh, s.late_status, s.closed_by, s.requested_stop_initiator, s.ocpp_stop_reason, COALESCE(NULLIF(c.max_power_kw, 0), n.connector_total_capacity, 0) AS max_power_kw
         FROM charging_sessions s LEFT JOIN chargers c ON c.id = s.charger_id AND c.cpo_id = s.cpo_id
+        LEFT JOIN connectors n ON n.id = s.connector_id AND n.cpo_id = s.cpo_id
         WHERE s.cpo_id = ? AND s.roaming_booking_id = ? ORDER BY s.start_time, s.id`, booking.CPOID, booking.ID).Scan(&facts.sessions).Error; err != nil {
 		return facts, fmt.Errorf("load booking charges: %w", err)
 	}
@@ -789,6 +792,7 @@ func (service *Service) sweepCharging(database *gorm.DB, now time.Time) (int, er
 		return 0, fmt.Errorf("load charging bookings: %w", err)
 	}
 	changed := 0
+	var failures []error
 	for _, row := range due {
 		done := false
 		err := database.Transaction(func(tx *gorm.DB) error {
@@ -807,13 +811,14 @@ func (service *Service) sweepCharging(database *gorm.DB, now time.Time) (int, er
 			return err
 		})
 		if err != nil {
-			return changed, err
+			failures = append(failures, fmt.Errorf("charging booking %s: %w", row.ID, err))
+			continue
 		}
 		if done {
 			changed++
 		}
 	}
-	return changed, nil
+	return changed, errors.Join(failures...)
 }
 
 // endKind is how the last charge ended.
@@ -974,6 +979,7 @@ func (service *Service) sweepStowed(database *gorm.DB, now time.Time) (int, erro
 		return 0, fmt.Errorf("load vans not stowed: %w", err)
 	}
 	freed := 0
+	var failures []error
 	for _, row := range rows {
 		err := database.Transaction(func(tx *gorm.DB) error {
 			if err := lockCPO(tx, row.CPOID); err != nil {
@@ -997,10 +1003,10 @@ func (service *Service) sweepStowed(database *gorm.DB, now time.Time) (int, erro
 			return service.tellOffice(tx, booking, notify.OfficeBookingProblem)
 		})
 		if err != nil {
-			return freed, err
+			failures = append(failures, fmt.Errorf("stow booking %s: %w", row.BookingID, err))
 		}
 	}
-	return freed, nil
+	return freed, errors.Join(failures...)
 }
 
 // sweepMovedEarly flags, once, a van seen farther than the arrival geofence
@@ -1020,6 +1026,7 @@ func (service *Service) sweepMovedEarly(database *gorm.DB, now time.Time) (int, 
 		return 0, fmt.Errorf("load vans at the door: %w", err)
 	}
 	flagged := 0
+	var failures []error
 	for _, row := range rows {
 		err := database.Transaction(func(tx *gorm.DB) error {
 			if err := lockCPO(tx, row.CPOID); err != nil {
@@ -1058,10 +1065,10 @@ func (service *Service) sweepMovedEarly(database *gorm.DB, now time.Time) (int, 
 			return service.tellOffice(tx, booking, notify.OfficeVanMovedEarly)
 		})
 		if err != nil {
-			return flagged, err
+			failures = append(failures, fmt.Errorf("moved-early check of booking %s: %w", row.BookingID, err))
 		}
 	}
-	return flagged, nil
+	return flagged, errors.Join(failures...)
 }
 
 // sweepLateExtras bills a charger reading that arrived after the booking
@@ -1083,6 +1090,7 @@ func (service *Service) sweepLateExtras(database *gorm.DB, now time.Time) (int, 
 		return 0, fmt.Errorf("load late readings: %w", err)
 	}
 	billed := 0
+	var failures []error
 	for _, row := range rows {
 		err := database.Transaction(func(tx *gorm.DB) error {
 			if err := lockCPO(tx, row.CPOID); err != nil {
@@ -1144,6 +1152,9 @@ func (service *Service) sweepLateExtras(database *gorm.DB, now time.Time) (int, 
 					return fmt.Errorf("lower wallet balance: %w", err)
 				}
 				status = "BILLED"
+				if err := service.tellCustomer(tx, booking, notify.CustomerBookingExtraCharged); err != nil {
+					return err
+				}
 			} else {
 				extra = decimal.Zero
 			}
@@ -1155,8 +1166,8 @@ func (service *Service) sweepLateExtras(database *gorm.DB, now time.Time) (int, 
 			return service.tellCustomer(tx, booking, notify.CustomerBookingChanged)
 		})
 		if err != nil {
-			return billed, err
+			failures = append(failures, fmt.Errorf("late reading of booking %s: %w", row.BookingID, err))
 		}
 	}
-	return billed, nil
+	return billed, errors.Join(failures...)
 }
