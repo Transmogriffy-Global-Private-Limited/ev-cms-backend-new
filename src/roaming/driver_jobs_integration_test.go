@@ -3,6 +3,7 @@ package roaming
 import (
 	"encoding/json"
 	"net/http"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -97,8 +98,13 @@ func TestDriverPastJobsPostgres(t *testing.T) {
 	// Nothing about money or the customer in the reply.
 	raw, err := json.Marshal(jobs)
 	f.must(err)
-	for _, banned := range []string{"customer_", "phone", "email", "address", "amount", "total", "price", "fee", "code", first.principal.CustomerID.String()} {
-		if strings.Contains(string(raw), banned) {
+	if strings.Contains(string(raw), first.principal.CustomerID.String()) {
+		t.Fatalf("past jobs reply carries the customer's id: %s", raw)
+	}
+	// IDs are left out of the word search: they are random hex, so one can spell "fee".
+	words := regexp.MustCompile(`[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}`).ReplaceAllString(string(raw), "id")
+	for _, banned := range []string{"customer_", "phone", "email", "address", "amount", "total", "price", "fee", "code"} {
+		if strings.Contains(words, banned) {
 			t.Fatalf("past jobs reply carries %q: %s", banned, raw)
 		}
 	}
