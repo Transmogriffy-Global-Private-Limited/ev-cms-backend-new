@@ -1040,7 +1040,11 @@ func (service *Service) ReconcileCompletedSettlements(ctx context.Context, limit
 	if err := service.database.WithContext(ctx).Model(&models.ChargingSession{}).Where("status = ? AND settlement_status = ?", constants.SessionStatusReconciliationRequired, "RECONCILIATION_REQUIRED").Order("updated_at ASC").Limit(limit).Pluck("id", &ids).Error; err != nil {
 		return err
 	}
+	var failures []error
 	for _, id := range ids {
+		if ctx.Err() != nil {
+			return errors.Join(append(failures, ctx.Err())...)
+		}
 		if err := service.database.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 			var session models.ChargingSession
 			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&session, "id = ?", id).Error; err != nil {
@@ -1051,10 +1055,18 @@ func (service *Service) ReconcileCompletedSettlements(ctx context.Context, limit
 			}
 			return service.settleCompletedSession(tx, &session)
 		}); err != nil {
-			return fmt.Errorf("reconcile completed session %s: %w", id, err)
+			// One broken session must not keep the others unbilled. It also goes
+			// to the back of the queue, so a full batch of broken sessions
+			// cannot hide the healthy ones behind it.
+			failures = append(failures, fmt.Errorf("reconcile completed session %s: %w", id, err))
+			if err := service.database.WithContext(ctx).Model(&models.ChargingSession{}).
+				Where("id = ? AND status = ? AND settlement_status = ?", id, constants.SessionStatusReconciliationRequired, "RECONCILIATION_REQUIRED").
+				UpdateColumn("updated_at", time.Now().UTC()).Error; err != nil {
+				failures = append(failures, fmt.Errorf("requeue completed session %s: %w", id, err))
+			}
 		}
 	}
-	return nil
+	return errors.Join(failures...)
 }
 
 func chargingAmount(tariff, tax models.JSONB, consumedWh int64, startedAt, stoppedAt time.Time) (decimal.Decimal, error) {

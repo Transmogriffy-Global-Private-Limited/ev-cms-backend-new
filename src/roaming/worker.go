@@ -2,6 +2,7 @@ package roaming
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"time"
@@ -64,35 +65,33 @@ func (service *Service) Sweep(ctx context.Context) (int, error) {
 		now, sweepBatch).Scan(&due).Error; err != nil {
 		return 0, fmt.Errorf("load due bookings: %w", err)
 	}
+	// Errors are collected: one broken booking must not stop the bookings and
+	// the steps after it on every pass.
+	var failures []error
 	for _, row := range due {
 		done, err := service.sweepDue(database, row, now)
 		if err != nil {
-			return changed, err
+			failures = append(failures, fmt.Errorf("due booking %s: %w", row.ID, err))
+			continue
 		}
 		if done {
 			changed++
 		}
 	}
 	released, err := service.sweepOffShift(database, now)
-	if err != nil {
-		return changed + released, err
-	}
+	failures = append(failures, err)
 	billed, err := service.sweepPendingBills(ctx, database, now)
+	failures = append(failures, err)
 	changed += released + billed
-	if err != nil {
-		return changed, err
-	}
 	// Charging under a booking (3b Stop B).
 	for _, sweep := range []func(*gorm.DB, time.Time) (int, error){
 		service.sweepCharging, service.sweepStowed, service.sweepMovedEarly, service.sweepLateExtras,
 	} {
 		done, err := sweep(database, now)
 		changed += done
-		if err != nil {
-			return changed, err
-		}
+		failures = append(failures, err)
 	}
-	return changed, nil
+	return changed, errors.Join(failures...)
 }
 
 func (service *Service) sweepDue(database *gorm.DB, row dueBooking, now time.Time) (bool, error) {
@@ -181,17 +180,20 @@ func (service *Service) sweepOffShift(database *gorm.DB, now time.Time) (int, er
 	for _, row := range rows {
 		byCPO[row.CPOID] = append(byCPO[row.CPOID], row.DriverID)
 	}
+	var failures []error
 	onShift := map[uuid.UUID]map[uuid.UUID]bool{}
 	for cpoID, drivers := range byCPO {
 		shift, err := cowfleet.DriversOnShift(database, cpoID, drivers, now)
 		if err != nil {
-			return 0, err
+			failures = append(failures, fmt.Errorf("drivers on shift of CPO %s: %w", cpoID, err))
+			continue
 		}
 		onShift[cpoID] = shift
 	}
 	released := 0
 	for _, row := range rows {
-		if onShift[row.CPOID][row.DriverID] {
+		// A CPO whose shifts could not be read is left alone this pass.
+		if shift, known := onShift[row.CPOID]; !known || shift[row.DriverID] {
 			continue
 		}
 		err := database.Transaction(func(tx *gorm.DB) error {
@@ -214,8 +216,8 @@ func (service *Service) sweepOffShift(database *gorm.DB, now time.Time) (int, er
 			return service.releaseAccepted(tx, &booking, vans[0], OutcomeDriverOffShift, now)
 		})
 		if err != nil {
-			return released, err
+			failures = append(failures, fmt.Errorf("off-shift booking %s: %w", row.BookingID, err))
 		}
 	}
-	return released, nil
+	return released, errors.Join(failures...)
 }

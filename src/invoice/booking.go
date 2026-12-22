@@ -155,15 +155,16 @@ func (service *Service) ReconcileBookings(ctx context.Context, limit int) error 
 	if limit < 1 {
 		limit = 20
 	}
-	var ids []uuid.UUID
-	if err := service.database.WithContext(ctx).Raw(`SELECT b.id FROM cow_roaming_bookings b
+	var billed []discoveredRow
+	if err := service.database.WithContext(ctx).Raw(`SELECT b.id, COALESCE(b.billed_at, b.created_at) AS at FROM cow_roaming_bookings b
         WHERE b.bill_status = 'BILLED'
           AND NOT EXISTS (SELECT 1 FROM cow_roaming_booking_invoices i WHERE i.cpo_id = b.cpo_id AND i.booking_id = b.id)
-        ORDER BY b.billed_at, b.id LIMIT ?`, limit).Scan(&ids).Error; err != nil {
+          AND (COALESCE(b.billed_at, b.created_at), b.id) > (?, ?)
+        ORDER BY COALESCE(b.billed_at, b.created_at), b.id LIMIT ?`, service.bookingCursor.at, service.bookingCursor.id, limit).Scan(&billed).Error; err != nil {
 		return fmt.Errorf("discover billed bookings: %w", err)
 	}
 	var failures []error
-	for _, id := range ids {
+	for _, id := range service.bookingCursor.next(billed, limit) {
 		if err := service.EnsureBookingInvoice(ctx, id); err != nil {
 			failures = append(failures, fmt.Errorf("issue booking %s: %w", id, err))
 		}
