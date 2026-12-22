@@ -55,7 +55,7 @@ func TestAnalyticsReadsBookingMoneyPostgres(t *testing.T) {
 	if _, err := service.CancelBooking(bg, customer.principal, onWay.ID, CancelRequest{Version: view.Version, AcceptFee: &view.CancelFee}); err != nil {
 		t.Fatal(err)
 	}
-	c.add(10 * time.Minute)
+	c.add(time.Second)
 	sweep(t, service)
 
 	to := time.Now().UTC().Add(48 * time.Hour)
@@ -72,6 +72,47 @@ func TestAnalyticsReadsBookingMoneyPostgres(t *testing.T) {
 		got.LateExtraGST.StringFixed(2) != "7.20" || got.Charges != 1 || got.KWh.StringFixed(1) != "3.0" {
 		t.Errorf("parts = %+v", got)
 	}
+
+	// The van view of the same bookings, with a declined offer and an open
+	// booking added.
+	declined, _, err := service.CreateBooking(bg, customer.principal, uuid.NewString(), BookingRequest{SearchID: search(t, service, customer, nil).SearchID, UnitIDs: []uuid.UUID{van.unitID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.DeclineOffer(bg, driver, declined.Offers[0].OfferID, DeclineRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	f.exec(`UPDATE cow_driver_duty_sessions SET started_at = now() - interval '4 hours', max_end_at = now() + interval '4 hours' WHERE driver_id = ?`, van.driverID)
+	analytics := cpoanalytics.NewService(f.database)
+	yesterday, tomorrow := time.Now().In(cpoanalytics.India).AddDate(0, 0, -1), time.Now().In(cpoanalytics.India).AddDate(0, 0, 1)
+	days := cpoanalytics.Query{From: yesterday.Format("2006-01-02"), To: tomorrow.Format("2006-01-02")}
+	vans, err := analytics.VanService(bg, f.owner, days)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := vans.Bookings
+	if b.Asked != 3 || b.Accepted != 2 || b.Completed != 1 || b.CancelledByCustomer != 1 || b.Open != 1 || b.NoShow+b.NoVan+b.CouldNotCharge+b.CancelledByOffice != 0 || *b.AcceptedPercent != "66.7" {
+		t.Errorf("van bookings = %+v", b)
+	}
+	if vans.Trips.Trips != 2 || vans.Trips.Arrived != 1 || vans.Trips.KMTrips > vans.Trips.Trips {
+		t.Errorf("van trips = %+v", vans.Trips)
+	}
+	if vans.Money.VisitFees != "100.00" || vans.Money.Total != got.Total.StringFixed(2) || vans.SpotMoney.Total != "0.00" {
+		t.Errorf("van money = %+v %+v", vans.Money, vans.SpotMoney)
+	}
+	if len(vans.Drivers) != 1 || vans.Offers != (cpoanalytics.VanOffers{Accepted: 2, Declined: 1}) || vans.DutyHours != "4.0" || vans.ChargingHours != "1.0" || *vans.ChargingPercent != "25.0" ||
+		*vans.Drivers[0].Name != "Ravi Kumar" {
+		t.Errorf("van drivers = %+v, offers %+v, duty %s charging %s", vans.Drivers, vans.Offers, vans.DutyHours, vans.ChargingHours)
+	}
+	f.exec(`UPDATE cpo_module_entitlements SET enabled = false WHERE cpo_id = ?`, f.cpo.ID)
+	if _, err := analytics.VanService(bg, f.owner, days); err == nil {
+		t.Error("the van view opened with the module off")
+	}
+	// Past van money still counts everywhere else.
+	if whole, err := analytics.Overview(bg, f.owner, days); err != nil || whole.Current.Money.Total != got.Total.StringFixed(2) {
+		t.Errorf("overview with the module off = %+v, %v", whole.Current.Money, err)
+	}
+	f.exec(`UPDATE cpo_module_entitlements SET enabled = true WHERE cpo_id = ?`, f.cpo.ID)
 
 	// Add a charge at a van parked at a spot and one at a hub, 118 each. The
 	// lists filter by place exactly as they tag, and the older totals agree.

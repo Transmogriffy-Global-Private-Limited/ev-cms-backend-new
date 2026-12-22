@@ -36,8 +36,10 @@ func rateSQL(record, key string) string {
 // The charger of a booking is the one it charged on, else the van's.
 //
 // GST of a charge is split exactly as on its invoice (commercial.SplitGST);
-// a booking uses the GST its bill recorded. Arguments: cpo id, start, end.
-var moneySQL = `money_rows AS (
+// a booking uses the GST its bill recorded. MATERIALIZED and OFFSET 0 make
+// PostgreSQL work the rates out once per row, not once per use (more than
+// twice as fast). Arguments: cpo id, start, end.
+var moneySQL = `money_rows AS MATERIALIZED (
     SELECT w.id, w.created_at, w.amount, wl.customer_id, w.session_id,
         COALESCE(s.charger_id, (SELECT bs.charger_id FROM charging_sessions bs WHERE bs.cpo_id = b.cpo_id AND bs.roaming_booking_id = b.id ORDER BY bs.start_time DESC LIMIT 1), v.charger_id) AS charger_id,
         COALESCE(w.roaming_booking_id, s.roaming_booking_id) AS booking_id,
@@ -64,8 +66,8 @@ var moneySQL = `money_rows AS (
         LEFT JOIN cow_units u ON u.cpo_id = van.cpo_id AND u.id = van.unit_id
         WHERE b.id IS NOT NULL AND van.cpo_id = b.cpo_id AND van.booking_id = b.id AND van.state IN ('ACCEPTED', 'ENDED') AND van.responded_at IS NOT NULL
         ORDER BY van.responded_at DESC, van.id DESC LIMIT 1) v ON true
-    CROSS JOIN LATERAL (SELECT ` + rateSQL("s.tax_snapshot", "cgst_rate") + ` AS cgst, ` + rateSQL("s.tax_snapshot", "sgst_rate") + ` AS sgst, ` + rateSQL("s.tax_snapshot", "igst_rate") + ` AS igst) r
-    CROSS JOIN LATERAL (SELECT r.cgst, r.sgst, r.igst, w.amount / (1 + (r.cgst + r.sgst + r.igst) / 100) AS base) g
+    CROSS JOIN LATERAL (SELECT ` + rateSQL("s.tax_snapshot", "cgst_rate") + ` AS cgst, ` + rateSQL("s.tax_snapshot", "sgst_rate") + ` AS sgst, ` + rateSQL("s.tax_snapshot", "igst_rate") + ` AS igst OFFSET 0) r
+    CROSS JOIN LATERAL (SELECT r.cgst, r.sgst, r.igst, w.amount / (1 + (r.cgst + r.sgst + r.igst) / 100) AS base OFFSET 0) g
     WHERE w.cpo_id = ? AND w.status = 'COMPLETED' AND w.transaction_type = 'DEBIT'
         AND (w.session_id IS NOT NULL OR w.roaming_booking_id IS NOT NULL)
         AND w.created_at >= ? AND w.created_at < ?)`

@@ -39,6 +39,8 @@ type viewer struct {
 	cpoID uuid.UUID
 	// names: also holds customers.read, so customer names may be shown.
 	names bool
+	// drivers: also holds cow.drivers.read, so Driver names may be shown.
+	drivers bool
 }
 
 func (service *Service) authorize(ctx context.Context, principal auth.Principal) (viewer, error) {
@@ -52,7 +54,8 @@ func (service *Service) authorize(ctx context.Context, principal auth.Principal)
 	if !allowed {
 		return viewer{}, errForbidden
 	}
-	return viewer{cpoID: *principal.CPOID, names: slices.Contains(access.Effective, cpopermissions.CustomersRead)}, nil
+	return viewer{cpoID: *principal.CPOID, names: slices.Contains(access.Effective, cpopermissions.CustomersRead),
+		drivers: slices.Contains(access.Effective, cpopermissions.CowDriversRead)}, nil
 }
 
 func money(value decimal.Decimal) string { return value.StringFixed(2) }
