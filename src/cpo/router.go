@@ -616,6 +616,7 @@ func RegisterCPORoutes(
 	sessionsClose.POST("/charging-sessions/:session_id/close", handler.closeChargingSession)
 	sessionsRead.GET("/charging-sessions/:session_id/invoice", handler.downloadInvoice)
 	sessionsRead.GET("/charging-sessions/:session_id/debit-notes/:debit_note_id", handler.downloadDebitNote)
+	sessionsRead.GET("/charging-sessions/:session_id/credit-notes/:credit_note_id", handler.downloadCreditNote)
 	sessionDeliveryManage.POST("/charging-sessions/:session_id/invoice/delivery-recovery", handler.recoverInvoiceDelivery)
 	tracesRead.GET("/charging-sessions/:session_id/trace", handler.getChargingSessionTrace)
 	tracesRead.GET("/charging-traces/:trace_id", handler.getChargingTrace)
@@ -1070,14 +1071,36 @@ func (handler *Handler) downloadInvoice(ctx *gin.Context) {
 }
 
 func (handler *Handler) downloadDebitNote(ctx *gin.Context) {
+	handler.downloadNote(ctx, "debit_note_id", "invalid_debit_note_id", "The debit note ID is invalid.",
+		"debit_note_not_found", "The debit note was not found.",
+		"debit_note_pending", "The debit note is still being prepared. Try again in a minute.",
+		"debit_note_unavailable", "The debit note file is not available. Contact platform support.",
+		handler.service.invoices.OpenDebitNote,
+	)
+}
+
+func (handler *Handler) downloadCreditNote(ctx *gin.Context) {
+	handler.downloadNote(ctx, "credit_note_id", "invalid_credit_note_id", "The credit note ID is invalid.",
+		"credit_note_not_found", "The credit note was not found.",
+		"credit_note_pending", "The credit note is still being prepared. Try again in a minute.",
+		"credit_note_unavailable", "The credit note file is not available. Contact platform support.",
+		handler.service.invoices.OpenCreditNote,
+	)
+}
+
+func (handler *Handler) downloadNote(
+	ctx *gin.Context,
+	param, invalidCode, invalidMsg, notFoundCode, notFoundMsg, pendingCode, pendingMsg, unavailCode, unavailMsg string,
+	open func(context.Context, uuid.UUID, *uuid.UUID, uuid.UUID, uuid.UUID) (io.ReadSeekCloser, string, time.Time, error),
+) {
 	principal, _ := auth.CurrentPrincipal(ctx)
 	sessionID, ok := parseSessionID(ctx)
 	if !ok {
 		return
 	}
-	noteID, err := uuid.Parse(ctx.Param("debit_note_id"))
+	noteID, err := uuid.Parse(ctx.Param(param))
 	if err != nil || noteID == uuid.Nil {
-		writeError(ctx, &auth.APIError{Status: http.StatusBadRequest, Code: "invalid_debit_note_id", Message: "The debit note ID is invalid."})
+		writeError(ctx, &auth.APIError{Status: http.StatusBadRequest, Code: invalidCode, Message: invalidMsg})
 		return
 	}
 	if handler.service.invoices == nil {
@@ -1088,14 +1111,14 @@ func (handler *Handler) downloadDebitNote(ctx *gin.Context) {
 		writeError(ctx, &auth.APIError{Status: http.StatusForbidden, Code: "forbidden", Message: "CPO context is required."})
 		return
 	}
-	content, name, modTime, err := handler.service.invoices.OpenDebitNote(ctx.Request.Context(), *principal.CPOID, nil, sessionID, noteID)
+	content, name, modTime, err := open(ctx.Request.Context(), *principal.CPOID, nil, sessionID, noteID)
 	switch {
 	case errors.Is(err, os.ErrNotExist):
-		err = &auth.APIError{Status: http.StatusNotFound, Code: "debit_note_not_found", Message: "The debit note was not found."}
+		err = &auth.APIError{Status: http.StatusNotFound, Code: notFoundCode, Message: notFoundMsg}
 	case errors.Is(err, invoice.ErrNotReady):
-		err = &auth.APIError{Status: http.StatusConflict, Code: "debit_note_pending", Message: "The debit note is still being prepared. Try again in a minute."}
+		err = &auth.APIError{Status: http.StatusConflict, Code: pendingCode, Message: pendingMsg}
 	case errors.Is(err, invoice.ErrCorrupt):
-		err = &auth.APIError{Status: http.StatusConflict, Code: "debit_note_unavailable", Message: "The debit note file is not available. Contact platform support."}
+		err = &auth.APIError{Status: http.StatusConflict, Code: unavailCode, Message: unavailMsg}
 	}
 	if err != nil {
 		writeError(ctx, err)

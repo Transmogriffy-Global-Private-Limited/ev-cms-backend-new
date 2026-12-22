@@ -2177,6 +2177,36 @@ paths:
         "500": {$ref: "#/components/responses/InternalError"}
         "503": {description: "`invoice_unavailable`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
 
+  /api/v1/cpo/cow/roaming/bookings/{booking_id}/credit-notes/{credit_note_id}:
+    get:
+      tags: [CPO Operations - CoW Fleet]
+      operationId: downloadCPOCowRoamingBookingCreditNote
+      summary: Download a PDF credit note for a CoW van booking
+      description: "Requires `cow.jobs.read`, an active CPO, and an enabled CoW module grant."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - name: booking_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - name: credit_note_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "200":
+          description: PDF credit note
+          content:
+            application/pdf:
+              schema: {type: string, format: binary}
+        "400": {description: "Invalid booking_id or credit_note_id", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {description: "`credit_note_not_found`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "409": {description: "`credit_note_pending` or `credit_note_unavailable`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {description: "`invoice_unavailable`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+
   /api/v1/cpo/cow/roaming/bookings/{booking_id}:
     get:
       tags: [CPO Operations - CoW Fleet]
@@ -6887,6 +6917,39 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/CPOBusinessForbidden"}
         "500": {$ref: "#/components/responses/InternalError"}
+  /api/v1/cpo/reports/{report}/download:
+    get:
+      tags: [CPO Operations - Account & Notifications]
+      operationId: downloadCPOReport
+      summary: Download a CPO report as CSV
+      description: "Requires `reports.download` (Owner and Admin by default; not `analytics.read`)."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - name: report
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [charging-sessions, wallet-ledger, top-ups, van-bookings, chargers, gst-register, gst-summary, gst-documents]
+        - name: from
+          in: query
+          schema: {type: string, format: date}
+        - name: to
+          in: query
+          schema: {type: string, format: date}
+      responses:
+        "200":
+          description: CSV report
+          content:
+            text/csv:
+              schema: {type: string, format: binary}
+        "400": {description: "`invalid_range`, `range_too_long`, or `report_too_large`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/CPOBusinessForbidden"}
+        "404": {description: "`report_not_found`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {description: "`downloads_busy`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+
   /api/v1/cpo/analytics/overview:
     get:
       tags: [CPO Operations - Account & Notifications]
@@ -10592,6 +10655,36 @@ paths:
         "403": {$ref: "#/components/responses/CPOBusinessForbidden"}
         "404": {description: "`debit_note_not_found`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
         "409": {description: "`debit_note_pending` or `debit_note_unavailable`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {description: "`invoice_unavailable`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+
+  /api/v1/cpo/charging-sessions/{session_id}/credit-notes/{credit_note_id}:
+    get:
+      tags: [CPO Operations - Charging Sessions]
+      operationId: downloadCPOChargingCreditNote
+      summary: Download a PDF credit note for a charging session
+      description: "Requires `charging_sessions.read`."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - name: session_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - name: credit_note_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "200":
+          description: PDF credit note
+          content:
+            application/pdf:
+              schema: {type: string, format: binary}
+        "400": {description: "Invalid session_id or credit_note_id", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/CPOBusinessForbidden"}
+        "404": {description: "`credit_note_not_found`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "409": {description: "`credit_note_pending` or `credit_note_unavailable`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
         "500": {$ref: "#/components/responses/InternalError"}
         "503": {description: "`invoice_unavailable`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
 
@@ -18092,6 +18185,10 @@ components:
           type: array
           description: GST debit notes for money taken after the invoice. Returned on the charge detail only (not on the list) and absent when there are none.
           items: {$ref: "#/components/schemas/DebitNote"}
+        credit_notes:
+          type: array
+          description: GST credit notes for money given back by the office. Returned on the charge detail only (not on the list) and absent when there are none.
+          items: {$ref: "#/components/schemas/CreditNote"}
         reported_meter_stop_wh:
           type: integer
           format: int64

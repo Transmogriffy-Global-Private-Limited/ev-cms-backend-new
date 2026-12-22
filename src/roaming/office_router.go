@@ -1,7 +1,9 @@
 package roaming
 
 import (
+	"context"
 	"errors"
+	"io"
 	"mime"
 	"net/http"
 	"os"
@@ -165,46 +167,25 @@ func RegisterCPORoutes(group *gin.RouterGroup, authService *auth.Service, servic
 	})
 
 	jobsRead.GET("/bookings/:booking_id/debit-notes/:debit_note_id", func(ctx *gin.Context) {
-		principal, ok := requireOfficePrincipal(ctx)
-		if !ok {
-			return
-		}
-		bookingID, ok := officeBookingIDParam(ctx)
-		if !ok {
-			return
-		}
-		noteID, err := uuid.Parse(ctx.Param("debit_note_id"))
-		if err != nil || noteID == uuid.Nil {
-			cowpricing.WriteError(ctx, officeAPIError(http.StatusBadRequest, "invalid_debit_note_id", "The debit note ID is invalid."))
-			return
-		}
-		if service.invoices == nil {
-			cowpricing.WriteError(ctx, officeAPIError(http.StatusServiceUnavailable, "invoice_unavailable", "Invoices are temporarily unavailable."))
-			return
-		}
-		if principal.CPOID == nil {
-			cowpricing.WriteError(ctx, officeAPIError(http.StatusForbidden, "forbidden", "Access denied."))
-			return
-		}
-		content, name, modTime, err := service.invoices.OpenDebitNote(ctx.Request.Context(), *principal.CPOID, nil, bookingID, noteID)
-		switch {
-		case errors.Is(err, os.ErrNotExist):
-			err = officeAPIError(http.StatusNotFound, "debit_note_not_found", "The debit note was not found.")
-		case errors.Is(err, invoice.ErrNotReady):
-			err = officeAPIError(http.StatusConflict, "debit_note_pending", "The debit note is still being prepared. Try again in a minute.")
-		case errors.Is(err, invoice.ErrCorrupt):
-			err = officeAPIError(http.StatusConflict, "debit_note_unavailable", "The debit note file is not available. Contact platform support.")
-		}
-		if err != nil {
-			cowpricing.WriteError(ctx, err)
-			return
-		}
-		defer content.Close()
-		ctx.Header("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": name}))
-		ctx.Header("Content-Type", "application/pdf")
-		ctx.Header("Cache-Control", "no-store")
-		ctx.Header("X-Content-Type-Options", "nosniff")
-		http.ServeContent(ctx.Writer, ctx.Request, name, modTime, content)
+		downloadOfficeNote(ctx, "debit_note_id", "invalid_debit_note_id", "The debit note ID is invalid.",
+			"debit_note_not_found", "The debit note was not found.",
+			"debit_note_pending", "The debit note is still being prepared. Try again in a minute.",
+			"debit_note_unavailable", "The debit note file is not available. Contact platform support.",
+			service.invoices, func(c context.Context, cpoID uuid.UUID, custID *uuid.UUID, ownerID, noteID uuid.UUID) (io.ReadSeekCloser, string, time.Time, error) {
+				return service.invoices.OpenDebitNote(c, cpoID, custID, ownerID, noteID)
+			},
+		)
+	})
+
+	jobsRead.GET("/bookings/:booking_id/credit-notes/:credit_note_id", func(ctx *gin.Context) {
+		downloadOfficeNote(ctx, "credit_note_id", "invalid_credit_note_id", "The credit note ID is invalid.",
+			"credit_note_not_found", "The credit note was not found.",
+			"credit_note_pending", "The credit note is still being prepared. Try again in a minute.",
+			"credit_note_unavailable", "The credit note file is not available. Contact platform support.",
+			service.invoices, func(c context.Context, cpoID uuid.UUID, custID *uuid.UUID, ownerID, noteID uuid.UUID) (io.ReadSeekCloser, string, time.Time, error) {
+				return service.invoices.OpenCreditNote(c, cpoID, custID, ownerID, noteID)
+			},
+		)
 	})
 
 	jobsRead.GET("/bookings/:booking_id/van-choices", func(ctx *gin.Context) {
@@ -341,4 +322,52 @@ func RegisterCPORoutes(group *gin.RouterGroup, authService *auth.Service, servic
 		})
 		respondOffice(ctx, counts, err)
 	})
+}
+
+func downloadOfficeNote(
+	ctx *gin.Context,
+	param, invalidCode, invalidMsg, notFoundCode, notFoundMsg, pendingCode, pendingMsg, unavailCode, unavailMsg string,
+	invoices InvoiceOpener,
+	open func(context.Context, uuid.UUID, *uuid.UUID, uuid.UUID, uuid.UUID) (io.ReadSeekCloser, string, time.Time, error),
+) {
+	principal, ok := requireOfficePrincipal(ctx)
+	if !ok {
+		return
+	}
+	bookingID, ok := officeBookingIDParam(ctx)
+	if !ok {
+		return
+	}
+	noteID, err := uuid.Parse(ctx.Param(param))
+	if err != nil || noteID == uuid.Nil {
+		cowpricing.WriteError(ctx, officeAPIError(http.StatusBadRequest, invalidCode, invalidMsg))
+		return
+	}
+	if invoices == nil {
+		cowpricing.WriteError(ctx, officeAPIError(http.StatusServiceUnavailable, "invoice_unavailable", "Invoices are temporarily unavailable."))
+		return
+	}
+	if principal.CPOID == nil {
+		cowpricing.WriteError(ctx, officeAPIError(http.StatusForbidden, "forbidden", "Access denied."))
+		return
+	}
+	content, name, modTime, err := open(ctx.Request.Context(), *principal.CPOID, nil, bookingID, noteID)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		err = officeAPIError(http.StatusNotFound, notFoundCode, notFoundMsg)
+	case errors.Is(err, invoice.ErrNotReady):
+		err = officeAPIError(http.StatusConflict, pendingCode, pendingMsg)
+	case errors.Is(err, invoice.ErrCorrupt):
+		err = officeAPIError(http.StatusConflict, unavailCode, unavailMsg)
+	}
+	if err != nil {
+		cowpricing.WriteError(ctx, err)
+		return
+	}
+	defer content.Close()
+	ctx.Header("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": name}))
+	ctx.Header("Content-Type", "application/pdf")
+	ctx.Header("Cache-Control", "no-store")
+	ctx.Header("X-Content-Type-Options", "nosniff")
+	http.ServeContent(ctx.Writer, ctx.Request, name, modTime, content)
 }

@@ -191,9 +191,11 @@ func (service *Service) Uptime(ctx context.Context, principal auth.Principal, qu
 
 func loadUptime(database *gorm.DB, cpoID uuid.UUID, period Period, now time.Time) (Uptime, error) {
 	result := Uptime{Period: period, Chargers: []UptimeRow{}, Vans: []UptimeRow{}}
-	if result.CowEnabled, err = cowEnabled(database, who.cpoID); err != nil {
+	cow, err := cowEnabled(database, cpoID)
+	if err != nil {
 		return Uptime{}, err
 	}
+	result.CowEnabled = cow
 	if err := database.Raw(`SELECT applied_at FROM schema_migrations WHERE version = ?`, historyMigration).Row().Scan(&result.RecordedFrom); err != nil {
 		return Uptime{}, fmt.Errorf("read when recording began: %w", err)
 	}

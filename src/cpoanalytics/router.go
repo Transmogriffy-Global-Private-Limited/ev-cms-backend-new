@@ -213,3 +213,27 @@ func RegisterCPORoutes(group *gin.RouterGroup, authService *auth.Service, servic
 		respond(ctx, body, err)
 	})
 }
+
+// RegisterReportRoutes mounts the CPO CSV report download route on group
+// (normally /api/v1/cpo/reports), guarded by reports.download.
+func RegisterReportRoutes(group *gin.RouterGroup, authService *auth.Service, service *Service) {
+	if group == nil || authService == nil || service == nil {
+		return
+	}
+	group.Use(cmsmiddleware.NoStore, authService.Authenticate(), auth.RequireCPOAppID())
+
+	download := group.Group("", auth.RequireCPOPermission(service.database, cpopermissions.ReportsDownload))
+	download.GET("/:report/download", func(ctx *gin.Context) {
+		principal, ok := requirePrincipal(ctx)
+		if !ok {
+			return
+		}
+		var query Query
+		if !bindQuery(ctx, &query) {
+			return
+		}
+		if err := service.ServeDownload(ctx.Writer, ctx.Request, principal, ctx.Param("report"), query); err != nil {
+			writeError(ctx, err)
+		}
+	})
+}

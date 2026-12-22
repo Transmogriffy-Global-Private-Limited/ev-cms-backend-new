@@ -248,6 +248,11 @@ func (service *Service) GetChargingSession(
 			return ChargingSessionView{}, fmt.Errorf("load debit notes: %w", err)
 		}
 		view.DebitNotes = notes[session.ID]
+		creditNotes, err := invoice.ListCreditNotes(service.database.WithContext(ctx), *principal.CPOID, []uuid.UUID{session.ID})
+		if err != nil {
+			return ChargingSessionView{}, fmt.Errorf("load credit notes: %w", err)
+		}
+		view.CreditNotes = creditNotes[session.ID]
 	}
 	views := []ChargingSessionView{view}
 	if err := attachSessionSites(ctx, service.database, *principal.CPOID, views); err != nil {

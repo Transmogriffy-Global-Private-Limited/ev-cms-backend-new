@@ -105,6 +105,7 @@ func TestCPOAnalyticsRoutesWithPostgreSQL(t *testing.T) {
 
 	router := gin.New()
 	RegisterCPORoutes(router.Group("/api/v1/cpo/analytics"), authService, f.service)
+	RegisterReportRoutes(router.Group("/api/v1/cpo/reports"), authService, f.service)
 
 	call := func(path, appID, bearer string) (int, map[string]any) {
 		req := httptest.NewRequest(http.MethodGet, path, nil)
@@ -211,5 +212,28 @@ func TestCPOAnalyticsRoutesWithPostgreSQL(t *testing.T) {
 		if row["customer_id"] != nil || row["name"] != nil {
 			t.Fatalf("expected nil customer_id and name without customers.read, got %v", row)
 		}
+	}
+
+	// 8. Report download: CSV for Owner, 403 for analytics.read without reports.download, 404 unknown report, 400 for 367 days.
+	reqCSV := httptest.NewRequest(http.MethodGet, "/api/v1/cpo/reports/charging-sessions/download?from=2026-12-01&to=2026-12-31", nil)
+	reqCSV.Header.Set("Authorization", "Bearer "+ownerToken)
+	reqCSV.Header.Set("X-CPO-App-ID", app)
+	recCSV := httptest.NewRecorder()
+	router.ServeHTTP(recCSV, reqCSV)
+	if recCSV.Code != http.StatusOK || !strings.HasPrefix(recCSV.Header().Get("Content-Type"), "text/csv") {
+		t.Fatalf("owner GET report = %d %q, want 200 text/csv", recCSV.Code, recCSV.Header().Get("Content-Type"))
+	}
+
+	noReportsStaff := f.staff(constants.CPORoleOperator)
+	f.deny(noReportsStaff, cpopermissions.ReportsDownload)
+	noReportsToken := issueToken(noReportsStaff)
+	if code, body := call("/api/v1/cpo/reports/charging-sessions/download", app, noReportsToken); code != http.StatusForbidden || errorCode(body) != "forbidden" {
+		t.Fatalf("no reports.download GET report = %d %v, want 403 forbidden", code, body)
+	}
+	if code, body := call("/api/v1/cpo/reports/nope/download", app, ownerToken); code != http.StatusNotFound || errorCode(body) != "report_not_found" {
+		t.Fatalf("unknown report GET = %d %v, want 404 report_not_found", code, body)
+	}
+	if code, body := call("/api/v1/cpo/reports/charging-sessions/download?from=2025-01-01&to=2026-01-03", app, ownerToken); code != http.StatusBadRequest || errorCode(body) != "range_too_long" {
+		t.Fatalf("367 days GET report = %d %v, want 400 range_too_long", code, body)
 	}
 }

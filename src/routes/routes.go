@@ -249,4 +249,5 @@ func RegisterCPOAnalyticsRoutes(router *gin.Engine, authService *auth.Service, s
 		return
 	}
 	cpoanalytics.RegisterCPORoutes(router.Group("/api/v1/cpo/analytics"), authService, service)
+	cpoanalytics.RegisterReportRoutes(router.Group("/api/v1/cpo/reports"), authService, service)
 }
