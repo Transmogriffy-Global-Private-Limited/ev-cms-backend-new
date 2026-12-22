@@ -1,6 +1,6 @@
 # WI-20261222 CPO analytics engine
 
-- Status: In progress. Slices 1-8 built; CPO routes, deploy and real-charger checks open. Owner: Anubhab (built by a Claude thread). Started 2026-12-22.
+- Status: Done, live on the development server since 2026-12-22 together with the CPO analytics routes. Real-charger checks stay open. Owner: Anubhab (built by a Claude thread). Started 2026-12-22.
 - Development-plan reference: CPO administration (analytics).
 - Outcome so far: slice 1, failed starts close (`src/halops/operations.go`, `src/customerauth/charging.go`): 2 minutes after a start's window ends, and only when HAL then confirms no charge, the hold is released, the connector and customer are free, the reason is kept (`CLOSED_NO_CHARGE` command) and the customer gets `customer.charge_not_started` with the next step. A start never sent to HAL closes the same way. A late start still becomes a billed session.
 - Slice 2, the base: migration `000111` (date indexes, starting status rows); `commercial.SplitGST`, now also used by invoices; `src/cpoanalytics` with Indian-time ranges and the one definition of money (completed wallet debits for charges and bookings, on the day taken) and of a counted charge (on the day its bill was taken).

@@ -14926,7 +14926,15 @@ components:
           format: date-time
         metadata:
           type: object
+          description: >-
+            `failing_items` is how many single records (bills, invoices, starts,
+            charger commands) the last pass could not process, and
+            `failing_since` when that began. Both are absent when nothing fails.
+            They are an alert only: the worker stays HEALTHY.
           additionalProperties: true
+          properties:
+            failing_items: {type: integer, minimum: 1}
+            failing_since: {type: string, format: date-time}
 
     WorkerListResponse:
       type: object
@@ -19733,7 +19741,7 @@ components:
       additionalProperties: false
       required: [entity_type, id, name, amount, since, detail]
       properties:
-        entity_type: {type: string, enum: [CHARGER, CHARGING_SESSION, SUPPORT_TICKET, CUSTOMER]}
+        entity_type: {type: string, enum: [CHARGER, CHARGING_SESSION, VAN_BOOKING, SUPPORT_TICKET, CUSTOMER]}
         id: {type: string, format: uuid, nullable: true}
         name: {type: string}
         amount: {type: string, nullable: true}
@@ -19760,6 +19768,8 @@ components:
             - BILLED_ON_SAFE_READING
             - LATE_EXTRA_NOT_TAKEN
             - CHARGER_WITHOUT_RATING
+            - PAPER_NOT_MADE
+            - PAPER_FILE_FAILED
         title: {type: string}
         count: {type: integer, format: int64}
         since: {type: string, format: date-time, nullable: true}

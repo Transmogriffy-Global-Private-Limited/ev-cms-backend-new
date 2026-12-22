@@ -67,11 +67,16 @@ func (h *settlementHarness) notes(runs ...settlementRun) (rows []noteRow) {
 
 func (h *settlementHarness) invoices(sender invoice.DeliverySender) *invoice.Service {
 	h.t.Helper()
+	return h.invoicesAt(h.t.TempDir(), sender)
+}
+
+func (h *settlementHarness) invoicesAt(root string, sender invoice.DeliverySender) *invoice.Service {
+	h.t.Helper()
 	zone, err := time.LoadLocation("Asia/Kolkata")
 	if err != nil {
 		h.t.Fatal(err)
 	}
-	service, err := invoice.NewService(h.db, config.Invoice{StorageRoot: h.t.TempDir(), WorkerPoll: time.Second, BatchSize: 50}, zone)
+	service, err := invoice.NewService(h.db, config.Invoice{StorageRoot: root, WorkerPoll: time.Second, BatchSize: 50}, zone)
 	if err != nil {
 		h.t.Fatal(err)
 	}

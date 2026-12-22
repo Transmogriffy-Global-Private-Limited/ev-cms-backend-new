@@ -12,6 +12,7 @@ import (
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/halops"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/models"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/notify"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/workerobs"
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 	"gorm.io/gorm"
@@ -107,7 +108,7 @@ func (service *Service) CloseStuckSessions(ctx context.Context, limit int) error
 			eligible:       stuckSessionStillSilentAndOffline,
 		})
 		if err != nil && !errors.Is(err, errStuckCloseHALNotAnswered) && !errors.Is(err, errSessionCloseNotEligible) {
-			failures = append(failures, fmt.Errorf("auto-close session %s: %w", item.ID, err))
+			failures = append(failures, workerobs.Item(fmt.Errorf("auto-close session %s: %w", item.ID, err)))
 		}
 	}
 	// An online charger that accepted the stop and finished, but never sent

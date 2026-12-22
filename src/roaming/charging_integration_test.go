@@ -243,6 +243,7 @@ func TestBookingChargeCodeRestartCloseAndStowPostgres(t *testing.T) {
 	f.endCharge(sessionID, 10000, "EVDisconnected", started.Add(30*time.Minute))
 	sweep(t, service)
 	view, _ = service.GetBooking(bg, customer.principal, booking.ID)
+	wantUTC(t, view)
 	if view.Status != StatusCharging || view.Charging == nil || view.Charging.RestartUntil == nil || view.Charging.DeliveredWh != 10000 {
 		t.Fatalf("restart window = %+v", view.Charging)
 	}
@@ -251,6 +252,7 @@ func TestBookingChargeCodeRestartCloseAndStowPostgres(t *testing.T) {
 		t.Fatalf("cancel fee between charges = %s", view.CancelFee)
 	}
 	current, _ = service.GetDriverCurrent(bg, driver)
+	wantUTC(t, current)
 	if strings.Join(current.Job.AllowedActions, ",") != DriverStart+","+DriverFinish || current.Job.Charging.CodeNeeded {
 		t.Fatalf("between charges actions = %v code %v", current.Job.AllowedActions, current.Job.Charging.CodeNeeded)
 	}
@@ -280,6 +282,7 @@ func TestBookingChargeCodeRestartCloseAndStowPostgres(t *testing.T) {
 		t.Fatalf("van after close = %s", state)
 	}
 	current, _ = service.GetDriverCurrent(bg, driver)
+	wantUTC(t, current)
 	if current.Job == nil || current.Job.ClosedAt == nil || strings.Join(current.Job.AllowedActions, ",") != DriverCableStowed || current.Job.Charging.FreedAt == nil {
 		t.Fatalf("after close job = %+v", current.Job)
 	}
@@ -297,6 +300,14 @@ func TestBookingChargeCodeRestartCloseAndStowPostgres(t *testing.T) {
 	if _, err := service.CableStowed(bg, driver, booking.ID, TripRequest{}); err != nil {
 		t.Fatalf("stow repeat: %v", err)
 	}
+	view, _ = service.GetBooking(bg, customer.principal, booking.ID)
+	wantUTC(t, view)
+	detail, err := service.OfficeBooking(bg, f.owner, booking.ID)
+	f.must(err)
+	if len(detail.Vans) != 1 || detail.Vans[0].CableStowedAt == nil || detail.Vans[0].EndedAt == nil || len(detail.Charges) != 2 || detail.Charges[0].EndedAt == nil || detail.Bill.BilledAt == nil {
+		t.Fatalf("office detail = %+v", detail)
+	}
+	wantUTC(t, detail)
 	events := f.events(booking.ID)
 	if countType(events, notify.DriverBookingClosed) != 1 || countType(events, notify.OfficeBookingFaultClosed) != 0 || countType(events, notify.CustomerBookingCharging) == 0 {
 		t.Fatal("close messages wrong")

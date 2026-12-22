@@ -15,6 +15,7 @@ import (
 
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/commercial"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/models"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/workerobs"
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 	"github.com/tdewolff/canvas"
@@ -144,7 +145,7 @@ func (service *Service) ReconcileDebitNotes(ctx context.Context, limit int) erro
 	var failures []error
 	for _, id := range service.debitNoteCursor.next(late, limit) {
 		if err := service.EnsureDebitNote(ctx, id); err != nil {
-			failures = append(failures, fmt.Errorf("issue debit note for wallet transaction %s: %w", id, err))
+			failures = append(failures, workerobs.Item(fmt.Errorf("issue debit note for wallet transaction %s: %w", id, err)))
 		}
 	}
 	for count := 0; count < limit; count++ {
@@ -351,8 +352,7 @@ func (service *Service) claimDebitNoteGeneration(ctx context.Context) (debitNote
 	var row debitNoteRow
 	result := database.Raw(`UPDATE debit_notes SET generation_status = 'GENERATING', generation_locked_at = now(),
             generation_attempts = generation_attempts + 1, updated_at = now()
-        WHERE id = (SELECT id FROM debit_notes WHERE available_at <= now() AND generation_attempts < ?
-            AND (generation_status = 'PENDING' OR (generation_status = 'GENERATING' AND generation_locked_at < now() - (? * interval '1 second')))
+        WHERE id = (SELECT id FROM debit_notes WHERE `+generationDue+`
             ORDER BY available_at, created_at FOR UPDATE SKIP LOCKED LIMIT 1) RETURNING *`, maxGenerationAttempts, invoiceGenerationLock.Seconds()).Scan(&row)
 	return row, result.Error == nil && result.RowsAffected == 1, result.Error
 }
@@ -409,7 +409,7 @@ func (service *Service) generateDebitNote(ctx context.Context, row debitNoteRow)
 		"file_size": size, "sha256": hash, "ready_at": service.now()}); err != nil {
 		return false, fmt.Errorf("mark debit note ready: %w", err)
 	}
-	return true, nil
+	return true, requeueFailedDelivery(service.database.WithContext(ctx), "debit_note_deliveries", "debit_note_id", row.ID, service.now())
 }
 
 func debitNoteRows(snapshot debitNoteSnapshot) []invoiceChargeRow {

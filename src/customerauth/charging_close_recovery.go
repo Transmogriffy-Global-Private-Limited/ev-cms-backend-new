@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/models"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/workerobs"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -124,7 +125,7 @@ func (service *Service) closeSessionsWithFreeConnector(ctx context.Context, limi
 			},
 		})
 		if err != nil && !errors.Is(err, errStuckCloseHALNotAnswered) && !errors.Is(err, errSessionCloseNotEligible) {
-			failures = append(failures, fmt.Errorf("auto-close session %s with a free connector: %w", id, err))
+			failures = append(failures, workerobs.Item(fmt.Errorf("auto-close session %s with a free connector: %w", id, err)))
 		}
 	}
 	return errors.Join(failures...)
@@ -239,7 +240,7 @@ func (service *Service) finishRequestedCloses(ctx context.Context, limit int) er
 			})
 		}
 		if err != nil && !errors.Is(err, errStuckCloseHALNotAnswered) && !errors.Is(err, errSessionCloseNotEligible) {
-			failures = append(failures, fmt.Errorf("finish requested close of session %s: %w", session.ID, err))
+			failures = append(failures, workerobs.Item(fmt.Errorf("finish requested close of session %s: %w", session.ID, err)))
 		}
 	}
 	return errors.Join(failures...)

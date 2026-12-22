@@ -31,6 +31,7 @@ import (
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/config"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/constants"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/models"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/workerobs"
 	"github.com/go-fonts/dejavu/dejavusans"
 	"github.com/go-fonts/dejavu/dejavusansbold"
 	"github.com/google/uuid"
@@ -115,11 +116,7 @@ type DeliverySender interface {
 	PrepareInvoice(string, string, string, []byte, string, string) (func(context.Context) error, error)
 }
 
-type WorkerObserver interface {
-	Heartbeat(context.Context, string, string) error
-	JobCompleted(context.Context, string, string) error
-	MarkUnhealthy(context.Context, string, string) error
-}
+type WorkerObserver = workerobs.Observer
 
 type Service struct {
 	database      *gorm.DB
@@ -201,44 +198,65 @@ func (service *Service) Run(ctx context.Context) {
 	defer ticker.Stop()
 	for {
 		service.heartbeat(ctx)
-		if err := service.Reconcile(ctx, service.batchSize); err != nil && ctx.Err() == nil {
-			log.Printf("invoice reconciliation failed: %v", err)
-			service.unhealthy(ctx)
-		}
-		if service.sender != nil {
-			if err := service.DeliverPending(ctx, service.batchSize); err != nil && ctx.Err() == nil {
-				log.Printf("invoice delivery reconciliation failed: %v", err)
-				service.unhealthy(ctx)
-			}
-		}
-		// Van booking invoices run after charge invoices, so a failing
-		// booking pass never holds charge invoices back.
-		if err := service.ReconcileBookings(ctx, service.batchSize); err != nil && ctx.Err() == nil {
-			log.Printf("booking invoice reconciliation failed: %v", err)
-			service.unhealthy(ctx)
-		}
-		if service.sender != nil {
-			if err := service.DeliverPendingBookings(ctx, service.batchSize); err != nil && ctx.Err() == nil {
-				log.Printf("booking invoice delivery failed: %v", err)
-				service.unhealthy(ctx)
-			}
-		}
-		// Debit notes last: each names an invoice made above.
-		if err := service.ReconcileDebitNotes(ctx, service.batchSize); err != nil && ctx.Err() == nil {
-			log.Printf("debit note reconciliation failed: %v", err)
-			service.unhealthy(ctx)
-		}
-		if service.sender != nil {
-			if err := service.DeliverPendingDebitNotes(ctx, service.batchSize); err != nil && ctx.Err() == nil {
-				log.Printf("debit note delivery failed: %v", err)
-				service.unhealthy(ctx)
-			}
-		}
+		service.pass(ctx)
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
 		}
+	}
+}
+
+// pass runs every step once. A record that fails (a charge whose company logo
+// is missing) is counted and shown as an alert; only a fault of the worker
+// itself (the database does not answer) marks it unhealthy.
+func (service *Service) pass(ctx context.Context) {
+	failing := 0
+	step := func(name string, run func(context.Context, int) error) {
+		err := run(ctx, service.batchSize)
+		if err == nil || ctx.Err() != nil {
+			return
+		}
+		log.Printf("%s failed: %v", name, err)
+		fault, items := workerobs.Split(err)
+		failing += items
+		if fault != nil {
+			service.unhealthy(ctx)
+		}
+	}
+	deliver := func(name string, run func(context.Context, int) error) {
+		if service.sender != nil {
+			step(name, run)
+		}
+	}
+	step("invoice reconciliation", service.Reconcile)
+	deliver("invoice delivery reconciliation", service.DeliverPending)
+	// Van booking invoices run after charge invoices, so a failing booking
+	// pass never holds charge invoices back.
+	step("booking invoice reconciliation", service.ReconcileBookings)
+	deliver("booking invoice delivery", service.DeliverPendingBookings)
+	// Debit notes last: each names an invoice made above.
+	step("debit note reconciliation", service.ReconcileDebitNotes)
+	deliver("debit note delivery", service.DeliverPendingDebitNotes)
+	service.reportFailing(ctx, failing)
+}
+
+// reportFailing adds the PDFs that ran out of quick tries to the records that
+// failed in this pass, and saves the number on the worker's entry.
+func (service *Service) reportFailing(ctx context.Context, failing int) {
+	if service.observer == nil || ctx.Err() != nil {
+		return
+	}
+	var files int
+	if err := service.database.WithContext(ctx).Raw(`SELECT (SELECT COUNT(*) FROM charging_session_invoices WHERE generation_status = 'FAILED')
+        + (SELECT COUNT(*) FROM cow_roaming_booking_invoices WHERE generation_status = 'FAILED')
+        + (SELECT COUNT(*) FROM debit_notes WHERE generation_status = 'FAILED')`).Scan(&files).Error; err != nil {
+		log.Printf("count failed invoice files: %v", err)
+		service.unhealthy(ctx)
+		return
+	}
+	if err := service.observer.ItemsFailing(ctx, service.workerName, service.instanceKey, failing+files); err != nil {
+		log.Printf("record failing invoices: %v", err)
 	}
 }
 
@@ -282,8 +300,7 @@ func (service *Service) Reconcile(ctx context.Context, limit int) error {
 	}
 	ensureErr := service.ensureInvoices(ctx, service.sessionCursor.next(settled, limit))
 	// Continue bounded artifact generation even when one historical session
-	// cannot yet be issued. The returned error makes the worker health/report
-	// truthfully reflect that an issuance remains unresolved.
+	// cannot yet be issued. The returned error counts what remains unresolved.
 	for count := 0; count < limit; count++ {
 		invoice, claimed, err := service.claimGeneration(ctx)
 		if err != nil {
@@ -311,7 +328,7 @@ func ensureInvoiceBatch(ctx context.Context, sessionIDs []uuid.UUID, ensure func
 	var failures []error
 	for _, sessionID := range sessionIDs {
 		if _, err := ensure(ctx, sessionID); err != nil {
-			failures = append(failures, fmt.Errorf("issue session %s: %w", sessionID, err))
+			failures = append(failures, workerobs.Item(fmt.Errorf("issue session %s: %w", sessionID, err)))
 		}
 	}
 	if len(failures) == 0 {
@@ -925,6 +942,23 @@ func importLegacyLogo(asset logoAsset) (string, error) {
 	return filepath.Join("uploads", "invoice-logos", name), nil
 }
 
+// generationDue picks the documents whose PDF may be drawn now: new ones, ones
+// whose worker died, and, once a day, ones that used up their quick tries (the
+// cause may be gone, and nobody else would try again). Arguments:
+// maxGenerationAttempts and the claim lock in seconds.
+const generationDue = `((available_at <= now() AND generation_attempts < ? AND (generation_status = 'PENDING' OR (generation_status = 'GENERATING' AND generation_locked_at < now() - (? * interval '1 second'))))
+            OR (generation_status = 'FAILED' AND available_at <= now() - interval '1 day'))`
+
+// requeueFailedDelivery sends the email of a document that became ready after
+// its delivery had already given up. FAILED always means that nothing was sent.
+func requeueFailedDelivery(database *gorm.DB, table, column string, id uuid.UUID, now time.Time) error {
+	if err := database.Table(table).Where(column+" = ? AND status = 'FAILED'", id).
+		Updates(map[string]any{"status": "PENDING", "attempts": 0, "available_at": now, "updated_at": now}).Error; err != nil {
+		return fmt.Errorf("queue the email of a recovered document: %w", err)
+	}
+	return nil
+}
+
 func (service *Service) claimGeneration(ctx context.Context) (models.ChargingSessionInvoice, bool, error) {
 	stale := service.database.WithContext(ctx).Exec(`UPDATE charging_session_invoices
 		SET generation_status = 'FAILED', generation_locked_at = NULL,
@@ -938,7 +972,7 @@ func (service *Service) claimGeneration(ctx context.Context) (models.ChargingSes
 	var invoice models.ChargingSessionInvoice
 	// CORRUPT is a terminal post-READY integrity state. Only records that have
 	// never reached issuance may be retried automatically.
-	result := service.database.WithContext(ctx).Raw(`UPDATE charging_session_invoices SET generation_status = 'GENERATING', generation_locked_at = now(), generation_attempts = generation_attempts + 1, updated_at = now() WHERE id = (SELECT id FROM charging_session_invoices WHERE available_at <= now() AND generation_attempts < ? AND (generation_status = 'PENDING' OR (generation_status = 'GENERATING' AND generation_locked_at < now() - (? * interval '1 second'))) ORDER BY available_at, created_at FOR UPDATE SKIP LOCKED LIMIT 1) RETURNING *`, maxGenerationAttempts, invoiceGenerationLock.Seconds()).Scan(&invoice)
+	result := service.database.WithContext(ctx).Raw(`UPDATE charging_session_invoices SET generation_status = 'GENERATING', generation_locked_at = now(), generation_attempts = generation_attempts + 1, updated_at = now() WHERE id = (SELECT id FROM charging_session_invoices WHERE `+generationDue+` ORDER BY available_at, created_at FOR UPDATE SKIP LOCKED LIMIT 1) RETURNING *`, maxGenerationAttempts, invoiceGenerationLock.Seconds()).Scan(&invoice)
 	if result.Error != nil {
 		return invoice, false, result.Error
 	}
@@ -975,7 +1009,7 @@ func (service *Service) generate(ctx context.Context, invoice models.ChargingSes
 	if err := service.database.WithContext(ctx).Model(&models.ChargingSessionInvoice{}).Where("id = ? AND generation_status = 'GENERATING'", invoice.ID).Updates(map[string]any{"generation_status": "READY", "generation_locked_at": nil, "last_generation_error": nil, "storage_path": path, "mime_type": mimeType, "file_size": size, "sha256": hash, "ready_at": now, "updated_at": now}).Error; err != nil {
 		return false, fmt.Errorf("mark invoice ready: %w", err)
 	}
-	return true, nil
+	return true, requeueFailedDelivery(service.database.WithContext(ctx), "invoice_deliveries", "invoice_id", invoice.ID, now)
 }
 
 func decodeSnapshot(value models.JSONB) (issuanceSnapshot, error) {

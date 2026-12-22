@@ -3955,7 +3955,10 @@ only when there is one; a booking's `bill.debit_notes` is always present.
 
 Session/history projections expose a small invoice lifecycle object. Customer
 projections contain readiness, immutable number/timestamps, and
-`download_available`; CPO projections additionally contain safe
+`download_available`; a PDF that failed 8 times shows as failed, is tried again
+once a day, and is emailed when it works. The office sees invoices and notes
+that could not be made (`PAPER_NOT_MADE`) and PDFs that keep failing
+(`PAPER_FILE_FAILED`) in the analytics attention list; CPO projections additionally contain safe
 `delivery_status`. Neither email delivery nor a download is evidence that a
 charging session settled.
 

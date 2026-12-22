@@ -279,6 +279,28 @@ func TestExpectedWorkerReadinessRequiresThisProcessWithPostgreSQL(t *testing.T) 
 	if err != nil || !ready {
 		t.Fatalf("all expected workers readiness = %v, %v; want true, nil", ready, err)
 	}
+	// Failing items are an alert only: they keep their first time, survive a
+	// restart, and go away at zero.
+	failing := func(instance string) (metadata models.JSONB) {
+		var record models.WorkerInstance
+		if err := gormDB.First(&record, "instance_key = ?", instance).Error; err != nil {
+			t.Fatal(err)
+		}
+		return record.Metadata
+	}
+	for index, count := range []int{2, 2, 3} {
+		service.now = func() time.Time { return now.Add(time.Duration(index) * time.Second) }
+		if err := service.ItemsFailing(ctx, "mail-outbox", processOneMail, count); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := failing(processOneMail); got["failing_items"] != float64(3) || got["failing_since"] != now.Format(time.RFC3339) {
+		t.Fatalf("failing items = %v", got)
+	}
+	ready, err = service.RequiredWorkersReady(ctx)
+	if err != nil || !ready {
+		t.Fatalf("readiness with failing items = %v, %v; want true, nil", ready, err)
+	}
 	if err := service.MarkUnhealthy(ctx, "mail-outbox", processOneMail); err != nil {
 		t.Fatalf("mark expected worker unhealthy: %v", err)
 	}
@@ -303,6 +325,12 @@ func TestExpectedWorkerReadinessRequiresThisProcessWithPostgreSQL(t *testing.T) 
 	}
 	if err := newProcess.Heartbeat(ctx, "mail-outbox", processTwoMail); err != nil {
 		t.Fatalf("register new process mail worker: %v", err)
+	}
+	if got := failing(processTwoMail); got["failing_items"] != float64(3) || got["failing_since"] != now.Format(time.RFC3339) {
+		t.Fatalf("failing items after a restart = %v", got)
+	}
+	if err := newProcess.ItemsFailing(ctx, "mail-outbox", processTwoMail, 0); err != nil || len(failing(processTwoMail)) != 0 {
+		t.Fatalf("failing items after the repair = %v, %v", failing(processTwoMail), err)
 	}
 	ready, err = newProcess.RequiredWorkersReady(ctx)
 	if err != nil || !ready {

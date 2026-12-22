@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/models"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/workerobs"
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 	"github.com/tdewolff/canvas"
@@ -166,7 +167,7 @@ func (service *Service) ReconcileBookings(ctx context.Context, limit int) error 
 	var failures []error
 	for _, id := range service.bookingCursor.next(billed, limit) {
 		if err := service.EnsureBookingInvoice(ctx, id); err != nil {
-			failures = append(failures, fmt.Errorf("issue booking %s: %w", id, err))
+			failures = append(failures, workerobs.Item(fmt.Errorf("issue booking %s: %w", id, err)))
 		}
 	}
 	for count := 0; count < limit; count++ {
@@ -451,8 +452,7 @@ func (service *Service) claimBookingGeneration(ctx context.Context) (bookingInvo
 	var row bookingInvoiceRow
 	result := database.Raw(`UPDATE cow_roaming_booking_invoices SET generation_status = 'GENERATING', generation_locked_at = now(),
             generation_attempts = generation_attempts + 1, updated_at = now()
-        WHERE id = (SELECT id FROM cow_roaming_booking_invoices WHERE available_at <= now() AND generation_attempts < ?
-            AND (generation_status = 'PENDING' OR (generation_status = 'GENERATING' AND generation_locked_at < now() - (? * interval '1 second')))
+        WHERE id = (SELECT id FROM cow_roaming_booking_invoices WHERE `+generationDue+`
             ORDER BY available_at, created_at FOR UPDATE SKIP LOCKED LIMIT 1) RETURNING *`, maxGenerationAttempts, invoiceGenerationLock.Seconds()).Scan(&row)
 	if result.Error != nil {
 		return row, false, result.Error
@@ -512,7 +512,7 @@ func (service *Service) generateBooking(ctx context.Context, row bookingInvoiceR
 		"file_size": size, "sha256": hash, "ready_at": now, "updated_at": now}).Error; err != nil {
 		return false, fmt.Errorf("mark booking invoice ready: %w", err)
 	}
-	return true, nil
+	return true, requeueFailedDelivery(service.database.WithContext(ctx), "cow_roaming_booking_invoice_deliveries", "invoice_id", row.ID, now)
 }
 
 // renderBookingPDF draws one A4 page in the same style as charge invoices.

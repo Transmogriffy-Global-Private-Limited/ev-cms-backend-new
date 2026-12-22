@@ -12,6 +12,7 @@ import (
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/halops"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/models"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/operationalrealtime"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/workerobs"
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 	"gorm.io/gorm"
@@ -1030,7 +1031,7 @@ func (service *Service) ReconcileCompletedSettlements(ctx context.Context, limit
 			// One broken session must not keep the others unbilled. It also goes
 			// to the back of the queue, so a full batch of broken sessions
 			// cannot hide the healthy ones behind it.
-			failures = append(failures, fmt.Errorf("reconcile completed session %s: %w", id, err))
+			failures = append(failures, workerobs.Item(fmt.Errorf("reconcile completed session %s: %w", id, err)))
 			if err := service.database.WithContext(ctx).Model(&models.ChargingSession{}).
 				Where("id = ? AND status = ? AND settlement_status = ?", id, constants.SessionStatusReconciliationRequired, "RECONCILIATION_REQUIRED").
 				UpdateColumn("updated_at", time.Now().UTC()).Error; err != nil {

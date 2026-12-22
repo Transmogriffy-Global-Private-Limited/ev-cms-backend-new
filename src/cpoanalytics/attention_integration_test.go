@@ -44,6 +44,10 @@ func TestMoneyAttentionWithPostgreSQL(t *testing.T) {
 			one.exec(`UPDATE charging_sessions SET status = 'COMPLETED', settlement_status = 'SETTLED', settled_at = now(), end_time = now(), late_status = NULL, late_meter_stop_wh = NULL, late_amount = NULL, late_completed_at = NULL WHERE cpo_id = ? AND (end_time IS NULL OR late_status IS NOT NULL)`, one.cpo)
 		})
 	}
+	// Only the charge billed on a safe reading has no invoice, and the PDF of
+	// the late one failed for good.
+	f.invoiceAll(charges["safe"])
+	f.exec(`UPDATE charging_session_invoices SET generation_status = 'FAILED' WHERE session_id = ?`, charges["late"])
 	unrated := f.charger("Unrated", f.hub("Two"), "FIXED")
 	f.exec(`UPDATE chargers SET max_power_kw = 0 WHERE id = ?`, unrated.id)
 	f.exec(`UPDATE connectors SET connector_total_capacity = 0 WHERE charger_id = ?`, unrated.id)
@@ -61,6 +65,8 @@ func TestMoneyAttentionWithPostgreSQL(t *testing.T) {
 		{"CLOSE_DROPPED", "", charges["dropped"]},
 		{"BILLED_ON_SAFE_READING", "Charger reported 5000.000 kWh, billed 7.000 kWh", charges["safe"]},
 		{"LATE_EXTRA_NOT_TAKEN", "Late reading 900.000 kWh, billed 7.000 kWh", charges["late"]},
+		{"PAPER_NOT_MADE", "", charges["safe"]},
+		{"PAPER_FILE_FAILED", "", charges["late"]},
 		{"CHARGER_WITHOUT_RATING", "", unrated.id},
 	}
 	kinds := []string{}
@@ -79,7 +85,7 @@ func TestMoneyAttentionWithPostgreSQL(t *testing.T) {
 		}
 		equal(t, one.kind+" detail", detail, one.detail)
 	}
-	if !slices.Equal(kinds, []string{"BILL_WAITING", "CLOSE_REMEMBERED", "CLOSE_DROPPED", "BILLED_ON_SAFE_READING", "LATE_EXTRA_NOT_TAKEN", "CHARGER_WITHOUT_RATING"}) {
+	if !slices.Equal(kinds, []string{"BILL_WAITING", "CLOSE_REMEMBERED", "CLOSE_DROPPED", "BILLED_ON_SAFE_READING", "LATE_EXTRA_NOT_TAKEN", "PAPER_NOT_MADE", "PAPER_FILE_FAILED", "CHARGER_WITHOUT_RATING"}) {
 		t.Errorf("kinds = %v", kinds)
 	}
 	equal(t, "waiting for a bill", got.ChargesWaitingBill, int64(1))

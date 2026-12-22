@@ -1,6 +1,7 @@
 package cpoanalytics
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -31,6 +32,22 @@ func (f *fixture) invoice(c testCustomer, session uuid.UUID, serial int, amount 
 	f.exec(`INSERT INTO charging_session_invoices (id, cpo_id, customer_id, session_id, invoice_number, financial_year, serial, issued_at, snapshot_version, renderer_version, snapshot, generation_status, available_at, created_at, updated_at)
         VALUES (?, ?, ?, ?, 'INV/26-27/' || lpad(?::int::text, 6, '0'), '26-27', ?, ?, 1, 'v1', jsonb_build_object('commercial', jsonb_build_object('TotalAmount', ?::text, 'Tax', '{"cgst_rate":"9","sgst_rate":"9","igst_rate":"0"}'::jsonb)), 'PENDING', ?, ?, ?)`,
 		uuid.New(), f.cpo, c.id, session, serial, serial, at, amount, at, at, at)
+}
+
+// invoiceAll gives every billed charge its invoice, but not the given ones.
+func (f *fixture) invoiceAll(except ...uuid.UUID) {
+	f.t.Helper()
+	var rows []struct {
+		ID, CustomerID uuid.UUID
+		TotalAmount    string
+		SettledAt      time.Time
+	}
+	f.must(f.db.Raw(`SELECT id, customer_id, total_amount::text, settled_at FROM charging_sessions WHERE cpo_id = ? AND settlement_status = 'SETTLED' ORDER BY settled_at`, f.cpo).Scan(&rows).Error)
+	for index, row := range rows {
+		if !slices.Contains(except, row.ID) {
+			f.invoice(testCustomer{id: row.CustomerID}, row.ID, index+1, row.TotalAmount, row.SettledAt)
+		}
+	}
 }
 
 func TestCustomersWithPostgreSQL(t *testing.T) {

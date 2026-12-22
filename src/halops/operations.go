@@ -499,7 +499,7 @@ func (service *Service) ReconcilePending(ctx context.Context, limit int) error {
 		if err == nil {
 			if command.Kind == "STOP" && service.stopCommandReconciler != nil {
 				if err := service.stopCommandReconciler(ctx, command.CMSCommandID, result); err != nil {
-					failures = append(failures, fmt.Errorf("reconcile stop command %s: %w", command.CMSCommandID, err))
+					failures = append(failures, workerobs.Item(fmt.Errorf("reconcile stop command %s: %w", command.CMSCommandID, err)))
 				}
 			}
 			continue
@@ -511,7 +511,7 @@ func (service *Service) ReconcilePending(ctx context.Context, limit int) error {
 					continue
 				}
 				if err := service.stopCommandAbsentHandler(ctx, command.CMSCommandID); err != nil {
-					failures = append(failures, fmt.Errorf("reconcile confirmed-absent stop command %s: %w", command.CMSCommandID, err))
+					failures = append(failures, workerobs.Item(fmt.Errorf("reconcile confirmed-absent stop command %s: %w", command.CMSCommandID, err)))
 				}
 				continue
 			}
@@ -520,7 +520,7 @@ func (service *Service) ReconcilePending(ctx context.Context, limit int) error {
 				continue
 			}
 			if err := service.startCommandAbsentHandler(ctx, command.CMSCommandID); err != nil {
-				failures = append(failures, fmt.Errorf("terminalize confirmed-absent start command %s: %w", command.CMSCommandID, err))
+				failures = append(failures, workerobs.Item(fmt.Errorf("terminalize confirmed-absent start command %s: %w", command.CMSCommandID, err)))
 			}
 			continue
 		}
@@ -570,20 +570,20 @@ func (service *Service) reconcileMaterializedSessions(ctx context.Context, limit
 		if err != nil {
 			classification := classifyCompletionLookupError(err)
 			if err := service.observeCompletionReconciliation(ctx, session.ID, classification.category, classification.detail, classification.reconciliationRequired); err != nil {
-				failures = append(failures, err)
+				failures = append(failures, workerobs.Item(err))
 			}
 			continue
 		}
 		evidence, completed, err := completionEvidenceFromTransaction(transaction)
 		if err != nil {
 			if err := service.observeCompletionReconciliation(ctx, session.ID, "hal_completion_evidence_invalid", "HAL transaction completion evidence is incomplete or inconsistent; CMS completion was not applied", true); err != nil {
-				failures = append(failures, err)
+				failures = append(failures, workerobs.Item(err))
 			}
 			continue
 		}
 		if !completed {
 			if err := service.observeCompletionReconciliation(ctx, session.ID, "", "", false); err != nil {
-				failures = append(failures, err)
+				failures = append(failures, workerobs.Item(err))
 			}
 			continue
 		}
@@ -591,11 +591,11 @@ func (service *Service) reconcileMaterializedSessions(ctx context.Context, limit
 			var projectionError *FactProjectionError
 			if errors.As(err, &projectionError) {
 				if err := service.observeCompletionReconciliation(ctx, session.ID, "hal_completion_identity_conflict", "HAL completion evidence conflicts with the established CMS session; CMS completion was not applied", true); err != nil {
-					failures = append(failures, err)
+					failures = append(failures, workerobs.Item(err))
 				}
 				continue
 			}
-			failures = append(failures, fmt.Errorf("materialize reconciled HAL completion %s: %w", session.ID, err))
+			failures = append(failures, workerobs.Item(fmt.Errorf("materialize reconciled HAL completion %s: %w", session.ID, err)))
 		}
 	}
 	return errors.Join(failures...)
@@ -796,7 +796,7 @@ func (service *Service) reconcileStrandedStarts(ctx context.Context, limit int) 
 				continue
 			}
 			if err := service.startMaterializer(ctx, evidence); err != nil {
-				failures = errors.Join(failures, fmt.Errorf("materialize reconciled HAL start %s: %w", intent.ID, err))
+				failures = errors.Join(failures, workerobs.Item(fmt.Errorf("materialize reconciled HAL start %s: %w", intent.ID, err)))
 				service.markStartReconciliation(ctx, intent.ID, "The HAL transaction of this start could not be saved")
 			}
 			continue
@@ -805,7 +805,7 @@ func (service *Service) reconcileStrandedStarts(ctx context.Context, limit int) 
 			// Reconcile exact command state before making the unresolved outcome
 			// customer-visible. A command response may still become late evidence.
 			if err := service.reconcileStartCommandAfterMissingTransaction(ctx, intent.ID, windowOver); err != nil {
-				failures = errors.Join(failures, err)
+				failures = errors.Join(failures, workerobs.Item(err))
 				service.markStartReconciliation(ctx, intent.ID, "The start could not be closed without a charge")
 			}
 			continue
@@ -866,11 +866,17 @@ func (service *Service) RunReconciler(ctx context.Context, interval time.Duratio
 	defer ticker.Stop()
 	for {
 		service.recordWorkerHeartbeat(ctx)
-		if err := service.ReconcilePending(ctx, 50); err != nil && ctx.Err() == nil {
-			service.markWorkerUnhealthy(ctx)
-			log.Printf("HAL reconciliation pass failed: %v", err)
-		} else if ctx.Err() == nil {
-			service.recordWorkerCompletion(ctx)
+		if err := service.ReconcilePending(ctx, 50); ctx.Err() == nil {
+			if err != nil {
+				log.Printf("HAL reconciliation pass failed: %v", err)
+			}
+			fault, items := workerobs.Split(err)
+			service.recordFailingItems(ctx, items)
+			if fault != nil {
+				service.markWorkerUnhealthy(ctx)
+			} else {
+				service.recordWorkerCompletion(ctx)
+			}
 		}
 		select {
 		case <-ctx.Done():
@@ -895,6 +901,15 @@ func (service *Service) recordWorkerCompletion(ctx context.Context) {
 	}
 	if err := service.observer.JobCompleted(ctx, service.workerName, service.workerInstanceKey); err != nil && ctx.Err() == nil {
 		log.Printf("record HAL reconciler completion: %v", err)
+	}
+}
+
+func (service *Service) recordFailingItems(ctx context.Context, items int) {
+	if service.observer == nil {
+		return
+	}
+	if err := service.observer.ItemsFailing(ctx, service.workerName, service.workerInstanceKey, items); err != nil && ctx.Err() == nil {
+		log.Printf("record HAL reconciler failing items: %v", err)
 	}
 }
 
