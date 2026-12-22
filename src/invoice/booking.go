@@ -553,20 +553,30 @@ func renderBookingPDF(snapshot bookingSnapshot, logo image.Image, zone *time.Loc
 }
 
 func (p invoicePageLayout) bookingHeader(snapshot bookingSnapshot, logo image.Image, zone *time.Location) float64 {
+	return p.documentHeader(documentHeading{Title: "INVOICE", Subtitle: "EV charging van booking", Number: snapshot.InvoiceNumber, IssuedAt: snapshot.IssuedAt, Supplier: snapshot.Supplier}, logo, zone)
+}
+
+type documentHeading struct {
+	Title, Subtitle, Number string
+	IssuedAt                time.Time
+	Supplier                supplierSnapshot
+}
+
+func (p invoicePageLayout) documentHeader(heading documentHeading, logo image.Image, zone *time.Location) float64 {
 	x, width := 15.0, 110.0
 	if logo != nil {
 		fillInvoiceRect(p.context, 15, -26, 30, 26, invoiceTint)
 		p.context.FitImage(logo, invoiceV3LogoBounds(0), canvas.ImageContain)
 		x, width = 50, 75
 	}
-	left := -p.text(snapshot.Supplier.Name, x, 0, width, 12, true, invoiceInk) - 2
-	address := joinInvoiceParts("\n", snapshot.Supplier.Address, joinInvoiceParts(", ", snapshot.Supplier.City, snapshot.Supplier.State, snapshot.Supplier.Pincode))
+	left := -p.text(heading.Supplier.Name, x, 0, width, 12, true, invoiceInk) - 2
+	address := joinInvoiceParts("\n", heading.Supplier.Address, joinInvoiceParts(", ", heading.Supplier.City, heading.Supplier.State, heading.Supplier.Pincode))
 	left -= p.text(address, x, left, width, 8, false, invoiceMuted) + 2
-	left -= p.text(optionalTextLine("GSTIN", snapshot.Supplier.GSTIN), x, left, width, 8, false, invoiceInk)
-	right := -p.textRight("INVOICE", 195, 0, 60, 22, true, invoiceInk) - 1.5
-	right -= p.textRight("EV charging van booking", 195, right, 60, 8, false, invoiceMuted) + 4
-	right -= p.textRight(snapshot.InvoiceNumber, 195, right, 60, 9, true, invoiceInk) + 1.5
-	right -= p.textRight("Issued "+formatInvoiceTime(snapshot.IssuedAt, zone), 195, right, 60, 7.5, false, invoiceMuted) + 2
+	left -= p.text(optionalTextLine("GSTIN", heading.Supplier.GSTIN), x, left, width, 8, false, invoiceInk)
+	right := -p.textRight(heading.Title, 195, 0, 60, 22, true, invoiceInk) - 1.5
+	right -= p.textRight(heading.Subtitle, 195, right, 60, 8, false, invoiceMuted) + 4
+	right -= p.textRight(heading.Number, 195, right, 60, 9, true, invoiceInk) + 1.5
+	right -= p.textRight("Issued "+formatInvoiceTime(heading.IssuedAt, zone), 195, right, 60, 7.5, false, invoiceMuted) + 2
 	right -= p.textRight("Paid · Wallet", 195, right, 60, 8, true, invoiceTeal)
 	bottom := -maxFloat(32, maxFloat(-left, -right)) - 5
 	p.rule(15, bottom, 180)
@@ -739,23 +749,39 @@ func (service *Service) deliverBooking(ctx context.Context, delivery bookingDeli
 
 // openBookingFile opens a READY booking invoice and checks its bytes.
 func (service *Service) openBookingFile(row bookingInvoiceRow) (io.ReadSeekCloser, string, time.Time, error) {
-	switch row.GenerationStatus {
+	return service.openStored(storedDocument{status: row.GenerationStatus, path: row.StoragePath, size: row.FileSize, sha256: row.SHA256, number: row.InvoiceNumber},
+		func(reason string) { service.markBookingCorrupt(row.ID, reason) })
+}
+
+// storedDocument is where a generated PDF lies and what its bytes must be.
+type storedDocument struct {
+	status string
+	path   *string
+	size   *int64
+	sha256 *string
+	number string
+}
+
+// openStored opens a READY document and checks its bytes; corrupt records a
+// missing or changed file.
+func (service *Service) openStored(document storedDocument, corrupt func(reason string)) (io.ReadSeekCloser, string, time.Time, error) {
+	switch document.status {
 	case "READY":
 	case "FAILED", "CORRUPT":
 		return nil, "", time.Time{}, ErrCorrupt
 	default:
 		return nil, "", time.Time{}, ErrNotReady
 	}
-	if row.StoragePath == nil || row.SHA256 == nil || row.FileSize == nil {
+	if document.path == nil || document.sha256 == nil || document.size == nil {
 		return nil, "", time.Time{}, ErrNotReady
 	}
-	path, err := service.safePath(*row.StoragePath)
+	path, err := service.safePath(*document.path)
 	if err != nil {
 		return nil, "", time.Time{}, err
 	}
 	info, err := os.Lstat(path)
 	if err != nil || !info.Mode().IsRegular() {
-		service.markBookingCorrupt(row.ID, "invoice file is unavailable")
+		corrupt("invoice file is unavailable")
 		return nil, "", time.Time{}, ErrCorrupt
 	}
 	file, err := os.Open(path)
@@ -764,16 +790,16 @@ func (service *Service) openBookingFile(row bookingInvoiceRow) (io.ReadSeekClose
 	}
 	digest := sha256.New()
 	size, readErr := io.Copy(digest, file)
-	if readErr != nil || size != *row.FileSize || hex.EncodeToString(digest.Sum(nil)) != *row.SHA256 {
+	if readErr != nil || size != *document.size || hex.EncodeToString(digest.Sum(nil)) != *document.sha256 {
 		file.Close()
-		service.markBookingCorrupt(row.ID, "invoice file failed integrity validation")
+		corrupt("invoice file failed integrity validation")
 		return nil, "", time.Time{}, ErrCorrupt
 	}
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
 		file.Close()
 		return nil, "", time.Time{}, err
 	}
-	return file, downloadFilename(row.InvoiceNumber), info.ModTime(), nil
+	return file, downloadFilename(document.number), info.ModTime(), nil
 }
 
 func (service *Service) markBookingCorrupt(id uuid.UUID, reason string) {

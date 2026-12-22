@@ -493,6 +493,21 @@ func TestBookingOfficeCloseSilentCloseAndLateExtraPostgres(t *testing.T) {
 	if len(f.debits(booking.ID)) != 2 {
 		t.Fatal("late extra billed twice")
 	}
+	// The extra has its own GST debit note, naming the booking's invoice.
+	zone, err := time.LoadLocation("Asia/Kolkata")
+	f.must(err)
+	invoices, err := invoice.NewService(f.database, config.Invoice{StorageRoot: t.TempDir(), WorkerPoll: time.Second, BatchSize: 50}, zone)
+	f.must(err)
+	for range 2 {
+		f.must(invoices.ReconcileBookings(bg, 100))
+		f.must(invoices.ReconcileDebitNotes(bg, 100))
+	}
+	notes, err := invoices.DebitNotes(bg, f.cpo.ID, []uuid.UUID{booking.ID})
+	f.must(err)
+	if got := notes[booking.ID]; len(got) != 1 || got[0].Taxable != "40.00" || got[0].GST != "7.20" || got[0].Total != "47.20" ||
+		!got[0].Downloadable || !strings.HasPrefix(got[0].NoteNumber, "DN/") || !strings.HasPrefix(got[0].InvoiceNumber, "INV/") {
+		t.Fatalf("booking debit notes = %+v", notes)
+	}
 	if _, err := service.CableStowed(bg, driver, booking.ID, TripRequest{}); err != nil {
 		t.Fatal(err)
 	}

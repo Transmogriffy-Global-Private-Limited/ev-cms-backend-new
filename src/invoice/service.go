@@ -134,11 +134,11 @@ type Service struct {
 	instanceKey   string
 	lastHeartbeat time.Time
 	// Discovery positions of this worker (see discoveryCursor).
-	sessionCursor, bookingCursor discoveryCursor
+	sessionCursor, bookingCursor, debitNoteCursor discoveryCursor
 }
 
-// discoveryCursor walks the queue of settled charges (or billed bookings)
-// that still lack an invoice. A full page moves it forward and a short page
+// discoveryCursor walks the queue of settled charges (or billed bookings, or
+// late debits) that still lack their paper. A full page moves it forward and a short page
 // sends it back to the start, so a page of rows that cannot be issued never
 // hides the healthy rows behind it. It lives in memory only: a restart simply
 // starts from the oldest row again.
@@ -220,6 +220,17 @@ func (service *Service) Run(ctx context.Context) {
 		if service.sender != nil {
 			if err := service.DeliverPendingBookings(ctx, service.batchSize); err != nil && ctx.Err() == nil {
 				log.Printf("booking invoice delivery failed: %v", err)
+				service.unhealthy(ctx)
+			}
+		}
+		// Debit notes last: each names an invoice made above.
+		if err := service.ReconcileDebitNotes(ctx, service.batchSize); err != nil && ctx.Err() == nil {
+			log.Printf("debit note reconciliation failed: %v", err)
+			service.unhealthy(ctx)
+		}
+		if service.sender != nil {
+			if err := service.DeliverPendingDebitNotes(ctx, service.batchSize); err != nil && ctx.Err() == nil {
+				log.Printf("debit note delivery failed: %v", err)
 				service.unhealthy(ctx)
 			}
 		}
@@ -498,11 +509,17 @@ func (inputs invoiceIssuanceInputs) snapshotSession() models.ChargingSession {
 }
 
 func allocateSerial(tx *gorm.DB, cpoID uuid.UUID, year string, now time.Time) (int64, error) {
+	return allocateSerialIn(tx, "invoice_number_sequences", cpoID, year, now)
+}
+
+// allocateSerialIn takes the next number of one series; sequences is the
+// series' table (a constant, never input).
+func allocateSerialIn(tx *gorm.DB, sequences string, cpoID uuid.UUID, year string, now time.Time) (int64, error) {
 	var serial int64
-	row := tx.Raw(`INSERT INTO invoice_number_sequences (cpo_id, financial_year, next_serial, updated_at) VALUES (?, ?, 2, ?)
+	row := tx.Raw(`INSERT INTO `+sequences+` AS series (cpo_id, financial_year, next_serial, updated_at) VALUES (?, ?, 2, ?)
 		ON CONFLICT (cpo_id, financial_year) DO UPDATE
-		SET next_serial = invoice_number_sequences.next_serial + 1, updated_at = EXCLUDED.updated_at
-		WHERE invoice_number_sequences.next_serial <= ?
+		SET next_serial = series.next_serial + 1, updated_at = EXCLUDED.updated_at
+		WHERE series.next_serial <= ?
 		RETURNING next_serial - 1`, cpoID, year, now, maxInvoiceSerial).Row()
 	if err := row.Scan(&serial); err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) || errors.Is(err, sql.ErrNoRows) {
