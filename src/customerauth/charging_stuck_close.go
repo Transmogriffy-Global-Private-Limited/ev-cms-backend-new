@@ -58,8 +58,11 @@ type sessionCloseRequest struct {
 
 // CloseStuckSessions is the automatic close (ADR 0018 rule 21). It runs in
 // every HAL reconciliation pass and closes sessions whose charger is OFFLINE
-// by HAL's own connection fact and has sent no session fact for the CPO's
-// stuck-session timeout. One session's failure never stops the others.
+// by HAL's own connection fact, or has not come back for the CPO's
+// stuck-session timeout since HAL restarted (UNKNOWN), and has sent no session
+// fact for that timeout. It also finishes remembered staff closes and closes
+// sessions whose connector shows no charge. One session's failure never stops
+// the others.
 func (service *Service) CloseStuckSessions(ctx context.Context, limit int) error {
 	if service.hal == nil || !service.hal.Available() {
 		return nil
@@ -81,13 +84,18 @@ func (service *Service) CloseStuckSessions(ctx context.Context, limit int) error
 		 WHERE s.end_time IS NULL
 		   AND s.status IN ?
 		   AND s.hal_transaction_id IS NOT NULL
-		   AND r.connection_state = 'OFFLINE'
+		   AND (r.connection_state = 'OFFLINE'
+		        OR (r.connection_state = 'UNKNOWN' AND r.observed_at <= CAST(? AS timestamptz) - make_interval(mins => COALESCE(st.stuck_session_timeout_minutes, ?))))
 		   AND COALESCE(s.last_hal_fact_at, s.start_time) <= CAST(? AS timestamptz) - make_interval(mins => COALESCE(st.stuck_session_timeout_minutes, ?))
 		 ORDER BY COALESCE(s.last_hal_fact_at, s.start_time), s.id
-		 LIMIT ?`, stuckSessionDefaultTimeoutMinutes, stuckSessionOpenStatuses, now, stuckSessionDefaultTimeoutMinutes, limit).Scan(&candidates).Error; err != nil {
+		 LIMIT ?`, stuckSessionDefaultTimeoutMinutes, stuckSessionOpenStatuses, now, stuckSessionDefaultTimeoutMinutes, now, stuckSessionDefaultTimeoutMinutes, limit).Scan(&candidates).Error; err != nil {
 		return fmt.Errorf("list stuck charging sessions: %w", err)
 	}
 	var failures []error
+	// Remembered staff closes go first, so they keep the staff member's name.
+	if err := service.finishRequestedCloses(ctx, limit); err != nil {
+		failures = append(failures, err)
+	}
 	for _, item := range candidates {
 		timeout := item.TimeoutMinutes
 		err := service.closeChargingSession(ctx, item.ID, sessionCloseRequest{
@@ -104,6 +112,10 @@ func (service *Service) CloseStuckSessions(ctx context.Context, limit int) error
 	// An online charger that accepted the stop and finished, but never sent
 	// the end message (rule 23).
 	if err := service.closeStopAcceptedFinishedSessions(ctx, limit); err != nil {
+		failures = append(failures, err)
+	}
+	// An online charger whose end message never counted.
+	if err := service.closeSessionsWithFreeConnector(ctx, limit); err != nil {
 		failures = append(failures, err)
 	}
 	return errors.Join(failures...)
@@ -123,14 +135,23 @@ func stuckSessionStillSilentAndOffline(tx *gorm.DB, session models.ChargingSessi
 		}
 		return false, err
 	}
-	if runtime.ConnectionState != "OFFLINE" {
-		return false, nil
-	}
 	timeout, err := stuckSessionTimeoutMinutes(tx, session.CPOID)
 	if err != nil {
 		return false, err
 	}
-	return !sessionSilenceStart(session).After(now.Add(-time.Duration(timeout) * time.Minute)), nil
+	cutoff := now.Add(-time.Duration(timeout) * time.Minute)
+	switch runtime.ConnectionState {
+	case "OFFLINE":
+	case "UNKNOWN":
+		// Every charger is UNKNOWN after a HAL restart until it reconnects;
+		// one that stays away for the whole timeout is as good as offline.
+		if runtime.ObservedAt.After(cutoff) {
+			return false, nil
+		}
+	default:
+		return false, nil
+	}
+	return !sessionSilenceStart(session).After(cutoff), nil
 }
 
 func stuckSessionTimeoutMinutes(tx *gorm.DB, cpoID uuid.UUID) (int, error) {

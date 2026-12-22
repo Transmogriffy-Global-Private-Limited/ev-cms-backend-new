@@ -110,7 +110,7 @@ type CPOSessionCloseResult struct {
 var (
 	ErrCPOSessionCloseNotFound       = errors.New("charging session not found for this CPO")
 	ErrCPOSessionCloseNotAllowed     = errors.New("charging session cannot be closed")
-	ErrCPOSessionCloseHALUnavailable = errors.New("HAL did not answer; the session was not closed")
+	ErrCPOSessionCloseHALUnavailable = errors.New("HAL did not answer; the close is remembered and finishes once it does")
 )
 
 type CPOSessionCloseReasonError struct{ Message string }
@@ -151,7 +151,14 @@ func (service *Service) CloseChargingSessionByCPO(ctx context.Context, cpoID, st
 		})
 		switch {
 		case errors.Is(err, errStuckCloseHALNotAnswered):
-			return CPOSessionCloseResult{}, ErrCPOSessionCloseHALUnavailable
+			// The close is remembered and finished by the recovery pass once
+			// HAL answers, so nobody has to come back to it.
+			if err := service.rememberCloseRequest(ctx, sessionID, staffUserID, reason); err == nil {
+				return CPOSessionCloseResult{}, ErrCPOSessionCloseHALUnavailable
+			} else if !errors.Is(err, errSessionCloseNotEligible) {
+				return CPOSessionCloseResult{}, err
+			}
+			// It ended meanwhile; report the current state.
 		case errors.Is(err, errSessionCloseNotEligible):
 			// Another close or the completion won; report the current state.
 		case err != nil:

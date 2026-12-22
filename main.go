@@ -265,7 +265,7 @@ func run() error {
 				return cpo.ChargingSessionCloseResult{}, &auth.APIError{
 					Status:  http.StatusServiceUnavailable,
 					Code:    "hal_unavailable",
-					Message: "Charger gateway is temporarily unavailable.",
+					Message: "The charger gateway did not answer. Your close is saved and will finish by itself once it does. If the car is still charging then, the charge continues and you can close it again.",
 				}
 			default:
 				return cpo.ChargingSessionCloseResult{}, err

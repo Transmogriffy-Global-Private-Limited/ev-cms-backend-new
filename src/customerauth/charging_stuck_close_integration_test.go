@@ -676,7 +676,7 @@ func TestManualSessionCloseWithPostgreSQL(t *testing.T) {
 		}
 	})
 
-	t.Run("CPO staff close with HAL not answering leaves the session open", func(t *testing.T) {
+	t.Run("CPO staff close with HAL not answering is remembered", func(t *testing.T) {
 		h := newSettlementHarness(t)
 		run := h.start(time.Hour)
 		h.hal.set(func(f *fakeHALStops) { f.stopStatus = http.StatusServiceUnavailable })
@@ -684,6 +684,9 @@ func TestManualSessionCloseWithPostgreSQL(t *testing.T) {
 			t.Fatalf("staff close with HAL down err=%v, want HAL unavailable", err)
 		}
 		requireStillOpen(t, h, &run, "staff close with HAL down")
+		if run.session.CloseRequestedAt == nil || *run.session.CloseRequestReason != "stuck" || run.session.CloseRequestDroppedAt != nil {
+			t.Fatalf("remembered close at=%v reason=%v", run.session.CloseRequestedAt, run.session.CloseRequestReason)
+		}
 	})
 
 	t.Run("CPO staff bills an ended session that was waiting for its bill", func(t *testing.T) {
