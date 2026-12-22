@@ -179,7 +179,7 @@ func TestCPODebitNoteDownloadAndChargeDetailWithPostgreSQL(t *testing.T) {
 	sessionInvoiceID := uuid.New()
 	if err := gormDB.Exec(
 		`INSERT INTO charging_session_invoices (id, cpo_id, session_id, invoice_number, financial_year, serial, issued_at, snapshot_version, renderer_version, snapshot, generation_status, available_at, created_at, updated_at)
-		 VALUES (?, ?, ?, 'INV/26-27/000001', '26-27', 1, ?, 1, 'v1', '{}'::jsonb, 'READY', ?, ?, ?)`,
+		 VALUES (?, ?, ?, 'INV/26-27/000001', '26-27', 1, ?, 1, 'v1', '{}'::jsonb, 'PENDING', ?, ?, ?)`,
 		sessionInvoiceID, cpoA.ID, sess1.ID, now, now, now, now,
 	).Error; err != nil {
 		t.Fatalf("insert charging_session_invoices: %v", err)

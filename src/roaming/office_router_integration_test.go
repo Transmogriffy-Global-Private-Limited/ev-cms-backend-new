@@ -295,7 +295,7 @@ func TestCPORoamingDebitNoteDownloadPostgres(t *testing.T) {
 	bookingInvoiceID := uuid.New()
 	f.must(f.database.Exec(
 		`INSERT INTO cow_roaming_booking_invoices (id, cpo_id, booking_id, invoice_number, financial_year, serial, issued_at, snapshot_version, renderer_version, snapshot, generation_status, available_at, created_at, updated_at)
-		 VALUES (?, ?, ?, 'INV/26-27/000001', '26-27', 1, ?, 1, 'v1', '{}'::jsonb, 'READY', ?, ?, ?)`,
+		 VALUES (?, ?, ?, 'INV/26-27/000001', '26-27', 1, ?, 1, 'v1', '{}'::jsonb, 'PENDING', ?, ?, ?)`,
 		bookingInvoiceID, f.cpo.ID, booking1.ID, now, now, now, now,
 	).Error)
 	noteID := uuid.New()
