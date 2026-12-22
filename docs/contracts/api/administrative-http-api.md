@@ -3942,8 +3942,9 @@ invoice_not_eligible`; a final session without a ready artifact is `409
 invoice_pending`; and a ready record whose bytes fail integrity verification is
 terminal `409 invoice_unavailable` rather than an automatic regeneration.
 
-Money taken after the invoice, because the charger sent its final reading late,
-gets a GST debit note (migration `000113`), for a charge and for a van booking.
+Money taken after the invoice, because the charger sent its final reading late or
+the office corrected a billing mistake, gets a GST debit note (migration
+`000113`), for a charge and for a van booking.
 One note per extra wallet debit: number `DN/26-27/000001` in its own series per
 CPO and financial year, the first invoice's number and date, taxable value,
 GST rates and amounts, total. The invoice never changes. The invoice worker
@@ -3961,6 +3962,25 @@ GET /api/v1/cpo/cow/roaming/bookings/{booking_id}/debit-notes/{debit_note_id}  #
 `404 debit_note_not_found`, `409 debit_note_pending` (try again in a minute),
 `409 debit_note_unavailable`. Session detail and history carry `debit_notes`
 only when there is one; a booking's `bill.debit_notes` is always present.
+
+Money the office gave back for a charge or a van booking (wallet action reasons
+`CHARGE_REFUND` and `BILLING_MISTAKE`) gets a GST credit note (migration
+`000114`) under the same rules: number `CN/26-27/000001` in its own series, one
+note per refund, a PDF, one email. The money is in the wallet at once; the note
+is only the paper. Refunds that give a bill back in full, in one or many parts,
+take back exactly the GST of its invoice and debit notes. Other wallet reasons,
+and refunds after 30 November following the invoice's financial year, get no
+note. The customer downloads it from:
+
+```text
+GET /api/v1/app/charging-sessions/{session_id}/credit-notes/{credit_note_id}
+GET /api/v1/app/cow/roaming/bookings/{booking_id}/credit-notes/{credit_note_id}
+```
+
+`404 credit_note_not_found`, `409 credit_note_pending`, `409
+credit_note_unavailable`. The customer's session detail and history carry
+`credit_notes` only when there is one; a booking's `bill.credit_notes` is always
+present.
 
 Session/history projections expose a small invoice lifecycle object. Customer
 projections contain readiness, immutable number/timestamps, and
@@ -4253,7 +4273,7 @@ the final absent-score segment. `created_at` uses the legacy `before` pair;
 CoW is a CMS-only module (migrations `000080` to `000093`, `000096`, `000100` and `000102` to `000106`). It is off by
 default for every CPO and is switched on by Platform. The detail of every
 operation is in its CoW contract and in the canonical OpenAPI; this section
-only maps the surface. The canonical OpenAPI has 419 operations in total.
+only maps the surface. The canonical OpenAPI has 421 operations in total.
 
 | Plane | Operations | Contracts |
 |---|---|---|

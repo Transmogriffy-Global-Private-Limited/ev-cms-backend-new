@@ -101,6 +101,19 @@ func RegisterCustomerRoutes(group *gin.RouterGroup, customers *customerauth.Serv
 		file, err := service.OpenDebitNote(ctx.Request.Context(), principal, bookingID, noteID)
 		sendPDF(ctx, file, err)
 	})
+	roaming.GET("/bookings/:booking_id/credit-notes/:credit_note_id", func(ctx *gin.Context) {
+		principal, bookingID, ok := customerBooking(ctx)
+		if !ok {
+			return
+		}
+		noteID, err := uuid.Parse(ctx.Param("credit_note_id"))
+		if err != nil {
+			writeError(ctx, errCreditNoteNone)
+			return
+		}
+		file, err := service.OpenCreditNote(ctx.Request.Context(), principal, bookingID, noteID)
+		sendPDF(ctx, file, err)
+	})
 	roaming.GET("/bookings/current", func(ctx *gin.Context) {
 		principal, ok := customerauth.CurrentPrincipal(ctx)
 		if !ok {

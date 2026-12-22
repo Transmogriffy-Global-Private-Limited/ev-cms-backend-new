@@ -99,6 +99,7 @@ func RegisterRoutes(group *gin.RouterGroup, service *Service) {
 	protected.PUT("/charging-sessions/:session_id/rating", handler.putChargingSessionRating)
 	protected.GET("/charging-sessions/:session_id/invoice", handler.downloadInvoice)
 	protected.GET("/charging-sessions/:session_id/debit-notes/:debit_note_id", handler.downloadDebitNote)
+	protected.GET("/charging-sessions/:session_id/credit-notes/:credit_note_id", handler.downloadCreditNote)
 	// Only an already-established physical charging transaction may continue
 	// through CPO suspension. Never attach this middleware to paid Start routes.
 	continuation := group.Group("")
@@ -246,6 +247,18 @@ func (handler *Handler) downloadInvoice(ctx *gin.Context) {
 }
 
 func (handler *Handler) downloadDebitNote(ctx *gin.Context) {
+	handler.downloadNote(ctx, "debit", (*invoice.Service).OpenDebitNote)
+}
+
+func (handler *Handler) downloadCreditNote(ctx *gin.Context) {
+	handler.downloadNote(ctx, "credit", (*invoice.Service).OpenCreditNote)
+}
+
+type noteOpener func(service *invoice.Service, ctx context.Context, cpoID uuid.UUID, customerID *uuid.UUID, ownerID, noteID uuid.UUID) (io.ReadSeekCloser, string, time.Time, error)
+
+// downloadNote sends the PDF of a "debit" or "credit" note of the customer's
+// charge.
+func (handler *Handler) downloadNote(ctx *gin.Context, kind string, open noteOpener) {
 	principal, ok := CurrentPrincipal(ctx)
 	if !ok {
 		writeError(ctx, errUnauthorized)
@@ -256,23 +269,23 @@ func (handler *Handler) downloadDebitNote(ctx *gin.Context) {
 		writeError(ctx, &APIError{Status: http.StatusBadRequest, Code: "invalid_session_id", Message: "The charging session ID is invalid."})
 		return
 	}
-	noteID, err := uuid.Parse(ctx.Param("debit_note_id"))
+	noteID, err := uuid.Parse(ctx.Param(kind + "_note_id"))
 	if err != nil || noteID == uuid.Nil {
-		writeError(ctx, &APIError{Status: http.StatusBadRequest, Code: "invalid_debit_note_id", Message: "The debit note ID is invalid."})
+		writeError(ctx, &APIError{Status: http.StatusBadRequest, Code: "invalid_" + kind + "_note_id", Message: "The " + kind + " note ID is invalid."})
 		return
 	}
 	if handler.service.invoices == nil {
 		writeError(ctx, &APIError{Status: http.StatusServiceUnavailable, Code: "invoice_unavailable", Message: "Invoices are temporarily unavailable."})
 		return
 	}
-	content, name, modTime, err := handler.service.invoices.OpenDebitNote(ctx.Request.Context(), principal.CPOID, &principal.CustomerID, id, noteID)
+	content, name, modTime, err := open(handler.service.invoices, ctx.Request.Context(), principal.CPOID, &principal.CustomerID, id, noteID)
 	switch {
 	case errors.Is(err, os.ErrNotExist):
-		err = &APIError{Status: http.StatusNotFound, Code: "debit_note_not_found", Message: "The debit note was not found."}
+		err = &APIError{Status: http.StatusNotFound, Code: kind + "_note_not_found", Message: "The " + kind + " note was not found."}
 	case errors.Is(err, invoice.ErrNotReady):
-		err = &APIError{Status: http.StatusConflict, Code: "debit_note_pending", Message: "The debit note is still being prepared. Try again in a minute."}
+		err = &APIError{Status: http.StatusConflict, Code: kind + "_note_pending", Message: "The " + kind + " note is still being prepared. Try again in a minute."}
 	case errors.Is(err, invoice.ErrCorrupt):
-		err = &APIError{Status: http.StatusConflict, Code: "debit_note_unavailable", Message: "The debit note cannot be shown right now. Contact the operator."}
+		err = &APIError{Status: http.StatusConflict, Code: kind + "_note_unavailable", Message: "The " + kind + " note cannot be shown right now. Contact the operator."}
 	}
 	if err != nil {
 		writeError(ctx, err)

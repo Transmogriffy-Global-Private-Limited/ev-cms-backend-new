@@ -520,7 +520,7 @@ func TestBookingOfficeCloseSilentCloseAndLateExtraPostgres(t *testing.T) {
 	notes, err := invoice.ListDebitNotes(f.database, f.cpo.ID, []uuid.UUID{booking.ID})
 	f.must(err)
 	if got := notes[booking.ID]; len(got) != 1 || got[0].Taxable != "40.00" || got[0].GST != "7.20" || got[0].Total != "47.20" ||
-		got[0].Status != invoice.DebitNoteReady || !strings.HasPrefix(got[0].Number, "DN/") || !strings.HasPrefix(got[0].InvoiceNumber, "INV/") {
+		got[0].Status != invoice.NoteReady || !strings.HasPrefix(got[0].Number, "DN/") || !strings.HasPrefix(got[0].InvoiceNumber, "INV/") {
 		t.Fatalf("booking debit notes = %+v", notes)
 	}
 	view, err = service.WithInvoices(invoices).GetBooking(bg, customer.principal, booking.ID)
@@ -539,6 +539,7 @@ func TestBookingOfficeCloseSilentCloseAndLateExtraPostgres(t *testing.T) {
 	if err == nil {
 		t.Fatal("another customer opened the debit note")
 	}
+	f.refundsGetCreditNotes(service, invoices, customer, booking.ID)
 	if got := countType(f.events(booking.ID), notify.CustomerBookingExtraCharged); got != 1 {
 		t.Fatalf("extra charged messages = %d, want 1", got)
 	}

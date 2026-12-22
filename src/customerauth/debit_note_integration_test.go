@@ -184,7 +184,7 @@ func TestLateExtraGetsOneDebitNoteWithPostgreSQL(t *testing.T) {
 
 	// The customer opens their own note; nobody else can.
 	summaries, err := invoice.ListDebitNotes(h.db, h.fixture.cpo.ID, []uuid.UUID{first.session.ID})
-	if err != nil || len(summaries[first.session.ID]) != 1 || summaries[first.session.ID][0].Status != invoice.DebitNoteReady || !strings.HasPrefix(summaries[first.session.ID][0].InvoiceNumber, "INV/") {
+	if err != nil || len(summaries[first.session.ID]) != 1 || summaries[first.session.ID][0].Status != invoice.NoteReady || !strings.HasPrefix(summaries[first.session.ID][0].InvoiceNumber, "INV/") {
 		t.Fatalf("summaries = %+v %v", summaries, err)
 	}
 	noteID := summaries[first.session.ID][0].ID

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/invoice"
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 	"gorm.io/gorm"
@@ -120,10 +121,12 @@ var attentionKinds = []attentionKind{
                 AND NOT EXISTS (SELECT 1 FROM cow_roaming_booking_invoices i WHERE i.cpo_id = b.cpo_id AND i.booking_id = b.id)
             UNION ALL SELECT COALESCE(w.roaming_booking_id, w.session_id), 'Debit note', w.amount, w.created_at, NULL::text,
                 CASE WHEN w.roaming_booking_id IS NULL THEN 'CHARGING_SESSION' ELSE 'VAN_BOOKING' END
-            FROM wallet_transactions w WHERE w.cpo_id = @cpo AND w.transaction_type = 'DEBIT' AND w.status = 'COMPLETED'
-                AND (w.idempotency_key LIKE 'charging-late-completion-%' OR w.idempotency_key LIKE 'roaming-booking-late-%')
-                AND w.created_at < CAST(@now AS timestamptz) - interval '10 minutes'
-                AND NOT EXISTS (SELECT 1 FROM debit_notes n WHERE n.wallet_transaction_id = w.id)`,
+            FROM (` + invoice.DebitNoteRowsSQL + `) w WHERE w.cpo_id = @cpo AND w.created_at < CAST(@now AS timestamptz) - interval '10 minutes'
+                AND NOT EXISTS (SELECT 1 FROM debit_notes n WHERE n.wallet_transaction_id = w.id)
+            UNION ALL SELECT COALESCE(w.roaming_booking_id, w.session_id), 'Credit note', w.amount, w.created_at, NULL::text,
+                CASE WHEN w.roaming_booking_id IS NULL THEN 'CHARGING_SESSION' ELSE 'VAN_BOOKING' END
+            FROM (` + invoice.CreditNoteRowsSQL + `) w WHERE w.cpo_id = @cpo AND w.created_at < CAST(@now AS timestamptz) - interval '10 minutes'
+                AND NOT EXISTS (SELECT 1 FROM credit_notes n WHERE n.wallet_transaction_id = w.id)`,
 	},
 	{
 		kind: "PAPER_FILE_FAILED", entity: "CHARGING_SESSION", title: "Invoice files that keep failing",
@@ -136,6 +139,11 @@ var attentionKinds = []attentionKind{
             UNION ALL SELECT COALESCE(b.booking_id, i.session_id), n.note_number, NULL::numeric, n.issued_at, NULL::text,
                 CASE WHEN b.id IS NULL THEN 'CHARGING_SESSION' ELSE 'VAN_BOOKING' END
             FROM debit_notes n LEFT JOIN charging_session_invoices i ON i.id = n.session_invoice_id
+            LEFT JOIN cow_roaming_booking_invoices b ON b.id = n.booking_invoice_id
+            WHERE n.cpo_id = @cpo AND n.generation_status = 'FAILED'
+            UNION ALL SELECT COALESCE(b.booking_id, i.session_id), n.note_number, NULL::numeric, n.issued_at, NULL::text,
+                CASE WHEN b.id IS NULL THEN 'CHARGING_SESSION' ELSE 'VAN_BOOKING' END
+            FROM credit_notes n LEFT JOIN charging_session_invoices i ON i.id = n.session_invoice_id
             LEFT JOIN cow_roaming_booking_invoices b ON b.id = n.booking_invoice_id
             WHERE n.cpo_id = @cpo AND n.generation_status = 'FAILED'`,
 	},

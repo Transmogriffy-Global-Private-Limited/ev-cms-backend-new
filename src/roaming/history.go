@@ -82,6 +82,7 @@ type InvoiceFile struct {
 type InvoiceOpener interface {
 	OpenCustomerBooking(ctx context.Context, cpoID, customerID, bookingID uuid.UUID) (io.ReadSeekCloser, string, time.Time, error)
 	OpenDebitNote(ctx context.Context, cpoID uuid.UUID, customerID *uuid.UUID, ownerID, noteID uuid.UUID) (io.ReadSeekCloser, string, time.Time, error)
+	OpenCreditNote(ctx context.Context, cpoID uuid.UUID, customerID *uuid.UUID, ownerID, noteID uuid.UUID) (io.ReadSeekCloser, string, time.Time, error)
 }
 
 // WithInvoices sets the booking invoice store.
@@ -103,6 +104,12 @@ var (
 		"The debit note is still being prepared. Try again in a minute.")
 	errDebitNoteUnavailable = apiError(http.StatusConflict, "debit_note_unavailable",
 		"The debit note cannot be shown right now. Contact the operator.")
+	errCreditNoteNone = apiError(http.StatusNotFound, "credit_note_not_found",
+		"The credit note was not found.")
+	errCreditNoteNotReady = apiError(http.StatusConflict, "credit_note_pending",
+		"The credit note is still being prepared. Try again in a minute.")
+	errCreditNoteUnavailable = apiError(http.StatusConflict, "credit_note_unavailable",
+		"The credit note cannot be shown right now. Contact the operator.")
 )
 
 // OpenInvoice is the booking's invoice PDF (decision Q19).
@@ -146,6 +153,17 @@ func (service *Service) OpenInvoice(ctx context.Context, principal customerauth.
 
 // OpenDebitNote is the PDF of one of the booking's debit notes (rule 22).
 func (service *Service) OpenDebitNote(ctx context.Context, principal customerauth.Principal, bookingID, noteID uuid.UUID) (InvoiceFile, error) {
+	return service.openNote(ctx, principal, bookingID, noteID, InvoiceOpener.OpenDebitNote, errDebitNoteNone, errDebitNoteNotReady, errDebitNoteUnavailable)
+}
+
+// OpenCreditNote is the PDF of one of the booking's credit notes.
+func (service *Service) OpenCreditNote(ctx context.Context, principal customerauth.Principal, bookingID, noteID uuid.UUID) (InvoiceFile, error) {
+	return service.openNote(ctx, principal, bookingID, noteID, InvoiceOpener.OpenCreditNote, errCreditNoteNone, errCreditNoteNotReady, errCreditNoteUnavailable)
+}
+
+type noteOpener func(invoices InvoiceOpener, ctx context.Context, cpoID uuid.UUID, customerID *uuid.UUID, ownerID, noteID uuid.UUID) (io.ReadSeekCloser, string, time.Time, error)
+
+func (service *Service) openNote(ctx context.Context, principal customerauth.Principal, bookingID, noteID uuid.UUID, open noteOpener, none, notReady, unavailable error) (InvoiceFile, error) {
 	ctx = requireContext(ctx)
 	database := service.database.WithContext(ctx)
 	if err := service.customers.RequireCowCustomer(ctx, database, principal, false); err != nil {
@@ -155,16 +173,16 @@ func (service *Service) OpenDebitNote(ctx context.Context, principal customeraut
 		return InvoiceFile{}, err
 	}
 	if service.invoices == nil {
-		return InvoiceFile{}, errDebitNoteNotReady
+		return InvoiceFile{}, notReady
 	}
-	content, name, modTime, err := service.invoices.OpenDebitNote(ctx, principal.CPOID, &principal.CustomerID, bookingID, noteID)
+	content, name, modTime, err := open(service.invoices, ctx, principal.CPOID, &principal.CustomerID, bookingID, noteID)
 	switch {
 	case errors.Is(err, os.ErrNotExist):
-		return InvoiceFile{}, errDebitNoteNone
+		return InvoiceFile{}, none
 	case errors.Is(err, invoice.ErrNotReady):
-		return InvoiceFile{}, errDebitNoteNotReady
+		return InvoiceFile{}, notReady
 	case errors.Is(err, invoice.ErrCorrupt):
-		return InvoiceFile{}, errDebitNoteUnavailable
+		return InvoiceFile{}, unavailable
 	case err != nil:
 		return InvoiceFile{}, err
 	}

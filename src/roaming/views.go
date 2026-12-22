@@ -91,7 +91,9 @@ type BillView struct {
 	Invoice *InvoiceRef `json:"invoice"`
 	// DebitNotes: papers for money taken after the invoice (a late final
 	// charger reading); empty for almost every booking.
-	DebitNotes []invoice.DebitNoteSummary `json:"debit_notes"`
+	DebitNotes []invoice.NoteSummary `json:"debit_notes"`
+	// CreditNotes: papers for money the operator gave back for this booking.
+	CreditNotes []invoice.NoteSummary `json:"credit_notes"`
 }
 
 // InvoiceRef is the booking's invoice state.
@@ -416,7 +418,7 @@ func billView(tx *gorm.DB, booking bookingRow) (*BillView, error) {
 	if booking.BillStatus == nil {
 		return nil, nil
 	}
-	view := &BillView{Status: *booking.BillStatus, BilledAt: utcPointer(booking.BilledAt), WithoutMaps: booking.FeeWithoutMaps, DebitNotes: []invoice.DebitNoteSummary{}}
+	view := &BillView{Status: *booking.BillStatus, BilledAt: utcPointer(booking.BilledAt), WithoutMaps: booking.FeeWithoutMaps, DebitNotes: []invoice.NoteSummary{}, CreditNotes: []invoice.NoteSummary{}}
 	if booking.BillReason != nil {
 		view.Reason = *booking.BillReason
 	}
@@ -455,6 +457,11 @@ func billView(tx *gorm.DB, booking bookingRow) (*BillView, error) {
 		return nil, err
 	}
 	view.DebitNotes = append(view.DebitNotes, notes[booking.ID]...)
+	credits, err := invoice.ListCreditNotes(tx, booking.CPOID, []uuid.UUID{booking.ID})
+	if err != nil {
+		return nil, err
+	}
+	view.CreditNotes = append(view.CreditNotes, credits[booking.ID]...)
 	return view, nil
 }
 

@@ -217,6 +217,10 @@ means no diagnostic evidence is retained, not a session error.
   note from `debit_notes` (`GET /api/v1/app/charging-sessions/{id}/debit-notes/{debit_note_id}`
   when its `status` is READY; for a van booking `bill.debit_notes` and
   `GET /api/v1/app/cow/roaming/bookings/{booking_id}/debit-notes/{debit_note_id}`).
+  Money the operator gave back for a charge or van booking has a GST credit
+  note in `credit_notes` (`bill.credit_notes` for a booking), downloaded the
+  same way from `.../credit-notes/{credit_note_id}`; the money is already in
+  the wallet, so no action is needed.
   The inbox message `customer.extra_charged` (`CHARGING_SESSION`) or
   `cow.booking_extra_charged` (`COW_BOOKING`) opens that charge or booking.
   The invoice itself does not change. The server also allows "Close session" 10 minutes

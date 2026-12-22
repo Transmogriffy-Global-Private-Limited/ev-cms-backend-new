@@ -131,11 +131,11 @@ type Service struct {
 	instanceKey   string
 	lastHeartbeat time.Time
 	// Discovery positions of this worker (see discoveryCursor).
-	sessionCursor, bookingCursor, debitNoteCursor discoveryCursor
+	sessionCursor, bookingCursor, debitNoteCursor, creditNoteCursor discoveryCursor
 }
 
 // discoveryCursor walks the queue of settled charges (or billed bookings, or
-// late debits) that still lack their paper. A full page moves it forward and a short page
+// wallet rows that need a note) that still lack their paper. A full page moves it forward and a short page
 // sends it back to the start, so a page of rows that cannot be issued never
 // hides the healthy rows behind it. It lives in memory only: a restart simply
 // starts from the oldest row again.
@@ -235,9 +235,12 @@ func (service *Service) pass(ctx context.Context) {
 	// pass never holds charge invoices back.
 	step("booking invoice reconciliation", service.ReconcileBookings)
 	deliver("booking invoice delivery", service.DeliverPendingBookings)
-	// Debit notes last: each names an invoice made above.
+	// Notes last: each names an invoice made above, and a credit note takes back
+	// part of the invoice and its debit notes.
 	step("debit note reconciliation", service.ReconcileDebitNotes)
 	deliver("debit note delivery", service.DeliverPendingDebitNotes)
+	step("credit note reconciliation", service.ReconcileCreditNotes)
+	deliver("credit note delivery", service.DeliverPendingCreditNotes)
 	service.reportFailing(ctx, failing)
 }
 
@@ -250,7 +253,8 @@ func (service *Service) reportFailing(ctx context.Context, failing int) {
 	var files int
 	if err := service.database.WithContext(ctx).Raw(`SELECT (SELECT COUNT(*) FROM charging_session_invoices WHERE generation_status = 'FAILED')
         + (SELECT COUNT(*) FROM cow_roaming_booking_invoices WHERE generation_status = 'FAILED')
-        + (SELECT COUNT(*) FROM debit_notes WHERE generation_status = 'FAILED')`).Scan(&files).Error; err != nil {
+        + (SELECT COUNT(*) FROM debit_notes WHERE generation_status = 'FAILED')
+        + (SELECT COUNT(*) FROM credit_notes WHERE generation_status = 'FAILED')`).Scan(&files).Error; err != nil {
 		log.Printf("count failed invoice files: %v", err)
 		service.unhealthy(ctx)
 		return

@@ -558,6 +558,7 @@ func (p invoicePageLayout) bookingHeader(snapshot bookingSnapshot, logo image.Im
 
 type documentHeading struct {
 	Title, Subtitle, Number string
+	Status                  string // "Paid · Wallet" when empty
 	IssuedAt                time.Time
 	Supplier                supplierSnapshot
 }
@@ -577,7 +578,11 @@ func (p invoicePageLayout) documentHeader(heading documentHeading, logo image.Im
 	right -= p.textRight(heading.Subtitle, 195, right, 60, 8, false, invoiceMuted) + 4
 	right -= p.textRight(heading.Number, 195, right, 60, 9, true, invoiceInk) + 1.5
 	right -= p.textRight("Issued "+formatInvoiceTime(heading.IssuedAt, zone), 195, right, 60, 7.5, false, invoiceMuted) + 2
-	right -= p.textRight("Paid · Wallet", 195, right, 60, 8, true, invoiceTeal)
+	status := heading.Status
+	if status == "" {
+		status = "Paid · Wallet"
+	}
+	right -= p.textRight(status, 195, right, 60, 8, true, invoiceTeal)
 	bottom := -maxFloat(32, maxFloat(-left, -right)) - 5
 	p.rule(15, bottom, 180)
 	return bottom
