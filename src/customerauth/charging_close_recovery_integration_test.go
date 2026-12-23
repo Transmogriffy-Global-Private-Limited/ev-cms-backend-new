@@ -151,6 +151,9 @@ func TestRememberedStaffCloseWithPostgreSQL(t *testing.T) {
 		h.connection("ONLINE", minutesAgo(100))
 		h.connectorStatuses(run, connectorChange{"Charging", minutesAgo(90)})
 		h.hal.set(func(f *fakeHALStops) { f.stopStatus = http.StatusServiceUnavailable })
+		h.staff(staff)
+		// Pressing Close twice is one request.
+		_, _ = h.service.CloseChargingSessionByCPO(h.ctx, h.fixture.cpo.ID, staff, run.session.ID, "cable cut")
 		if _, err := h.service.CloseChargingSessionByCPO(h.ctx, h.fixture.cpo.ID, staff, run.session.ID, "cable cut"); !errors.Is(err, ErrCPOSessionCloseHALUnavailable) {
 			t.Fatalf("staff close with HAL down: %v", err)
 		}
@@ -168,6 +171,7 @@ func TestRememberedStaffCloseWithPostgreSQL(t *testing.T) {
 		if *run.session.ClosedByActorID != staff || *run.session.CloseReason != "cable cut" {
 			t.Fatalf("close lost its author: %v %v", run.session.ClosedByActorID, run.session.CloseReason)
 		}
+		h.wantStaffAudit(run.session.ID, staff, AuditSessionCloseRequested, AuditSessionClosedByStaff)
 	}
 
 	t.Run("charger back, charge over", func(t *testing.T) {

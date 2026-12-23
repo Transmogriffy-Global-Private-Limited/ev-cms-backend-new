@@ -14,6 +14,7 @@ import (
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cpopermissions"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/customerauth"
 	cmsmail "github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/mail"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/models"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -341,6 +342,9 @@ func (s *Service) customerReply(ctx context.Context, cpoID, customerID, userID u
 			if err := tx.Exec(`INSERT INTO support_ticket_events (id,ticket_id,event_type,actor_scope,actor_user_id,idempotency_key,created_at) VALUES (?,?,'MESSAGE_ADDED','CPO',?,?,?)`, uuid.New(), id, userID, r.IdempotencyKey, now).Error; err != nil {
 				return err
 			}
+			if err := auditTicket(tx, auth.Principal{UserID: userID, CPOID: &cpoID}, "CUSTOMER_TICKET_REPLIED", id, models.JSONB{"customer_id": t.CustomerID}, now); err != nil {
+				return err
+			}
 		} else {
 			if err := tx.Exec(`INSERT INTO support_ticket_messages (id,ticket_id,author_customer_id,author_scope,body,created_at) VALUES (?,?,?,'CUSTOMER',?,?)`, uuid.New(), id, customerID, r.Body, now).Error; err != nil {
 				return err
@@ -428,6 +432,9 @@ func (s *Service) SetCPOCustomerStatus(ctx context.Context, p auth.Principal, id
 			return err
 		}
 		if err := tx.Exec(`INSERT INTO support_ticket_events (id,ticket_id,event_type,actor_scope,actor_user_id,previous_status,next_status,reason,created_at) VALUES (?,?,'STATUS_CHANGED','CPO',?,?,?,?,?)`, uuid.New(), id, p.UserID, t.Status, status, r.Reason, now).Error; err != nil {
+			return err
+		}
+		if err := auditTicket(tx, p, "CUSTOMER_TICKET_STATUS_CHANGED", id, models.JSONB{"customer_id": t.CustomerID, "from": t.Status, "to": status}, now); err != nil {
 			return err
 		}
 		if err := s.saveCustomerInbox(tx, *p.CPOID, t.CustomerID, id, InboxTicketStatus, ticketStatusTitle(status), t.Subject); err != nil {

@@ -3,6 +3,7 @@ package support
 import (
 	"context"
 	"os"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -170,6 +171,12 @@ func TestCustomerCPOWorkflowWithPostgreSQL(t *testing.T) {
 	}
 	if _, err := s.SetCPOCustomerStatus(ctx, cpo, created.ID, StatusRequest{Status: "IN_PROGRESS"}); err != nil {
 		t.Fatalf("same status must be side-effect free: %v", err)
+	}
+	if _, err := s.ReplyCPOCustomer(ctx, cpo, created.ID, ReplyRequest{Body: "CPO answer", IdempotencyKey: "cpo-answer"}); err != nil {
+		t.Fatalf("repeated CPO reply: %v", err)
+	}
+	if got := supportAudits(t, gormDB, created.ID); strings.Count(got, "CUSTOMER_TICKET_REPLIED") != 1 || strings.Count(got, "CUSTOMER_TICKET_STATUS_CHANGED") != 3 {
+		t.Fatalf("customer ticket audit = %q, want one reply and three status changes", got)
 	}
 	var mailsBeforeConcurrent int64
 	if err := gormDB.Model(&models.MailOutbox{}).Where("template=?", "CUSTOMER_CPO_SUPPORT_TICKET_REPLY").Count(&mailsBeforeConcurrent).Error; err != nil {

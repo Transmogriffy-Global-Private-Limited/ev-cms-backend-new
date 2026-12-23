@@ -2126,6 +2126,15 @@ func TestHubTariffLifecycleWithPostgreSQL(t *testing.T) {
 	if !updatedTariff.PricePerUnit.Equal(updatedPrice) {
 		t.Fatalf("updated tariff price is %q, want %q", updatedTariff.PricePerUnit, updatedPrice)
 	}
+	var priceAudit models.AuditLog
+	if err := gormDB.First(&priceAudit, "action = 'HUB_TARIFF_UPDATED' AND details->>'tariff_id' = ?", tariff.ID.String()).Error; err != nil {
+		t.Fatalf("load tariff audit: %v", err)
+	}
+	newFields, oldFields := priceAudit.Details["changed_fields"].(map[string]any), priceAudit.Details["previous_fields"].(map[string]any)
+	if len(oldFields) != 1 || priceAudit.Details["hub_id"] != hubID.String() || !decimal.RequireFromString(fmt.Sprint(newFields["price_per_unit"])).Equal(updatedPrice) ||
+		!decimal.RequireFromString(fmt.Sprint(oldFields["price_per_unit"])).Equal(price) {
+		t.Fatalf("tariff audit = %+v, want the old price beside the new one", priceAudit.Details)
+	}
 	if updatedTariff.AssignedTo != constants.TariffAssignedHub || updatedTariff.ChargerID != nil || updatedTariff.UserGroupID != nil {
 		t.Fatalf("hub tariff has invalid target %#v", updatedTariff)
 	}

@@ -120,6 +120,9 @@ func (service *Service) Create(ctx context.Context, principal auth.Principal, re
 		if err != nil {
 			return err
 		}
+		if err := auditTicket(tx, principal, "SUPPORT_TICKET_CREATED", ticket.ID, nil, now); err != nil {
+			return err
+		}
 		return service.notifyTicketCreated(tx, ticket, event)
 	})
 	if err != nil {
@@ -287,6 +290,9 @@ func (service *Service) Reply(ctx context.Context, principal auth.Principal, tic
 			return err
 		}
 		if principal.Scope == constants.AuthScopeCPO {
+			if err := auditTicket(tx, principal, "SUPPORT_TICKET_REPLIED", locked.ID, models.JSONB{"reopened": next != previous}, now); err != nil {
+				return err
+			}
 			if err := service.emitPlatformTicketActivity(tx, "support.ticket.cpo_replied", locked, messageEvent); err != nil {
 				return err
 			}
@@ -412,6 +418,19 @@ func normalizeListQuery(request ListQuery) (ListQuery, error) {
 
 func isStatus(status string) bool {
 	return status == "OPEN" || status == "IN_PROGRESS" || status == "RESOLVED" || status == "CLOSED"
+}
+
+// auditTicket puts a CPO staff member's support action in the audit log. It
+// never holds the ticket's subject or what was written.
+func auditTicket(tx *gorm.DB, principal auth.Principal, action string, ticketID uuid.UUID, details models.JSONB, now time.Time) error {
+	if details == nil {
+		details = models.JSONB{}
+	}
+	if err := tx.Create(&models.AuditLog{ID: uuid.New(), CPOID: principal.CPOID, UserID: &principal.UserID, Action: action,
+		Entity: "SUPPORT_TICKET", EntityID: &ticketID, Details: details, CreatedAt: now}).Error; err != nil {
+		return fmt.Errorf("audit support action: %w", err)
+	}
+	return nil
 }
 
 func recordEvent(tx *gorm.DB, ticketID uuid.UUID, typ, scope string, actor *uuid.UUID, previous, next *string, reason, key string, now time.Time) (models.SupportTicketEvent, error) {

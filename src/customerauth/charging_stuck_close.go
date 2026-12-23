@@ -245,6 +245,12 @@ func (service *Service) closeChargingSession(ctx context.Context, sessionID uuid
 		if err := service.settleCompletedSession(tx, &locked); err != nil {
 			return err
 		}
+		if request.closedBy == SessionClosedByCPOStaff && request.actorID != nil {
+			details := models.JSONB{"reason": reason, "amount": locked.TotalAmount.StringFixed(2), "currency": locked.Currency}
+			if err := auditStaffClose(tx, locked, *request.actorID, AuditSessionClosedByStaff, details, now); err != nil {
+				return err
+			}
+		}
 		return service.emitChargingSessionChanged(tx, locked)
 	})
 }

@@ -3978,6 +3978,7 @@ func (service *Service) UpdateHubTariff(
 			return err
 		}
 
+		before := record
 		updates, changedFields := applyTariffUpdate(&record, request)
 
 		if len(changedFields) == 0 {
@@ -4010,10 +4011,7 @@ func (service *Service) UpdateHubTariff(
 			principal.UserID,
 			cpoID,
 			"HUB_TARIFF_UPDATED",
-			models.JSONB{
-				"tariff_id":      record.ID,
-				"changed_fields": changedFields,
-			},
+			tariffUpdateAuditDetails(before, record, changedFields),
 			now,
 		)
 	})
@@ -4202,6 +4200,7 @@ func (service *Service) UpdateChargerTariff(
 			return err
 		}
 
+		before := record
 		updates, changedFields := applyTariffUpdate(&record, request)
 
 		if len(changedFields) == 0 {
@@ -4234,10 +4233,7 @@ func (service *Service) UpdateChargerTariff(
 			principal.UserID,
 			cpoID,
 			"CHARGER_TARIFF_UPDATED",
-			models.JSONB{
-				"tariff_id":      record.ID,
-				"changed_fields": changedFields,
-			},
+			tariffUpdateAuditDetails(before, record, changedFields),
 			now,
 		)
 	})
@@ -4425,6 +4421,7 @@ func (service *Service) UpdateUserGroupTariff(
 			return err
 		}
 
+		before := record
 		updates, changedFields := applyTariffUpdate(&record, request)
 
 		if len(changedFields) == 0 {
@@ -4457,10 +4454,7 @@ func (service *Service) UpdateUserGroupTariff(
 			principal.UserID,
 			cpoID,
 			"USER_GROUP_TARIFF_UPDATED",
-			models.JSONB{
-				"tariff_id":      record.ID,
-				"changed_fields": changedFields,
-			},
+			tariffUpdateAuditDetails(before, record, changedFields),
 			now,
 		)
 	})
@@ -4496,8 +4490,12 @@ func (service *Service) deleteScopedTariff(
 		}
 		now := service.now()
 		return writeAudit(tx, principal.UserID, cpoID, auditAction, models.JSONB{
-			"tariff_id": record.ID,
-			"target_id": targetID,
+			"tariff_id":        record.ID,
+			"target_id":        targetID,
+			targetColumn:       targetID,
+			"price_per_unit":   record.PricePerUnit,
+			"idle_fee_per_min": record.IdleFeePerMin,
+			"currency":         record.Currency,
 		}, now)
 	})
 }
@@ -6385,6 +6383,11 @@ func (service *Service) DeleteHub(
 			return fmt.Errorf("deleting customer favorite hub associations: %w", err)
 		}
 
+		// The name goes in the audit row: nothing else keeps it after this.
+		var hubName string
+		if err := tx.Model(&models.Hub{}).Select("name").Where("id = ? AND cpo_id = ?", hubID, *principal.CPOID).Scan(&hubName).Error; err != nil {
+			return fmt.Errorf("loading hub name: %w", err)
+		}
 		if result := tx.Delete(&models.Hub{}, "id = ? AND cpo_id = ?", hubID, *principal.CPOID); result.Error != nil {
 			return fmt.Errorf("deleting hub: %w", result.Error)
 		} else if result.RowsAffected == 0 {
@@ -6398,6 +6401,7 @@ func (service *Service) DeleteHub(
 			"HUB_DELETED",
 			models.JSONB{
 				"hub_id": hubID,
+				"name":   hubName,
 			},
 			service.now(),
 		); err != nil {
@@ -7052,6 +7056,30 @@ func applyTariffUpdate(tariff *models.Tariff, request UpdateTariffRequest) (map[
 		}
 	}
 	return updates, changedFields
+}
+
+// tariffUpdateAuditDetails records what a tariff change set and, for the same
+// fields, what was there before.
+func tariffUpdateAuditDetails(before, after models.Tariff, changedFields models.JSONB) models.JSONB {
+	old := models.JSONB{
+		"price_per_unit": before.PricePerUnit, "idle_fee_per_min": before.IdleFeePerMin, "currency": before.Currency, "is_active": before.IsActive,
+		"start_date": before.StartDate, "end_date": before.EndDate, "tariff_type": before.TariffType, "price_type": before.PriceType, "units": before.Units,
+	}
+	previous := models.JSONB{}
+	for field := range changedFields {
+		previous[field] = old[field]
+	}
+	details := models.JSONB{"tariff_id": after.ID, "changed_fields": changedFields, "previous_fields": previous}
+	if after.HubID != nil {
+		details["hub_id"] = *after.HubID
+	}
+	if after.ChargerID != nil {
+		details["charger_id"] = *after.ChargerID
+	}
+	if after.UserGroupID != nil {
+		details["user_group_id"] = *after.UserGroupID
+	}
+	return details
 }
 
 type tariffTarget struct {
@@ -8200,7 +8228,7 @@ func (service *Service) DeleteUserGroup(
 			principal.UserID,
 			cpoID,
 			"USER_GROUP_DELETED",
-			models.JSONB{"user_group_id": userGroupID},
+			models.JSONB{"user_group_id": userGroupID, "name": record.Name},
 			service.now(),
 		)
 	})
@@ -8389,6 +8417,41 @@ func (service *Service) GetSettings(
 	}, nil
 }
 
+// settingsAuditDetails lists the settings a save changed, with the old and
+// new figures, or nil when it changed none. For the logo and the invoice note
+// it records only that they changed.
+func settingsAuditDetails(before, after models.Settings) models.JSONB {
+	changed, previous := models.JSONB{}, models.JSONB{}
+	for _, field := range []struct {
+		name     string
+		old, new int
+	}{
+		{"wallet_min_balance", before.WalletMinBalance, after.WalletMinBalance},
+		{"wallet_buffer_min_balance", before.WalletBufferMinBalance, after.WalletBufferMinBalance},
+		{"stuck_session_timeout_minutes", effectiveStuckSessionTimeoutMinutes(before.StuckSessionTimeoutMinutes), effectiveStuckSessionTimeoutMinutes(after.StuckSessionTimeoutMinutes)},
+	} {
+		if field.old != field.new {
+			changed[field.name], previous[field.name] = field.new, field.old
+		}
+	}
+	details := models.JSONB{"changed_fields": changed, "previous_fields": previous}
+	logo, note := !sameText(before.InvoiceLogo, after.InvoiceLogo), !sameText(before.InvoiceNote, after.InvoiceNote)
+	if logo {
+		details["invoice_logo_changed"] = true
+	}
+	if note {
+		details["invoice_note_changed"] = true
+	}
+	if len(changed) == 0 && !logo && !note {
+		return nil
+	}
+	return details
+}
+
+func sameText(a, b *string) bool {
+	return (a == nil) == (b == nil) && (a == nil || *a == *b)
+}
+
 func (service *Service) CreateOrUpdateSettings(
 	ctx *gin.Context,
 	principal auth.Principal,
@@ -8434,6 +8497,7 @@ func (service *Service) CreateOrUpdateSettings(
 			}
 		}
 
+		before := settings
 		file, _, err := ctx.Request.FormFile("invoice_logo")
 		if err == nil {
 			defer file.Close()
@@ -8467,7 +8531,9 @@ func (service *Service) CreateOrUpdateSettings(
 		}).Create(&settings).Error; err != nil {
 			return fmt.Errorf("failed to save settings: %w", err)
 		}
-
+		if details := settingsAuditDetails(before, settings); details != nil {
+			return writeAudit(tx, principal.UserID, cpoID, "CPO_SETTINGS_UPDATED", details, service.now())
+		}
 		return nil
 	})
 

@@ -70,7 +70,7 @@ func newOperationRecoveryFixture(t *testing.T) *operationRecoveryFixture {
 	t.Cleanup(server.Close)
 	f.service = &Service{database: database, now: func() time.Time { return time.Now().UTC() }, halOperations: halops.New(database, config.HAL{BaseURL: server.URL, CMSBearerToken: "test", RequestTimeout: time.Second}), operationalEvents: operationalrealtime.New(database, config.Platform{})}
 	t.Cleanup(func() {
-		for _, row := range []any{&models.OperationalEvent{}, &models.ChargerOperation{}, &models.HALChargerMapping{}, &models.Connector{}, &models.Charger{}, &models.Hub{}} {
+		for _, row := range []any{&models.AuditLog{}, &models.OperationalEvent{}, &models.ChargerOperation{}, &models.HALChargerMapping{}, &models.Connector{}, &models.Charger{}, &models.Hub{}} {
 			if err := database.Where("cpo_id = ?", cpo.ID).Delete(row).Error; err != nil {
 				t.Error(err)
 			}
@@ -337,6 +337,11 @@ func TestChargerOperationRecoveryCrashBoundariesWithPostgreSQL(t *testing.T) {
 		}
 		if sends, _ := f.counts(id); sends != 1 {
 			t.Fatalf("sends=%d", sends)
+		}
+		var audits []models.AuditLog
+		if err := f.database.Where("cpo_id = ? AND action = 'CHARGER_COMMAND_SENT' AND details->>'operation_id' = ?", *f.principal.CPOID, id.String()).Find(&audits).Error; err != nil || len(audits) != 1 ||
+			*audits[0].UserID != f.principal.UserID || audits[0].Details["kind"] != "CLEAR_CACHE" || audits[0].Details["charger_code"] != "r1t001" {
+			t.Fatalf("command audit = %+v %v, want one row", audits, err)
 		}
 		input.Kind = "RESET"
 		if _, err := f.service.RequestChargerOperation(ctx, f.principal, f.charger, input); err == nil {

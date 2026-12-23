@@ -3,6 +3,7 @@ package customerauth
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -236,6 +237,27 @@ func (service *Service) resolveEndedReconciliationByCPO(ctx context.Context, ses
 		if session.TraceID != nil {
 			_ = service.recordChargingTraceWithRoot(tx, *session.TraceID, session.CPOID, chargingTraceRoot{StartIntentID: session.StartIntentID, SessionID: &session.ID}, "CMS", "CMS", "COMMERCIAL", "POSTGRES", "POST_STOP", "CPO staff billed a session that was waiting for its bill", "", models.JSONB{"closed_by": SessionClosedByCPOStaff, "reason": reason, "amount": session.TotalAmount.String(), "currency": session.Currency})
 		}
+		if err := auditStaffClose(tx, session, staffUserID, AuditSessionBilledByStaff,
+			models.JSONB{"reason": reason, "amount": session.TotalAmount.StringFixed(2), "currency": session.Currency}, now); err != nil {
+			return err
+		}
 		return service.emitChargingSessionChanged(tx, session)
 	})
+}
+
+// Audit actions of a staff close: closed now, remembered until the charger
+// link answers, and an ended charge billed by hand.
+const (
+	AuditSessionClosedByStaff  = "CHARGING_SESSION_CLOSED_BY_STAFF"
+	AuditSessionCloseRequested = "CHARGING_SESSION_CLOSE_REQUESTED"
+	AuditSessionBilledByStaff  = "CHARGING_SESSION_BILLED_BY_STAFF"
+)
+
+func auditStaffClose(tx *gorm.DB, session models.ChargingSession, staffUserID uuid.UUID, action string, details models.JSONB, now time.Time) error {
+	details["charger_id"], details["customer_id"] = session.ChargerID, session.CustomerID
+	if err := tx.Create(&models.AuditLog{ID: uuid.New(), CPOID: &session.CPOID, UserID: &staffUserID, Action: action,
+		Entity: "CHARGING_SESSION", EntityID: &session.ID, Details: details, CreatedAt: now}).Error; err != nil {
+		return fmt.Errorf("audit staff close: %w", err)
+	}
+	return nil
 }

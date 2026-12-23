@@ -144,7 +144,7 @@ func TestStopIgnoredWithPostgreSQL(t *testing.T) {
 		h.ignoredFact(stop.CMSCommandID, acceptedAt, 1100)
 		h.meterFact(run, 2, 1900, time.Now().UTC().Add(-time.Minute))
 		h.setChargerConnection("ONLINE")
-		if _, err := h.service.CloseChargingSessionByCPO(h.ctx, h.fixture.cpo.ID, uuid.New(), run.session.ID, "charger ignores stop"); err != nil {
+		if _, err := h.service.CloseChargingSessionByCPO(h.ctx, h.fixture.cpo.ID, h.staff(uuid.New()), run.session.ID, "charger ignores stop"); err != nil {
 			t.Fatalf("staff close: %v", err)
 		}
 		requireClosed(t, h, &run, SessionClosedByCPOStaff, 1100, decimal.RequireFromString("11.80"))

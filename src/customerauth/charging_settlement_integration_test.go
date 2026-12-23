@@ -602,3 +602,28 @@ func TestLargestWithin(t *testing.T) {
 		}
 	}
 }
+
+// staff makes sure a staff user with this ID exists: the audit log keeps
+// only real users.
+func (h *settlementHarness) staff(id uuid.UUID) uuid.UUID {
+	h.t.Helper()
+	if err := h.db.Exec(`INSERT INTO users (id, email, password_hash, full_name, is_active, password_changed_at, created_at, updated_at)
+        VALUES (?, ?, 'unused-test-hash', 'Riya Staff', true, now(), now(), now()) ON CONFLICT (id) DO NOTHING`, id, id.String()+"@example.test").Error; err != nil {
+		h.t.Fatal(err)
+	}
+	return id
+}
+
+// wantStaffAudit checks the session's audit rows, oldest first.
+func (h *settlementHarness) wantStaffAudit(sessionID, staffUserID uuid.UUID, actions ...string) {
+	h.t.Helper()
+	var rows []models.AuditLog
+	if err := h.db.Where("entity = 'CHARGING_SESSION' AND entity_id = ?", sessionID).Order("created_at, id").Find(&rows).Error; err != nil || len(rows) != len(actions) {
+		h.t.Fatalf("session audit rows = %+v %v, want %v", rows, err, actions)
+	}
+	for index, row := range rows {
+		if row.Action != actions[index] || row.UserID == nil || *row.UserID != staffUserID || row.Details["reason"] == nil || row.Details["charger_id"] == nil {
+			h.t.Fatalf("session audit row %d = %+v, want %s", index, row, actions[index])
+		}
+	}
+}

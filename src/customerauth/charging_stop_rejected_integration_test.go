@@ -124,7 +124,7 @@ func TestRejectedStopWithPostgreSQL(t *testing.T) {
 		first := h.latestStop(run)
 		h.halRejects(first.CMSCommandID)
 
-		if _, err := h.service.CloseChargingSessionByCPO(h.ctx, h.fixture.cpo.ID, uuid.New(), run.session.ID, "charger refused the stop"); err != nil {
+		if _, err := h.service.CloseChargingSessionByCPO(h.ctx, h.fixture.cpo.ID, h.staff(uuid.New()), run.session.ID, "charger refused the stop"); err != nil {
 			t.Fatalf("staff close: %v", err)
 		}
 		stops := h.hal.stopsFor(run.session.ID)
@@ -144,7 +144,7 @@ func TestRejectedStopWithPostgreSQL(t *testing.T) {
 		run := h.start(time.Hour)
 		h.setChargerConnection("ONLINE")
 		h.stopTap(run)
-		if _, err := h.service.CloseChargingSessionByCPO(h.ctx, h.fixture.cpo.ID, uuid.New(), run.session.ID, "manual"); err != nil {
+		if _, err := h.service.CloseChargingSessionByCPO(h.ctx, h.fixture.cpo.ID, h.staff(uuid.New()), run.session.ID, "manual"); err != nil {
 			t.Fatalf("staff close: %v", err)
 		}
 		if stops := h.hal.stopsFor(run.session.ID); len(stops) != 1 {

@@ -635,7 +635,7 @@ func TestManualSessionCloseWithPostgreSQL(t *testing.T) {
 	t.Run("CPO staff close needs a reason and the CPO's own session", func(t *testing.T) {
 		h := newSettlementHarness(t)
 		run := h.start(time.Hour)
-		staff := uuid.New()
+		staff := h.staff(uuid.New())
 		var reasonErr *CPOSessionCloseReasonError
 		for _, bad := range []string{"", "   ", strings.Repeat("x", 201)} {
 			if _, err := h.service.CloseChargingSessionByCPO(h.ctx, h.fixture.cpo.ID, staff, run.session.ID, bad); !errors.As(err, &reasonErr) {
@@ -653,7 +653,7 @@ func TestManualSessionCloseWithPostgreSQL(t *testing.T) {
 		run := h.start(time.Hour)
 		h.setChargerConnection("ONLINE")
 		h.meterFact(run, 1, 600, time.Now().UTC().Add(-time.Minute))
-		staff := uuid.New()
+		staff := h.staff(uuid.New())
 		result, err := h.service.CloseChargingSessionByCPO(h.ctx, h.fixture.cpo.ID, staff, run.session.ID, "  Customer drove off; charger cable cut  ")
 		if err != nil {
 			t.Fatalf("staff close: %v", err)
@@ -662,6 +662,7 @@ func TestManualSessionCloseWithPostgreSQL(t *testing.T) {
 		if *run.session.ClosedByActorID != staff || *run.session.CloseReason != "Customer drove off; charger cable cut" {
 			t.Fatalf("staff audit actor=%v reason=%q", run.session.ClosedByActorID, *run.session.CloseReason)
 		}
+		h.wantStaffAudit(run.session.ID, staff, AuditSessionClosedByStaff)
 		if result.ClosedBy != SessionClosedByCPOStaff || result.SettlementStatus != "SETTLED" || result.TotalAmount != "5.90" || result.MeterStopWh != 600 {
 			t.Fatalf("staff close result=%+v", result)
 		}
@@ -670,7 +671,7 @@ func TestManualSessionCloseWithPostgreSQL(t *testing.T) {
 			t.Fatalf("HAL stops=%+v, want one CPO cpo_staff_close stop (staff text stays in CMS)", stops)
 		}
 		// A settled session is returned as it is.
-		again, err := h.service.CloseChargingSessionByCPO(h.ctx, h.fixture.cpo.ID, uuid.New(), run.session.ID, "again")
+		again, err := h.service.CloseChargingSessionByCPO(h.ctx, h.fixture.cpo.ID, h.staff(uuid.New()), run.session.ID, "again")
 		if err != nil || again.ClosedAt != result.ClosedAt || len(h.hal.stopsFor(run.session.ID)) != 1 {
 			t.Fatalf("repeat staff close=%+v err=%v", again, err)
 		}
@@ -680,7 +681,7 @@ func TestManualSessionCloseWithPostgreSQL(t *testing.T) {
 		h := newSettlementHarness(t)
 		run := h.start(time.Hour)
 		h.hal.set(func(f *fakeHALStops) { f.stopStatus = http.StatusServiceUnavailable })
-		if _, err := h.service.CloseChargingSessionByCPO(h.ctx, h.fixture.cpo.ID, uuid.New(), run.session.ID, "stuck"); !errors.Is(err, ErrCPOSessionCloseHALUnavailable) {
+		if _, err := h.service.CloseChargingSessionByCPO(h.ctx, h.fixture.cpo.ID, h.staff(uuid.New()), run.session.ID, "stuck"); !errors.Is(err, ErrCPOSessionCloseHALUnavailable) {
 			t.Fatalf("staff close with HAL down err=%v, want HAL unavailable", err)
 		}
 		requireStillOpen(t, h, &run, "staff close with HAL down")
@@ -697,7 +698,7 @@ func TestManualSessionCloseWithPostgreSQL(t *testing.T) {
 			run.evidence.ActualCompletedAt, run.session.ID).Error; err != nil {
 			t.Fatal(err)
 		}
-		staff := uuid.New()
+		staff := h.staff(uuid.New())
 		result, err := h.service.CloseChargingSessionByCPO(h.ctx, h.fixture.cpo.ID, staff, run.session.ID, "meter glitch")
 		if err != nil {
 			t.Fatalf("staff resolve: %v", err)
@@ -724,7 +725,7 @@ func TestManualSessionCloseWithPostgreSQL(t *testing.T) {
                 end_time = ?, closed_by = 'AUTO_STUCK', closed_at = ?, close_reason = 'stuck_session_auto_close' WHERE id = ?`, run.evidence.ActualCompletedAt, closedAt, run.session.ID).Error; err != nil {
 			t.Fatal(err)
 		}
-		if _, err := h.service.CloseChargingSessionByCPO(h.ctx, h.fixture.cpo.ID, uuid.New(), run.session.ID, "bill it"); err != nil {
+		if _, err := h.service.CloseChargingSessionByCPO(h.ctx, h.fixture.cpo.ID, h.staff(uuid.New()), run.session.ID, "bill it"); err != nil {
 			t.Fatalf("staff resolve: %v", err)
 		}
 		h.reload(&run)

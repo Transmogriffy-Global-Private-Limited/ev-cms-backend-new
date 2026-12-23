@@ -52,13 +52,32 @@ func (service *Service) SetStuckSessionTimeout(ctx context.Context, principal au
 			Message: fmt.Sprintf("Stuck-session timeout must be a whole number of minutes from %d to %d.", StuckSessionTimeoutMinMinutes, StuckSessionTimeoutMaxMinutes),
 		}
 	}
-	now := service.now()
-	row := models.Settings{CPOID: *principal.CPOID, StuckSessionTimeoutMinutes: minutes, CreatedAt: now, UpdatedAt: now}
-	if err := service.database.WithContext(ctx).Clauses(clause.OnConflict{
-		Columns:   []clause.Column{{Name: "cpo_id"}},
-		DoUpdates: clause.AssignmentColumns([]string{"stuck_session_timeout_minutes", "updated_at"}),
-	}).Create(&row).Error; err != nil {
-		return 0, fmt.Errorf("failed to save stuck-session timeout: %w", err)
+	cpoID, now := *principal.CPOID, service.now()
+	err := service.database.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var rows []models.Settings
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("cpo_id = ?", cpoID).Find(&rows).Error; err != nil {
+			return fmt.Errorf("failed to get stuck-session timeout: %w", err)
+		}
+		before := models.Settings{StuckSessionTimeoutMinutes: StuckSessionTimeoutDefaultMinutes}
+		if len(rows) == 1 {
+			before = rows[0]
+		}
+		row := models.Settings{CPOID: cpoID, StuckSessionTimeoutMinutes: minutes, CreatedAt: now, UpdatedAt: now}
+		if err := tx.Clauses(clause.OnConflict{
+			Columns:   []clause.Column{{Name: "cpo_id"}},
+			DoUpdates: clause.AssignmentColumns([]string{"stuck_session_timeout_minutes", "updated_at"}),
+		}).Create(&row).Error; err != nil {
+			return fmt.Errorf("failed to save stuck-session timeout: %w", err)
+		}
+		after := before
+		after.StuckSessionTimeoutMinutes = minutes
+		if details := settingsAuditDetails(before, after); details != nil {
+			return writeAudit(tx, principal.UserID, cpoID, "CPO_SETTINGS_UPDATED", details, now)
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, err
 	}
 	return minutes, nil
 }

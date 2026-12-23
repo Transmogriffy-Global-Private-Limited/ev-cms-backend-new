@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -60,7 +61,11 @@ func TestStuckSessionTimeoutSettingWithPostgreSQL(t *testing.T) {
 	}
 	service := NewService(gormDB, cmsmail.NewOutbox(box), true, "dummy.connection.url")
 	role := constants.CPORoleOwner
-	principal := auth.Principal{UserID: uuid.New(), Scope: constants.AuthScopeCPO, CPOID: &cpoRecord.ID, Role: &role}
+	staff := models.User{ID: uuid.New(), Email: suffix + "@example.test", PasswordHash: "unused-test-hash", FullName: "Settings Admin", IsActive: true, PasswordChangedAt: now, CreatedAt: now, UpdatedAt: now}
+	if err := gormDB.Create(&staff).Error; err != nil {
+		t.Fatalf("create staff: %v", err)
+	}
+	principal := auth.Principal{UserID: staff.ID, Scope: constants.AuthScopeCPO, CPOID: &cpoRecord.ID, Role: &role}
 
 	if minutes, err := service.GetStuckSessionTimeout(ctx, principal); err != nil || minutes != 30 {
 		t.Fatalf("timeout without settings row = %d, %v; want 30", minutes, err)
@@ -119,6 +124,22 @@ func TestStuckSessionTimeoutSettingWithPostgreSQL(t *testing.T) {
 		t.Fatalf("timeout after settings form update = %d, %v; want 45", minutes, err)
 	}
 
+	// Each save that changed something is in the audit log once, with the old
+	// and new figures; a save that changes nothing adds no row.
+	saveSettingsForm(map[string]string{"wallet_min_balance": "60"})
+	var audits []models.AuditLog
+	if err := gormDB.Where("cpo_id = ? AND action = 'CPO_SETTINGS_UPDATED'", cpoRecord.ID).Order("created_at, id").Find(&audits).Error; err != nil || len(audits) != 5 {
+		t.Fatalf("settings audit rows = %d %v, want 5", len(audits), err)
+	}
+	first, last := audits[0], audits[4]
+	if first.UserID == nil || *first.UserID != staff.ID || first.Details["invoice_note_changed"] != true || strings.Contains(fmt.Sprint(first.Details), "Thanks") {
+		t.Fatalf("first settings audit = %+v", first)
+	}
+	changed, previous := last.Details["changed_fields"].(map[string]any), last.Details["previous_fields"].(map[string]any)
+	if len(changed) != 1 || changed["wallet_min_balance"] != float64(60) || previous["wallet_min_balance"] != float64(50) {
+		t.Fatalf("last settings audit = %+v", last.Details)
+	}
+
 	// The database refuses an out-of-range value even past the service.
 	for _, bad := range []int{9, 241} {
 		if err := gormDB.Model(&models.Settings{}).Where("cpo_id = ?", cpoRecord.ID).Update("stuck_session_timeout_minutes", bad).Error; err == nil || !strings.Contains(err.Error(), "chk_settings_stuck_session_timeout") {
@@ -132,7 +153,7 @@ func TestStuckSessionTimeoutSettingWithPostgreSQL(t *testing.T) {
 	if err := gormDB.Create(&other).Error; err != nil {
 		t.Fatalf("create second CPO: %v", err)
 	}
-	otherPrincipal := auth.Principal{UserID: uuid.New(), Scope: constants.AuthScopeCPO, CPOID: &other.ID, Role: &role}
+	otherPrincipal := auth.Principal{UserID: staff.ID, Scope: constants.AuthScopeCPO, CPOID: &other.ID, Role: &role}
 	if _, err := service.SetStuckSessionTimeout(ctx, otherPrincipal, 120); err != nil {
 		t.Fatalf("timeout-only save: %v", err)
 	}

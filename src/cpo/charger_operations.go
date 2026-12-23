@@ -129,6 +129,12 @@ func (service *Service) RequestChargerOperation(ctx context.Context, principal a
 			}
 			return nil
 		}
+		// The parameters stay out: a configuration value can be a secret.
+		if err := writeAudit(tx, principal.UserID, *principal.CPOID, "CHARGER_COMMAND_SENT", models.JSONB{
+			"charger_id": charger.ID, "charger_code": charger.ChargerID, "operation_id": operation.ID, "kind": operation.Kind, "connector_number": connectorNumber,
+		}, operation.CreatedAt); err != nil {
+			return err
+		}
 		return service.emitChargerOperationEvent(tx, operation)
 	}); err != nil {
 		return ChargerOperationResponse{}, fmt.Errorf("persist charger operation: %w", err)

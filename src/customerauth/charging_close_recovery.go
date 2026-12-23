@@ -144,6 +144,12 @@ func (service *Service) rememberCloseRequest(ctx context.Context, sessionID, sta
 			return errSessionCloseNotEligible
 		}
 		now := service.now()
+		// Asking again with the same words is the same request.
+		if session.CloseRequestedBy == nil || *session.CloseRequestedBy != staffUserID || session.CloseRequestReason == nil || *session.CloseRequestReason != reason || session.CloseRequestDroppedAt != nil {
+			if err := auditStaffClose(tx, session, staffUserID, AuditSessionCloseRequested, models.JSONB{"reason": reason}, now); err != nil {
+				return err
+			}
+		}
 		if err := tx.Model(&session).Updates(map[string]any{"close_requested_at": now, "close_requested_by": staffUserID, "close_request_reason": reason, "close_request_dropped_at": nil, "updated_at": now}).Error; err != nil {
 			return err
 		}

@@ -125,6 +125,10 @@ func TestSupportWorkflowWithPostgreSQL(t *testing.T) {
 		t.Fatalf("ticket mail action URL did not carry ticket context: %s", payload)
 	}
 
+	// Only the CPO's own three actions are in its audit log, and never the text.
+	if got := supportAudits(t, gormDB, created.ID); got != "SUPPORT_TICKET_CREATED SUPPORT_TICKET_REPLIED SUPPORT_TICKET_REPLIED" {
+		t.Fatalf("ticket audit = %q", got)
+	}
 	if _, err := service.SetStatus(ctx, platform, created.ID, StatusRequest{Status: "RESOLVED", Reason: "Resolved notification coverage"}); err != nil {
 		t.Fatalf("OPEN -> RESOLVED: %v", err)
 	}
@@ -383,4 +387,27 @@ func supportMailRecipients(t *testing.T, database *gorm.DB, cpoID uuid.UUID, tem
 		recipients[job.ToEmail] = true
 	}
 	return recipients
+}
+
+// supportAudits lists a ticket's audit actions, oldest first, and fails when
+// a row carries the ticket's subject or a message.
+func supportAudits(t *testing.T, database *gorm.DB, ticketID uuid.UUID) string {
+	t.Helper()
+	var rows []models.AuditLog
+	if err := database.Where("entity = 'SUPPORT_TICKET' AND entity_id = ?", ticketID).Order("created_at, action, id").Find(&rows).Error; err != nil {
+		t.Fatal(err)
+	}
+	actions := []string{}
+	for _, row := range rows {
+		if row.UserID == nil || row.CPOID == nil {
+			t.Fatalf("audit row without its staff member: %+v", row)
+		}
+		for key := range row.Details {
+			if key != "reopened" && key != "customer_id" && key != "from" && key != "to" {
+				t.Fatalf("unexpected audit detail %q", key)
+			}
+		}
+		actions = append(actions, row.Action)
+	}
+	return strings.Join(actions, " ")
 }
