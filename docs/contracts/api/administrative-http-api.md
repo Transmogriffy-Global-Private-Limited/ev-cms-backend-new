@@ -4268,7 +4268,8 @@ login request
   -> verify
   -> store access + current refresh token securely
   -> call /auth/me
-  -> if must_change_password: force password-change screen
+  -> if must_change_password in CPO scope: force password-change screen
+  -> if must_change_password in PLATFORM scope: show a reminder, do not block
   -> otherwise enter platform or CPO application
   -> for CPO business calls attach current X-CPO-App-ID
   -> refresh before/after access expiry

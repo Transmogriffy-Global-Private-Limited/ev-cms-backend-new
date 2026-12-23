@@ -46,9 +46,10 @@ override its values.
 Copy-Item .env.example .env
 ```
 
-The initial superadmin email and password, independent authentication and
+The initial superadmin email, independent authentication and
 encryption keys, and SMTP settings are required by the credential surface.
-`MAIL_ENABLED=true` is required for administrative login and password recovery.
+`MAIL_ENABLED=true` is required for administrative login, password recovery and
+the first superadmin's temporary password, which is sent by email.
 The checked-in example selects Hostinger implicit TLS on
 `smtp.hostinger.com:465` with `team@transev.in`; supply only the mailbox
 password in the ignored `.env` or process environment. Do not commit `.env` or
@@ -62,7 +63,8 @@ go run .
 ```
 
 Startup connects to PostgreSQL and applies embedded versioned up migrations
-before idempotently bootstrapping the configured initial superadmin and serving
+before idempotently bootstrapping the configured initial superadmin and, when
+`HOME_CPO_SEED_ENABLED=true`, the platform owner's own company, and serving
 requests. The code default remains `127.0.0.1:8080`; the current development
 example opts into temporary unrestricted network access with:
 

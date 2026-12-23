@@ -1,6 +1,6 @@
 # WI-20261223 CPO and Driver extras
 
-- Status: In progress. Owner: Anubhab (built by a Claude thread). Started 2026-12-23.
+- Status: Done, live on VPS2 since 2026-12-23 (with the CPO routes). Owner: Anubhab (built by a Claude thread). Started 2026-12-23.
 - Development-plan reference: CPO administration, CoW fleet, CoW Drivers.
 - Driver app (3 routes, 427 operations): the Driver's own stored documents with an expiry mark, view only (`src/driverduty/own_documents.go`), and a day by day work summary of hours, jobs, charges, kWh and offers (`summary.go`).
 - Van fleet board and Driver board (`src/cowboard`, facts from `src/cowfleet/board.go`): one rule says what each van and Driver is doing now. ROAMING vans are judged by `cowfleet.RoamingVans` and FIXED vans by the FIXED start gate's checks; a test holds board and gate together. The number of queries does not grow with the fleet.

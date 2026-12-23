@@ -15,6 +15,32 @@ undocumented database intervention.
 - The first administrator email is correct. Generated passwords are never
   returned by an API.
 
+## The Platform Owner's Own Company
+
+With `HOME_CPO_SEED_ENABLED=true` each start looks after one CPO, found by its
+GSTIN, before the server accepts requests:
+
+| Database | What the start does |
+|---|---|
+| No CPOs | Creates the company as `ACTIVE` with a random app ID, its primary admin (temporary password by email), every module and a permanent subscription. All of it or, on any error, none of it, and the start fails |
+| Has a CPO with this GSTIN | Adds only modules nobody has ever switched on or off, and makes the subscription permanent. Name, app ID, status, admin and passwords stay as they are. If this fails, the log says so and the server still starts |
+| Has CPOs, none with this GSTIN | Creates nothing and logs it |
+
+A module switched off by hand stays off, a suspended company stays suspended
+and a paused subscription stays paused. An ended or shorter subscription is
+made permanent again.
+
+Permanent means the free plan `home_cpo_permanent`: 120 years with CoW
+included, created through the normal plan steps. Subscriptions have no "never
+ends". Do not issue that plan to other CPOs.
+
+A new CPO module must be added to `src/homecpo/modules.go`; a test compares the
+list with the keys PostgreSQL accepts. Everything is recorded against the
+configured SuperAdmin, or the longest-standing active one.
+
+Razorpay keys, GST profiles, prices, hubs, chargers, vans, Drivers and staff are
+not created. The admin adds them in the portal.
+
 ## Primary Flow
 
 ```text

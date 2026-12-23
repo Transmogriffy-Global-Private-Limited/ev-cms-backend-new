@@ -42,7 +42,6 @@ Required for startup:
 
 - `DATABASE_URL`
 - `SUPERADMIN_EMAIL`
-- `SUPERADMIN_PASSWORD` (10 to 128 characters)
 - `JWT_SIGNING_KEY_B64` (at least 32 decoded bytes)
 - `JWT_ENCRYPTION_KEY_B64` (exactly 32 decoded bytes)
 - `OTP_HMAC_KEY_B64` (at least 32 decoded bytes)
@@ -73,10 +72,20 @@ encryption or OTP key.
 Startup is safe to repeat:
 
 1. If the configured email does not exist, it creates an active, verified user
-   with an Argon2id password hash and grants platform authority.
+   with a random temporary password, grants platform authority and queues the
+   `PLATFORM_ADMIN_INVITE` email that carries the password. Only its Argon2id
+   hash and the encrypted mail job are stored. With `MAIL_ENABLED=false` nobody
+   is created and the log says so; the next start with mail on does it.
 2. If the user exists without platform authority, it grants that authority.
 3. If the platform admin already exists, startup succeeds without changing the
-   password.
+   password and sends no email. A deactivated one stays deactivated.
+
+The login response says `must_change_password=true` and a reminder email goes
+out until the temporary password is changed, but platform operations keep
+working; only CPO business operations are refused with a temporary password. If
+the invitation is lost, use password recovery. A new `SUPERADMIN_EMAIL` adds
+another SuperAdmin and leaves the earlier one in place, which is also the way
+back in when a mailbox is lost.
 
 Bootstrap is serialized with a PostgreSQL advisory transaction lock so two
 application instances cannot create duplicate identities. The password is

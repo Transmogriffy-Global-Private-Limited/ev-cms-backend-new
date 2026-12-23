@@ -47,9 +47,32 @@ defined in `internal/http-request-logging.md`.
 | `CORS_ALLOW_ALL` | Default and development example `false`; use an explicit approved origin when cross-origin development is required. |
 | `API_DOCS_ENABLED` | Boolean, default `true`; controls registration of `/docs`, `/docs/`, and `/openapi.yaml` |
 | `LOG_LEVEL` | Optional; `INFO` default. `DEBUG` enables additional safe developer diagnostics; no other value is accepted. |
-| `SUPERADMIN_EMAIL` | Required valid email |
-| `SUPERADMIN_PASSWORD` | Required, 10 to 128 characters; existing password is never overwritten |
+| `SUPERADMIN_EMAIL` | Required valid email. A missing person is created at startup with a temporary password sent by email (needs `MAIL_ENABLED=true`); an existing one is never changed |
 | `SUPERADMIN_FULL_NAME` | Default `Platform Superadmin` |
+
+`SUPERADMIN_PASSWORD` is no longer read. An `.env` that still has it works;
+delete the line.
+
+## Home CPO
+
+The platform owner's own company as a CPO (`src/homecpo`). With the switch on,
+each start makes sure it exists with every module and a permanent
+subscription. The behaviour is described in
+[CPO onboarding](../guides/workflows/cpo-onboarding.md#the-platform-owners-own-company).
+
+| Variable | Requirement / default |
+|---|---|
+| `HOME_CPO_SEED_ENABLED` | Boolean, default `false`; when `false` nothing below is read |
+| `HOME_CPO_BUSINESS_NAME` | Required when on |
+| `HOME_CPO_COMPANY_TYPE` | Required when on; `COMPANY` or `INDIVIDUAL` |
+| `HOME_CPO_SLUG` | Required when on; lowercase words joined by hyphens |
+| `HOME_CPO_GSTIN` | Required when on; valid checksum and same state as `HOME_CPO_STATE`. It is how later starts recognise the company |
+| `HOME_CPO_ADDRESS`, `HOME_CPO_CITY`, `HOME_CPO_STATE`, `HOME_CPO_PINCODE` | Required when on; same rules as CPO creation |
+| `HOME_CPO_ADMIN_EMAIL` | Required when on; must differ from `SUPERADMIN_EMAIL`, because one email is one login with one password |
+| `HOME_CPO_ADMIN_FULL_NAME` | Required when on |
+
+A missing or wrong value stops the start before the database is touched, and
+the error names the setting but not its value.
 
 ## Authentication
 
@@ -218,7 +241,7 @@ explicit boolean flags. Plaintext SMTP is intentionally unavailable.
 
 Never log, commit, document, or return:
 
-- superadmin or SMTP passwords;
+- temporary, administrator or SMTP passwords;
 - signing, encryption, or HMAC keys;
 - OTPs, refresh tokens, or access tokens;
 - Razorpay secrets.

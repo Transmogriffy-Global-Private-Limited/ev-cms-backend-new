@@ -80,9 +80,9 @@ fix, not by running an older binary.
 | Caddy configuration | `/etc/caddy/Caddyfile` |
 | PostgreSQL database | `devevcmsnewdb`, owned by `postgres` |
 
-The `.env` file must remain mode `0600`. It contains the superadmin bootstrap
-password, SMTP password, database password, and encryption material and must
-never be committed or printed.
+The `.env` file must remain mode `0600`. It contains the SMTP password,
+database password, and encryption material and must never be committed or
+printed.
 
 ## Configuration
 
@@ -95,7 +95,15 @@ The deployment copies `.env.example` to `.env`, then overrides:
 
 `DATABASE_URL` and `SMTP_PASSWORD` contain deployment secrets only in the
 ignored environment file. Startup idempotently retains the configured platform
-superadmin.
+superadmin. `HOME_CPO_SEED_ENABLED` is not set here, so the home company seed is
+off.
+
+A new installation starts from an empty CMS database. Give it an empty HAL
+database too: the HAL ties each charger ID to one CPO ID, so chargers added
+again under a new CPO would clash with the old mapping. Set
+`CPO_ONBOARDING_URL_TEMPLATE` to the real portal address first, because the
+home company admin's invitation links there, and build the portal and apps with
+the new CPO's app ID (shown to a SuperAdmin on the CPO).
 
 The deployment environment explicitly records `API_DOCS_ENABLED=true` and the
 documented platform event, realtime, worker-staleness, and maintenance defaults.

@@ -67,8 +67,9 @@ OpenAPI; do not maintain a separate frontend schema.
   refresh, and clear everything on `invalid_refresh_token`. Coordinate tabs
   that share a refresh token. Refresh proactively before expiry and also on
   focus.
-- `must_change_password` (temporary password) allows only account password and
-  session operations until changed.
+- `must_change_password` (temporary password): a CPO session can use only account
+  password and session operations until it is changed. A PLATFORM session keeps
+  working, so show a SuperAdmin a reminder and never block the portal on it.
 - `logout` revokes the current session; `logout-all` and password
   change/reset revoke every session of that identity, across PLATFORM and CPO
   scopes. Return to login afterwards.

@@ -64,7 +64,9 @@ protocol responsibilities.
   particular, `API_DOCS_ENABLED` controls registration of both `/docs/` and
   `/openapi.yaml`; `LOG_LEVEL=DEBUG` never relaxes logging exclusions.
 - The service applies pending up migrations and idempotently bootstraps the
-  configured initial superadmin at startup. Use
+  configured initial superadmin at startup. With `HOME_CPO_SEED_ENABLED=true`
+  it also maintains the platform owner's own CPO (`src/homecpo`); every new CPO
+  module must be added to that package's module list. Use
   `go run ./cmd/migrate -direction up|down` only after inspecting the target
   database; down migrations can remove data.
 - The development hosting procedure, health checks, and safe rehost sequence
