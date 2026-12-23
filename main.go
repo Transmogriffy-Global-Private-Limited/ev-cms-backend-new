@@ -26,6 +26,7 @@ import (
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/driverdocs"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/driverduty"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/halops"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/homecpo"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/inbox"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/integrations"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/invoice"
@@ -61,6 +62,10 @@ func run() error {
 
 	cfg, err := config.Load()
 	if err != nil {
+		return fmt.Errorf("load configuration: %w", err)
+	}
+
+	if err := homecpo.ValidateSettings(cfg); err != nil {
 		return fmt.Errorf("load configuration: %w", err)
 	}
 
@@ -159,6 +164,11 @@ func run() error {
 		WithOperationalCapabilities(halOperations, liveOperations).
 		WithOperationalEvents(operationalEvents).
 		WithInvoices(invoiceService)
+	if _, err := homecpo.Seed(ctx, gormDB, cfg.HomeCPO, cfg.Superadmin.Email, homecpo.Dependencies{
+		Outbox: outbox, MailEnabled: cfg.Mail.Enabled, Events: platformService, Frontend: cfg.Frontend,
+	}); err != nil {
+		return fmt.Errorf("seed home CPO: %w", err)
+	}
 	customerAuthService, err := customerauth.NewService(
 		gormDB, cfg.Auth, cfg.Mail.Enabled, outbox, tokenManager,
 	)

@@ -2212,6 +2212,12 @@ func (service *Service) find(ctx context.Context, cpoID uuid.UUID) (models.CPO, 
 	return record, nil
 }
 
+// ValidateCreateRequest applies the rules Create applies, without writing
+// anything, so startup can refuse wrong home-CPO settings before it begins.
+func ValidateCreateRequest(request CreateRequest) error {
+	return validateCreateRequest(normalizeCreateRequest(request))
+}
+
 func normalizeCreateRequest(request CreateRequest) CreateRequest {
 	request.Slug = normalizeSlug(request.Slug)
 	request.BusinessName = normalizeCPOText(request.BusinessName)

@@ -29,6 +29,7 @@ type Config struct {
 	APIDocsEnabled       bool
 	LogLevel             LogLevel
 	Superadmin           Superadmin
+	HomeCPO              HomeCPO
 	Auth                 Auth
 	Mail                 Mail
 	Invoice              Invoice
@@ -83,6 +84,23 @@ type FrontendLinks struct {
 type Superadmin struct {
 	Email    string
 	FullName string
+}
+
+// HomeCPO describes the platform owner's own company. When Enabled, startup
+// makes sure it exists with every module and a permanent subscription
+// (src/homecpo). It is off by default and then nothing else here is read.
+type HomeCPO struct {
+	Enabled       bool
+	BusinessName  string
+	CompanyType   string
+	Slug          string
+	GSTIN         string
+	Address       string
+	City          string
+	State         string
+	Pincode       string
+	AdminEmail    string
+	AdminFullName string
 }
 
 type Encryption struct {
@@ -178,6 +196,10 @@ func Load() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	homeCPOEnabled, err := boolOrDefault("HOME_CPO_SEED_ENABLED", false)
+	if err != nil {
+		return Config{}, err
+	}
 	smtpUseTLS, err := boolOrDefault("SMTP_USE_TLS", false)
 	if err != nil {
 		return Config{}, err
@@ -197,6 +219,7 @@ func Load() (Config, error) {
 			Email:    normalizeEmail(os.Getenv("SUPERADMIN_EMAIL")),
 			FullName: envOrDefault("SUPERADMIN_FULL_NAME", "Platform Superadmin"),
 		},
+		HomeCPO: homeCPOFromEnvironment(homeCPOEnabled),
 		Auth: Auth{
 			Issuer:            envOrDefault("AUTH_ISSUER", "ev-cms"),
 			Audience:          envOrDefault("AUTH_AUDIENCE", "ev-cms-api"),
@@ -300,6 +323,26 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 	return cfg, nil
+}
+
+func homeCPOFromEnvironment(enabled bool) HomeCPO {
+	if !enabled {
+		return HomeCPO{}
+	}
+	value := func(name string) string { return strings.TrimSpace(os.Getenv(name)) }
+	return HomeCPO{
+		Enabled:       true,
+		BusinessName:  value("HOME_CPO_BUSINESS_NAME"),
+		CompanyType:   strings.ToUpper(value("HOME_CPO_COMPANY_TYPE")),
+		Slug:          value("HOME_CPO_SLUG"),
+		GSTIN:         value("HOME_CPO_GSTIN"),
+		Address:       value("HOME_CPO_ADDRESS"),
+		City:          value("HOME_CPO_CITY"),
+		State:         value("HOME_CPO_STATE"),
+		Pincode:       value("HOME_CPO_PINCODE"),
+		AdminEmail:    normalizeEmail(os.Getenv("HOME_CPO_ADMIN_EMAIL")),
+		AdminFullName: value("HOME_CPO_ADMIN_FULL_NAME"),
+	}
 }
 
 func (cfg Config) Validate() error {
