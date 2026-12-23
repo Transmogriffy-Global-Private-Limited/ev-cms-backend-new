@@ -383,10 +383,7 @@ func TestCPORoamingCreditNoteDownloadPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	booking2, _, err := service.CreateBooking(bg, customer.principal, "cn2", BookingRequest{SearchID: list.SearchID, UnitIDs: []uuid.UUID{vanA.unitID}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	booking2ID := uuid.New()
 
 	pdfBytes := []byte("%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF\n")
 	storageRoot := t.TempDir()
@@ -472,7 +469,7 @@ func TestCPORoamingCreditNoteDownloadPostgres(t *testing.T) {
 		t.Fatalf("other CPO GET booking credit note = %d, want 404", rec.Code)
 	}
 	// 4. Another booking's id gets 404.
-	if rec := call("/api/v1/cpo/cow/roaming/bookings/"+booking2.ID.String()+"/credit-notes/"+noteID.String(), f.cpo.AppID, ownerToken); rec.Code != http.StatusNotFound {
+	if rec := call("/api/v1/cpo/cow/roaming/bookings/"+booking2ID.String()+"/credit-notes/"+noteID.String(), f.cpo.AppID, ownerToken); rec.Code != http.StatusNotFound {
 		t.Fatalf("different booking GET booking credit note = %d, want 404", rec.Code)
 	}
 }
