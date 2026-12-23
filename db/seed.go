@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"strings"
 	"time"
 
@@ -15,14 +16,25 @@ import (
 	"gorm.io/gorm/clause"
 )
 
+// SuperadminInvite queues the invitation carrying a new SuperAdmin's temporary
+// password, inside the transaction that creates the person.
+type SuperadminInvite func(tx *gorm.DB, user models.User, temporaryPassword string) error
+
+// SeedSuperadmin makes sure the configured email is a platform SuperAdmin. A new
+// person gets a random temporary password in the same invitation email a portal
+// invite sends; it is stored only as a hash. An existing person keeps their
+// password and gets no email. With mail off (invite is nil) a missing person is
+// not created, because nobody could receive the password or a login code; the
+// next start with mail on creates them.
 func SeedSuperadmin(
 	ctx context.Context,
 	database *gorm.DB,
 	seed config.Superadmin,
+	invite SuperadminInvite,
 ) error {
 	email := strings.ToLower(strings.TrimSpace(seed.Email))
-	if email == "" || seed.Password == "" {
-		return errors.New("superadmin bootstrap credentials are required")
+	if email == "" {
+		return errors.New("superadmin bootstrap email is required")
 	}
 
 	return database.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -43,28 +55,40 @@ func SeedSuperadmin(
 
 		created := false
 		if errors.Is(result.Error, gorm.ErrRecordNotFound) {
-			passwordHash, err := security.HashPassword(seed.Password)
+			if invite == nil {
+				log.Printf("superadmin bootstrap skipped: the configured administrator does not exist yet and MAIL_ENABLED is false")
+				return nil
+			}
+			temporaryPassword, err := security.RandomToken(24)
+			if err != nil {
+				return fmt.Errorf("generate bootstrap superadmin password: %w", err)
+			}
+			passwordHash, err := security.HashPassword(temporaryPassword)
 			if err != nil {
 				return fmt.Errorf("hash bootstrap superadmin password: %w", err)
 			}
 			now := time.Now().UTC()
 			user = models.User{
-				ID:                uuid.New(),
-				Email:             email,
-				PasswordHash:      passwordHash,
-				FullName:          strings.TrimSpace(seed.FullName),
-				IsActive:          true,
-				IsVerified:        true,
-				MFAEnabled:        true,
-				PasswordChangedAt: now,
-				CreatedAt:         now,
-				UpdatedAt:         now,
+				ID:                 uuid.New(),
+				Email:              email,
+				PasswordHash:       passwordHash,
+				FullName:           strings.TrimSpace(seed.FullName),
+				IsActive:           true,
+				IsVerified:         true,
+				MFAEnabled:         true,
+				MustChangePassword: true,
+				PasswordChangedAt:  now,
+				CreatedAt:          now,
+				UpdatedAt:          now,
 			}
 			if user.FullName == "" {
 				user.FullName = "Platform Superadmin"
 			}
 			if err := tx.Create(&user).Error; err != nil {
 				return fmt.Errorf("create bootstrap superadmin identity: %w", err)
+			}
+			if err := invite(tx, user, temporaryPassword); err != nil {
+				return fmt.Errorf("queue bootstrap superadmin invitation: %w", err)
 			}
 			created = true
 		}

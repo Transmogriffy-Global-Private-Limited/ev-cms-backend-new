@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/db"
-	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/config"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/constants"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cpopermissions"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/models"
@@ -38,7 +37,7 @@ func TestCPOAdministrativeAppIDLoginWithPostgreSQL(t *testing.T) {
 	}
 	email := "appid-admin-" + uuid.NewString() + "@example.test"
 	password := "AppIDLogin-Test!123"
-	if err := db.SeedSuperadmin(ctx, database, config.Superadmin{Email: email, Password: password, FullName: "App-ID Admin"}); err != nil {
+	if err := testsupport.CreateSuperadmin(ctx, database, testsupport.Superadmin{Email: email, Password: password, FullName: "App-ID Admin"}); err != nil {
 		t.Fatal(err)
 	}
 	var user models.User

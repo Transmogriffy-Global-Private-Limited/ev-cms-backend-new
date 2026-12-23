@@ -82,7 +82,6 @@ type FrontendLinks struct {
 
 type Superadmin struct {
 	Email    string
-	Password string
 	FullName string
 }
 
@@ -196,7 +195,6 @@ func Load() (Config, error) {
 		LogLevel:       LogLevel(strings.ToUpper(envOrDefault("LOG_LEVEL", string(LogLevelInfo)))),
 		Superadmin: Superadmin{
 			Email:    normalizeEmail(os.Getenv("SUPERADMIN_EMAIL")),
-			Password: os.Getenv("SUPERADMIN_PASSWORD"),
 			FullName: envOrDefault("SUPERADMIN_FULL_NAME", "Platform Superadmin"),
 		},
 		Auth: Auth{
@@ -314,10 +312,6 @@ func (cfg Config) Validate() error {
 		return errors.New("SUPERADMIN_EMAIL is required")
 	case !validEmail(cfg.Superadmin.Email):
 		return errors.New("SUPERADMIN_EMAIL must be a valid email address")
-	case cfg.Superadmin.Password == "":
-		return errors.New("SUPERADMIN_PASSWORD is required")
-	case len(cfg.Superadmin.Password) < 10:
-		return errors.New("SUPERADMIN_PASSWORD must contain at least 10 characters")
 	case cfg.Auth.Issuer == "" || cfg.Auth.Audience == "":
 		return errors.New("AUTH_ISSUER and AUTH_AUDIENCE must not be blank")
 	case cfg.Auth.AccessTTL <= 0 || cfg.Auth.SessionTTL <= cfg.Auth.AccessTTL:

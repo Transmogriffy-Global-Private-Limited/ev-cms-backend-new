@@ -38,7 +38,7 @@ func TestAdministrativeChallengeAndPasswordConcurrencyWithPostgreSQL(t *testing.
 
 	email := "auth-concurrency-" + uuid.NewString() + "@example.com"
 	oldPassword := "InitialPassword!123"
-	if err := db.SeedSuperadmin(ctx, gormDB, config.Superadmin{Email: email, Password: oldPassword, FullName: "Concurrency Admin"}); err != nil {
+	if err := testsupport.CreateSuperadmin(ctx, gormDB, testsupport.Superadmin{Email: email, Password: oldPassword, FullName: "Concurrency Admin"}); err != nil {
 		t.Fatalf("seed administrative identity: %v", err)
 	}
 	var user models.User
@@ -152,14 +152,17 @@ func TestPlatformAuthenticationLifecycleWithPostgreSQL(t *testing.T) {
 
 	email := "auth-" + uuid.NewString() + "@example.com"
 	initialPassword := "InitialPassword!123"
-	seed := config.Superadmin{
+	if err := testsupport.CreateSuperadmin(ctx, gormDB, testsupport.Superadmin{
 		Email: email, Password: initialPassword, FullName: "Auth Test Admin",
+	}); err != nil {
+		t.Fatalf("create superadmin: %v", err)
 	}
-	if err := db.SeedSuperadmin(ctx, gormDB, seed); err != nil {
-		t.Fatalf("seed first superadmin: %v", err)
-	}
-	seed.Password = "MustNotOverwrite!456"
-	if err := db.SeedSuperadmin(ctx, gormDB, seed); err != nil {
+	authService, mailBox := newIntegrationAuthService(t, gormDB)
+	// A start with the same email must leave an existing SuperAdmin alone.
+	if err := db.SeedSuperadmin(ctx, gormDB, config.Superadmin{Email: email, FullName: "Someone Else"}, func(*gorm.DB, models.User, string) error {
+		t.Fatal("an existing superadmin must not be invited again")
+		return nil
+	}); err != nil {
 		t.Fatalf("repeat superadmin seed: %v", err)
 	}
 
@@ -171,15 +174,14 @@ func TestPlatformAuthenticationLifecycleWithPostgreSQL(t *testing.T) {
 	if err != nil || !matchesInitial {
 		t.Fatalf("initial password was not retained: matches=%v err=%v", matchesInitial, err)
 	}
-	matchesReplacement, err := security.VerifyPassword(seed.Password, user.PasswordHash)
-	if err != nil {
-		t.Fatalf("verify non-overwrite password: %v", err)
+	var invitations int64
+	if err := gormDB.Model(&models.MailOutbox{}).Where("to_email = ?", email).Count(&invitations).Error; err != nil {
+		t.Fatalf("count seed mail: %v", err)
 	}
-	if matchesReplacement {
-		t.Fatal("repeated seed overwrote the existing password")
+	if invitations != 0 || user.MustChangePassword || user.FullName != "Auth Test Admin" {
+		t.Fatalf("repeated seed touched an existing superadmin: mails=%d user=%#v", invitations, user.FullName)
 	}
 
-	authService, mailBox := newIntegrationAuthService(t, gormDB)
 	ip := "127.0.0.1"
 	metadata := RequestMetadata{IPAddress: &ip, UserAgent: "auth-integration-test"}
 	challenge, err := authService.Login(ctx, "", LoginRequest{

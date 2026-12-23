@@ -99,6 +99,16 @@ func pageQuery(query PageQuery) (PageQuery, error) {
 	return query, nil
 }
 
+// BootstrapInvite queues, for the first SuperAdmin created at startup, the same
+// invitation email InviteOrGrant sends.
+func BootstrapInvite(outbox *cmsmail.Outbox) func(*gorm.DB, models.User, string) error {
+	return func(tx *gorm.DB, user models.User, temporaryPassword string) error {
+		return outbox.EnqueueMessageWithContext(tx, user.Email, "PLATFORM_ADMIN_INVITE",
+			cmsmail.MessagePayload{RecipientName: user.FullName, TemporaryPassword: temporaryPassword},
+			cmsmail.MessageContext{UserID: &user.ID})
+	}
+}
+
 func (service *Service) InviteOrGrant(
 	ctx context.Context,
 	principal auth.Principal,

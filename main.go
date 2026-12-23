@@ -73,9 +73,6 @@ func run() error {
 	if err := db.ApplyMigrations(ctx, sqlDB); err != nil {
 		return fmt.Errorf("apply database migrations: %w", err)
 	}
-	if err := db.SeedSuperadmin(ctx, gormDB, cfg.Superadmin); err != nil {
-		return fmt.Errorf("seed initial superadmin: %w", err)
-	}
 
 	tokenManager, err := security.NewTokenManager(
 		cfg.Auth.Issuer,
@@ -102,6 +99,13 @@ func run() error {
 		return fmt.Errorf("initialize credential encryption: %w", err)
 	}
 	outbox := cmsmail.NewOutbox(mailSecretBox)
+	var superadminInvite db.SuperadminInvite
+	if cfg.Mail.Enabled {
+		superadminInvite = superadmin.BootstrapInvite(outbox)
+	}
+	if err := db.SeedSuperadmin(ctx, gormDB, cfg.Superadmin, superadminInvite); err != nil {
+		return fmt.Errorf("seed initial superadmin: %w", err)
+	}
 	authService, err := auth.NewService(
 		gormDB,
 		cfg.Auth,

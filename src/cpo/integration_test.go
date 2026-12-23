@@ -303,7 +303,7 @@ func TestConcurrentCPOCreationReusesOneAdminIdentityWithPostgreSQL(t *testing.T)
 	}
 
 	actorEmail := "concurrent-platform-" + uuid.NewString() + "@example.com"
-	if err := db.SeedSuperadmin(ctx, gormDB, config.Superadmin{
+	if err := testsupport.CreateSuperadmin(ctx, gormDB, testsupport.Superadmin{
 		Email:    actorEmail,
 		Password: "PlatformPassword!123",
 		FullName: "Concurrent Platform Admin",
@@ -405,7 +405,7 @@ func TestCPOProvisioningAndFirstAdminLifecycleWithPostgreSQL(t *testing.T) {
 	}
 
 	platformEmail := "platform-" + uuid.NewString() + "@example.com"
-	if err := db.SeedSuperadmin(ctx, gormDB, config.Superadmin{
+	if err := testsupport.CreateSuperadmin(ctx, gormDB, testsupport.Superadmin{
 		Email:    platformEmail,
 		Password: "PlatformPassword!123",
 		FullName: "Platform Test Admin",
@@ -809,7 +809,7 @@ func TestCPOSuperadminDependencyLifecycleWithPostgreSQL(t *testing.T) {
 	}
 
 	platformEmail := "cpo-control-platform-" + uuid.NewString() + "@example.com"
-	if err := db.SeedSuperadmin(ctx, gormDB, config.Superadmin{
+	if err := testsupport.CreateSuperadmin(ctx, gormDB, testsupport.Superadmin{
 		Email:    platformEmail,
 		Password: "PlatformPassword!123",
 		FullName: "CPO Control Platform Admin",
@@ -1424,7 +1424,7 @@ func TestCPOAdminProfileAndNetworkConfigurationWithPostgreSQL(t *testing.T) {
 	}
 
 	platformEmail := "network-platform-" + uuid.NewString() + "@example.com"
-	if err := db.SeedSuperadmin(ctx, gormDB, config.Superadmin{
+	if err := testsupport.CreateSuperadmin(ctx, gormDB, testsupport.Superadmin{
 		Email:    platformEmail,
 		Password: "PlatformPassword!123",
 		FullName: "Network Platform Admin",
@@ -1778,7 +1778,7 @@ func TestAssignChargerToHubTenantScope(t *testing.T) {
 	}
 
 	platformEmail := "network-platform-" + uuid.NewString() + "@example.com"
-	if err := db.SeedSuperadmin(ctx, gormDB, config.Superadmin{
+	if err := testsupport.CreateSuperadmin(ctx, gormDB, testsupport.Superadmin{
 		Email:    platformEmail,
 		Password: "PlatformPassword!123",
 		FullName: "Network Platform Admin",
@@ -2006,7 +2006,7 @@ func TestHubTariffLifecycleWithPostgreSQL(t *testing.T) {
 	}
 
 	platformEmail := "network-platform-" + uuid.NewString() + "@example.com"
-	if err := db.SeedSuperadmin(ctx, gormDB, config.Superadmin{
+	if err := testsupport.CreateSuperadmin(ctx, gormDB, testsupport.Superadmin{
 		Email:    platformEmail,
 		Password: "PlatformPassword!123",
 		FullName: "Network Platform Admin",
@@ -2322,7 +2322,7 @@ func TestHubTariffCreationRejectsInvalidEnums(t *testing.T) {
 	}
 
 	platformEmail := "network-platform-" + uuid.NewString() + "@example.com"
-	if err := db.SeedSuperadmin(ctx, gormDB, config.Superadmin{
+	if err := testsupport.CreateSuperadmin(ctx, gormDB, testsupport.Superadmin{
 		Email:    platformEmail,
 		Password: "PlatformPassword!123",
 		FullName: "Network Platform Admin",

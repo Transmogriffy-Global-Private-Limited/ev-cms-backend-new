@@ -80,7 +80,6 @@ func TestLoadHostingerImplicitSSLConfiguration(t *testing.T) {
 		"API_DOCS_ENABLED":               "false",
 		"LOG_LEVEL":                      "DEBUG",
 		"SUPERADMIN_EMAIL":               "admin@example.com",
-		"SUPERADMIN_PASSWORD":            "a-long-password",
 		"JWT_SIGNING_KEY_B64":            key,
 		"JWT_ENCRYPTION_KEY_B64":         key,
 		"OTP_HMAC_KEY_B64":               key,
@@ -136,7 +135,7 @@ func validTestConfig() Config {
 		APIDocsEnabled: true,
 		LogLevel:       LogLevelInfo,
 		Superadmin: Superadmin{
-			Email: "admin@example.com", Password: "a-long-password", FullName: "Admin",
+			Email: "admin@example.com", FullName: "Admin",
 		},
 		Auth: Auth{
 			Issuer:            "ev-cms",
