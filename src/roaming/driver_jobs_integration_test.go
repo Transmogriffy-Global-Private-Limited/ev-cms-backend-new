@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/driverduty"
 	"github.com/google/uuid"
 )
 
@@ -93,6 +94,14 @@ func TestDriverPastJobsPostgres(t *testing.T) {
 	}
 	if charged.Zone.ID != f.zone.ID || charged.Zone.Name != "Central" || charged.Van.ID != vanA.unitID || charged.Van.Name != vanA.code {
 		t.Fatalf("job places = %+v %+v", charged.Zone, charged.Van)
+	}
+
+	// The daily summary counts the same jobs, the charge and every offer.
+	india := time.FixedZone("IST", 5*3600+30*60)
+	work, err := driverduty.NewService(f.database).GetOwnSummary(bg, driverA, time.Now().In(india).AddDate(0, 0, -1).Format("2006-01-02"), time.Now().In(india).AddDate(0, 0, 1).Format("2006-01-02"))
+	if err != nil || work.Total.Jobs != 2 || work.Total.Charges != 1 || work.Total.EnergyWh != 10000 ||
+		work.Total.Offers != (driverduty.SummaryOffers{Accepted: 2, Declined: 1}) {
+		t.Fatalf("driver A summary = %+v %v", work, err)
 	}
 
 	// Nothing about money or the customer in the reply.

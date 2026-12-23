@@ -17,7 +17,8 @@ import (
 
 const maxRequestBytes = 32 << 10
 
-// RegisterDriverRoutes mounts the Driver's own work and duty routes on the
+// RegisterDriverRoutes mounts the Driver's own work, duty, daily summary and
+// document routes on the
 // Driver group (normally /api/v1/driver). Every route requires a strict Driver
 // session and the matching X-CPO-App-ID header. Start and end take no body.
 func RegisterDriverRoutes(group *gin.RouterGroup, authService *driverauth.Service, service *Service) {
@@ -31,6 +32,42 @@ func RegisterDriverRoutes(group *gin.RouterGroup, authService *driverauth.Servic
 		}
 		view, err := service.GetOwnWork(ctx.Request.Context(), principal)
 		respond(ctx, view, err)
+	})
+	work.GET("/summary", func(ctx *gin.Context) {
+		principal, ok := driverauth.CurrentPrincipal(ctx)
+		if !ok {
+			writeError(ctx, errForbidden)
+			return
+		}
+		view, err := service.GetOwnSummary(ctx.Request.Context(), principal, ctx.Query("from"), ctx.Query("to"))
+		respond(ctx, view, err)
+	})
+	documents := group.Group("/documents", guard...)
+	documents.GET("", func(ctx *gin.Context) {
+		principal, ok := driverauth.CurrentPrincipal(ctx)
+		if !ok {
+			writeError(ctx, errForbidden)
+			return
+		}
+		view, err := service.ListOwnDocuments(ctx.Request.Context(), principal)
+		respond(ctx, view, err)
+	})
+	documents.GET("/:document_id/files/:side", func(ctx *gin.Context) {
+		principal, ok := driverauth.CurrentPrincipal(ctx)
+		if !ok {
+			writeError(ctx, errForbidden)
+			return
+		}
+		documentID, ok := documentIDParam(ctx)
+		if !ok {
+			return
+		}
+		file, err := service.OwnDocumentFile(ctx.Request.Context(), principal, documentID, ctx.Param("side"))
+		if err != nil {
+			writeError(ctx, err)
+			return
+		}
+		writeDocumentFile(ctx, file)
 	})
 	duty := group.Group("/duty", guard...)
 	duty.POST("/start", func(ctx *gin.Context) {

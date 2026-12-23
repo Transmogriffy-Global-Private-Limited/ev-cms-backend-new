@@ -315,6 +315,16 @@ means no diagnostic evidence is retained, not a session error.
   `before_id` from `next_before` and `next_before_id` for more); show the
   Zone, van, times, `end_reason`, km and `charges` / `energy_wh`. There is no
   money and no customer detail on a past job.
+- Driver daily summary and documents: `GET /api/v1/driver/work/summary` is
+  the last 7 days, newest first (send `from` and `to` for up to 31 days):
+  show hours from `minutes_on_duty`, `jobs`, `charges`, `energy_wh` and the
+  `offers` counts. `GET /api/v1/driver/documents` lists what the office
+  stored, view only; show `EXPIRING_SOON` with `days_left` and, for
+  `EXPIRED`, "Contact your office to renew this". Open a file with
+  `GET /api/v1/driver/documents/{document_id}/files/front` or `/back` (only
+  when `back` is not null) and the bearer token; do not keep a copy on the
+  phone. On `503 driver_documents_unavailable` say the file cannot be opened
+  right now.
 - Customer disputes: on a charge, van booking or wallet row, offer "Report a
   problem": `POST /api/v1/app/support/tickets` with `subject`, `body`,
   `link` `{type: CHARGING_SESSION | ROAMING_BOOKING | WALLET_TRANSACTION, id}`

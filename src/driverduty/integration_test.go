@@ -727,6 +727,18 @@ func TestDriverDutyHTTPPostgres(t *testing.T) {
 	if _, ok := body["next_cursor"]; !ok {
 		t.Fatalf("history has no next_cursor key: %v", body)
 	}
+	if code, body := call("GET", "/api/v1/driver/work/summary", app, token); code != 200 || len(body["days"].([]any)) != 7 {
+		t.Fatalf("summary = %d %v", code, body)
+	}
+	if code, body := call("GET", "/api/v1/driver/work/summary?from=2026-12-01", app, token); code != 400 || errorCode(body) != "invalid_range" {
+		t.Fatalf("summary half range = %d %v", code, body)
+	}
+	if code, body := call("GET", "/api/v1/driver/documents", app, token); code != 200 || len(body["documents"].([]any)) != 0 {
+		t.Fatalf("documents = %d %v", code, body)
+	}
+	if code, body := call("GET", "/api/v1/driver/documents/not-an-id/files/front", app, token); code != 404 || errorCode(body) != "document_not_found" {
+		t.Fatalf("document file = %d %v", code, body)
+	}
 	// CoW off: the strict Driver session is refused.
 	if err := f.database.Exec(`UPDATE cpo_module_entitlements SET enabled = false WHERE cpo_id = ? AND module_key = 'cow'`, tenant.cpo.ID).Error; err != nil {
 		t.Fatal(err)

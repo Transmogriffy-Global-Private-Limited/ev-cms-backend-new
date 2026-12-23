@@ -515,6 +515,18 @@ func (service *Service) DriverDocumentFile(ctx context.Context, principal auth.P
 	if !found {
 		return DriverDocumentFile{}, errDriverNotFound
 	}
+	return service.openDocumentFile(database, cpoID, driverID, documentID, side)
+}
+
+// openDocumentFile decrypts one side of one Driver's document. The caller has
+// checked who is asking; the document must belong to that CPO and Driver.
+func (service *Service) openDocumentFile(database *gorm.DB, cpoID, driverID, documentID uuid.UUID, side string) (DriverDocumentFile, error) {
+	if service.documents == nil {
+		return DriverDocumentFile{}, errDocumentsUnavailable
+	}
+	if side != SideFront && side != SideBack {
+		return DriverDocumentFile{}, errDocumentNotFound
+	}
 	var rows []labelledDocumentRow
 	if err := database.Where("id = ? AND cpo_id = ? AND driver_id = ?", documentID, cpoID, driverID).Limit(1).Find(&rows).Error; err != nil {
 		return DriverDocumentFile{}, fmt.Errorf("load driver document: %w", err)

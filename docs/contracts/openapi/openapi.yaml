@@ -11371,6 +11371,65 @@ paths:
           description: "`cow_driver_unavailable` — CoW disabled, CPO no longer ACTIVE or Driver account not ACTIVE; or `cpo_app_id_mismatch`."
           content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
         "500": {$ref: "#/components/responses/InternalError"}
+  /api/v1/driver/work/summary:
+    get:
+      tags: [CoW Driver Duty]
+      operationId: getDriverWorkSummary
+      summary: The Driver's work per day
+      description: |
+        One entry per Indian calendar day, newest first, with every day of the range present, and `total` (the sum of the days). Without dates it is the last 7 days including today; send both `from` and `to` (at most 31 days) for another range. A shift over midnight is split between its days, an open shift counts up to now, a job or charge counts on the day it ended and an offer on the day it came. Jobs are the ones `listDriverRoamingJobs` lists. Charges are those made on the van this Driver had, at a van booking or at its spot. `offers.missed` ran out unanswered; `offers.withdrawn` went away before the Driver could answer and is not counted against them. No money and no kilometres.
+
+        Why it is needed: the Driver sees their own day without adding up shifts and jobs, from the same records as the office.
+      security: [{BearerAuth: []}]
+      parameters:
+        - {$ref: "#/components/parameters/CPOAppIDHeader"}
+        - {name: from, in: query, schema: {type: string, format: date}, description: "First day, YYYY-MM-DD, Indian time"}
+        - {name: to, in: query, schema: {type: string, format: date}, description: "Last day, included"}
+      responses:
+        "200": {description: The work per day, content: {application/json: {schema: {$ref: "#/components/schemas/DriverWorkSummary"}}}}
+        "400": {description: "`invalid_range` (one date only, not a date, from after to, or from in the future) or `range_too_long` (over 31 days)", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {description: "`cow_driver_unavailable` (CoW off, CPO or Driver not ACTIVE) or `cpo_app_id_mismatch`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+  /api/v1/driver/documents:
+    get:
+      tags: [CoW Driver Duty]
+      operationId: listDriverOwnDocuments
+      summary: The Driver's own documents, newest first
+      description: |
+        Every document the office stored for the signed-in Driver, with its label. View only: the office adds and removes documents. `expiry_status` is `NO_EXPIRY`, `VALID`, `EXPIRING_SOON` (0 to 30 days left; a document is valid through its expiry date) or `EXPIRED`, by the Indian date; it only warns and never stops duty. Suspended Drivers see their documents too. Who uploaded a document is not shown.
+
+        Why it is needed: the Driver can check what the office holds and see an expiry coming.
+      security: [{BearerAuth: []}]
+      parameters: [{$ref: "#/components/parameters/CPOAppIDHeader"}]
+      responses:
+        "200": {description: The documents, content: {application/json: {schema: {$ref: "#/components/schemas/DriverOwnDocuments"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {description: "`cow_driver_unavailable` (CoW off, CPO or Driver not ACTIVE) or `cpo_app_id_mismatch`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+  /api/v1/driver/documents/{document_id}/files/{side}:
+    get:
+      tags: [CoW Driver Duty]
+      operationId: downloadDriverOwnDocumentFile
+      summary: Download the front or back of the Driver's own document
+      description: "Only the signed-in Driver's own documents. Sent as an attachment with `Cache-Control: no-store`, `X-Content-Type-Options: nosniff` and a sandbox Content-Security-Policy, so fetch it with the bearer token and show the bytes in the app."
+      security: [{BearerAuth: []}]
+      parameters:
+        - {$ref: "#/components/parameters/CPOAppIDHeader"}
+        - {name: document_id, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: side, in: path, required: true, schema: {type: string, enum: [front, back]}}
+      responses:
+        "200":
+          description: The decrypted file
+          content:
+            image/jpeg: {schema: {type: string, format: binary}}
+            image/png: {schema: {type: string, format: binary}}
+            application/pdf: {schema: {type: string, format: binary}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {description: "`cow_driver_unavailable` (CoW off, CPO or Driver not ACTIVE) or `cpo_app_id_mismatch`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "404": {description: "`document_not_found` (also for another Driver's document, an unknown side or a missing back)", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {description: "`driver_documents_unavailable`: document storage is not configured on this server", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
   /api/v1/driver/roaming/current:
     get:
       tags: [CoW Driver Van Booking]
@@ -18725,6 +18784,58 @@ components:
         end_reason: {type: string, nullable: true, enum: [DRIVER, STAFF, MAX_DURATION, SUSPENDED, ACCOUNT_INACTIVE, COW_UNAVAILABLE]}
         end_note: {type: string, nullable: true, description: Staff reason when CPO staff ended the shift.}
         duration_minutes: {type: integer, minimum: 0}
+    DriverWorkSummary:
+      type: object
+      required: [from, to, total, days]
+      properties:
+        from: {type: string, format: date}
+        to: {type: string, format: date}
+        total: {$ref: "#/components/schemas/DriverWorkFigures"}
+        days:
+          type: array
+          items:
+            allOf:
+              - {type: object, required: [date], properties: {date: {type: string, format: date}}}
+              - {$ref: "#/components/schemas/DriverWorkFigures"}
+    DriverWorkFigures:
+      type: object
+      required: [minutes_on_duty, jobs, charges, energy_wh, offers]
+      properties:
+        minutes_on_duty: {type: integer}
+        jobs: {type: integer, description: Van bookings accepted that are over for this Driver}
+        charges: {type: integer, description: Charges made on the van this Driver had}
+        energy_wh: {type: integer, format: int64}
+        offers: {$ref: "#/components/schemas/DriverOfferCounts"}
+    DriverOfferCounts:
+      type: object
+      required: [accepted, declined, missed, withdrawn]
+      properties:
+        accepted: {type: integer}
+        declined: {type: integer}
+        missed: {type: integer, description: Ran out unanswered}
+        withdrawn: {type: integer, description: Went away before the Driver could answer}
+    DriverOwnDocuments:
+      type: object
+      required: [documents]
+      properties:
+        documents: {type: array, items: {$ref: "#/components/schemas/DriverOwnDocument"}}
+    DriverOwnDocument:
+      type: object
+      required: [id, label, doc_type, document_number, aadhaar_last4, expiry_date, expiry_status, days_left, front, back, created_at]
+      properties:
+        id: {type: string, format: uuid}
+        label: {type: string}
+        doc_type: {type: string, nullable: true, enum: [DRIVING_LICENCE, EPIC, AADHAAR, PAN, null]}
+        document_number: {type: string, nullable: true}
+        aadhaar_last4: {type: string, nullable: true}
+        expiry_date: {type: string, format: date, nullable: true}
+        expiry_status: {type: string, enum: [NO_EXPIRY, VALID, EXPIRING_SOON, EXPIRED]}
+        days_left: {type: integer, nullable: true, description: "Days to the expiry date, 0 on the day itself, negative once expired; null without an expiry date"}
+        front: {$ref: "#/components/schemas/CPOCowDriverDocumentFile"}
+        back:
+          allOf: [{$ref: "#/components/schemas/CPOCowDriverDocumentFile"}]
+          nullable: true
+        created_at: {type: string, format: date-time}
     DriverDutyPage:
       type: object
       additionalProperties: false

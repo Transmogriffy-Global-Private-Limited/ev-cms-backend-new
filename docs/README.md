@@ -82,7 +82,7 @@ from Gin. No generated SDK is currently committed.
   contracts.
 - `contracts/configuration.md` records environment configuration.
 - `contracts/openapi/` owns the embedded OpenAPI source and serving adapter
-  (424 operations); hosted Swagger reflects only the installed binary.
+  (427 operations); hosted Swagger reflects only the installed binary.
 
 ## Verification
 
