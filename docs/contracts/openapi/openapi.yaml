@@ -2368,12 +2368,13 @@ paths:
       tags: [CPO Operations - CoW Fleet]
       operationId: getCPOCowVanBoard
       summary: Get live CoW van board
-      description: "Requires `cow.fleet.read`, an active CPO, and an enabled CoW module grant. Returns all non-retired vans with `reload_after_seconds` (30) and whole-fleet `counts`."
+      description: "Requires `cow.fleet.read`, an active CPO, and an enabled CoW module grant. Returns all non-retired vans with `reload_after_seconds` (30) and whole-fleet `counts`, whatever the filter. A Driver's `phone` is null without `cow.drivers.read`. `q` matches part of the van code, registration number or Driver name."
       security: [{BearerAuth: [], CPOAppID: []}]
       parameters:
         - name: state
           in: query
-          schema: {type: array, items: {type: string}}
+          description: Repeat it to ask for several states.
+          schema: {type: array, items: {$ref: "#/components/schemas/CoWVanBoardState"}}
         - name: zone_id
           in: query
           schema: {type: string, format: uuid}
@@ -2395,12 +2396,13 @@ paths:
       tags: [CPO Operations - CoW Drivers]
       operationId: getCPOCowDriverBoard
       summary: Get live CoW Driver board
-      description: "Requires `cow.drivers.read`, an active CPO, and an enabled CoW module grant. Returns all Drivers with `reload_after_seconds` (30) and `document_warnings`."
+      description: "Requires `cow.drivers.read`, an active CPO, and an enabled CoW module grant. Returns all Drivers with `reload_after_seconds` (30) and `document_warnings`: documents that have expired or expire within 30 days, which never stop a Driver. `counts` covers the whole roster, whatever the filter. `q` matches part of the name, phone or van code; `zone_id` is the Zone of the Driver's van."
       security: [{BearerAuth: [], CPOAppID: []}]
       parameters:
         - name: state
           in: query
-          schema: {type: array, items: {type: string}}
+          description: Repeat it to ask for several states.
+          schema: {type: array, items: {$ref: "#/components/schemas/CoWDriverBoardState"}}
         - name: zone_id
           in: query
           schema: {type: string, format: uuid}
@@ -2422,7 +2424,7 @@ paths:
       tags: [CPO Operations - CoW Fleet]
       operationId: listCPOCowRoamingDriverOffers
       summary: List ROAMING booking offers made to one Driver
-      description: "Requires `cow.jobs.read`, an active CPO, and an enabled CoW module grant. `driver_id` is required."
+      description: "Requires `cow.jobs.read`, an active CPO, and an enabled CoW module grant. `driver_id` is required. The range is the last 30 days when `from` and `to` are left out, and at most 92 days. For the next page send `next_before` and `next_before_id` back as `before` and `before_id`, both together. `totals` covers the whole range, whatever the outcome and page."
       security: [{BearerAuth: [], CPOAppID: []}]
       parameters:
         - name: driver_id
@@ -7014,7 +7016,7 @@ paths:
       tags: [CPO Operations - Account & Notifications]
       operationId: listCPOActivityLog
       summary: List CPO audit activity log
-      description: "Requires `activity.read` and an active CPO (does not require CoW). Sign-ins are shown only when `area=SIGN_INS` is requested."
+      description: "Requires `activity.read` and an active CPO (does not require CoW). Sign-ins are shown only when `area=SIGN_INS` is requested. `from` is included, `to` is not. For the next page send `next_before` and `next_before_id` back as `before` and `before_id`, both together. What customers and Drivers do for themselves is not in it."
       security: [{BearerAuth: [], CPOAppID: []}]
       parameters:
         - name: from
@@ -7028,7 +7030,8 @@ paths:
           schema: {type: string, format: uuid}
         - name: area
           in: query
-          schema: {type: array, items: {type: string}}
+          description: Repeat it to ask for several areas.
+          schema: {type: array, items: {$ref: "#/components/schemas/CPOActivityArea"}}
         - name: charger_id
           in: query
           schema: {type: string, format: uuid}
@@ -20655,18 +20658,269 @@ components:
               charging_percent: {type: string, nullable: true}
               offers: {$ref: "#/components/schemas/CPOAnalyticsVanOffers"}
 
+    CoWVanBoardState:
+      type: string
+      description: What the van is doing now. The first that fits wins, in this order.
+      enum: [BOOKING_ACCEPTED, ON_THE_WAY, AT_CUSTOMER, CHARGING_AT_CUSTOMER, PACKING_UP, CHARGING_AT_SPOT, OFFER_WAITING, IN_MAINTENANCE, INACTIVE, NO_ZONE, NO_DRIVER, DRIVER_OFF_DUTY, NOT_READY, READY]
+    CoWDriverBoardState:
+      type: string
+      description: What the Driver is doing now. The first that fits wins, in this order.
+      enum: [ON_JOB, CHARGING_AT_SPOT, OFFER_WAITING, SUSPENDED, OFF_DUTY, ON_DUTY_NO_VAN, FREE]
+    CPOActivityArea:
+      type: string
+      enum: [HUBS_AND_CHARGERS, PRICES, CUSTOMERS, CHARGES, VANS, DRIVERS, VAN_BOOKINGS, STAFF, SUPPORT, SETTINGS, REPORTS, SIGN_INS, PLATFORM, OTHER]
+    CoWBoardPlace:
+      type: object
+      additionalProperties: false
+      required: [id, name]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+    CoWBoardBooking:
+      type: object
+      additionalProperties: false
+      required: [id, status]
+      properties:
+        id: {type: string, format: uuid}
+        status: {type: string}
     CoWVanBoard:
       type: object
-      additionalProperties: true
+      additionalProperties: false
+      required: [as_of, reload_after_seconds, counts, items]
+      properties:
+        as_of: {type: string, format: date-time}
+        reload_after_seconds: {type: integer, description: Read the board again after this many seconds.}
+        counts:
+          type: object
+          additionalProperties: false
+          description: The whole fleet, whatever the filter.
+          required: [vans, states, charger_offline, low_battery]
+          properties:
+            vans: {type: integer}
+            states: {type: object, additionalProperties: {type: integer}, description: "Vans in each `CoWVanBoardState`; every state is present, also at 0."}
+            charger_offline: {type: integer, description: Vans in any state whose charger is offline.}
+            low_battery: {type: integer, description: Vans in any state with a low battery.}
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/CoWVanBoardItem"}
+    CoWVanBoardItem:
+      type: object
+      additionalProperties: false
+      required: [unit_id, code, registration_number, zone, operating_mode, state, state_since, reason, status_reason, booking, charging_session_id, offer_expires_at, driver, position, battery, charger]
+      properties:
+        unit_id: {type: string, format: uuid}
+        code: {type: string}
+        registration_number: {type: string}
+        zone:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/CoWBoardPlace"
+        operating_mode: {type: string, enum: [FIXED, ROAMING, null], nullable: true}
+        state: {$ref: "#/components/schemas/CoWVanBoardState"}
+        state_since: {type: string, format: date-time, nullable: true, description: Null when the start is not recorded.}
+        reason: {type: string, nullable: true, description: "Why a `NOT_READY` van cannot take a customer, for example `position_stale` or `battery_missing`; null in every other state. New values can appear."}
+        status_reason: {type: string, nullable: true, description: The office's note on the van's status.}
+        booking:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/CoWBoardBooking"
+        charging_session_id: {type: string, format: uuid, nullable: true}
+        offer_expires_at: {type: string, format: date-time, nullable: true, description: "Set for `OFFER_WAITING` only."}
+        driver:
+          type: object
+          nullable: true
+          additionalProperties: false
+          required: [id, name, phone, on_duty, on_duty_since, auto_end_at]
+          properties:
+            id: {type: string, format: uuid}
+            name: {type: string}
+            phone: {type: string, nullable: true, description: "Null without `cow.drivers.read`."}
+            on_duty: {type: boolean}
+            on_duty_since: {type: string, format: date-time, nullable: true}
+            auto_end_at: {type: string, format: date-time, nullable: true}
+        position:
+          type: object
+          nullable: true
+          additionalProperties: false
+          required: [latitude, longitude, observed_at, age_seconds, stale, inside_zone]
+          properties:
+            latitude: {type: number, format: double}
+            longitude: {type: number, format: double}
+            observed_at: {type: string, format: date-time}
+            age_seconds: {type: integer, format: int64}
+            stale: {type: boolean}
+            inside_zone: {type: boolean, nullable: true}
+        battery:
+          type: object
+          nullable: true
+          additionalProperties: false
+          required: [percent, kwh, observed_at, age_seconds, stale, low]
+          properties:
+            percent: {type: number, format: double}
+            kwh: {type: number, format: double, nullable: true}
+            observed_at: {type: string, format: date-time}
+            age_seconds: {type: integer, format: int64}
+            stale: {type: boolean}
+            low: {type: boolean}
+        charger:
+          type: object
+          additionalProperties: false
+          required: [id, charger_id, connection_state, connection_freshness]
+          properties:
+            id: {type: string, format: uuid}
+            charger_id: {type: string}
+            connection_state: {type: string, enum: [ONLINE, OFFLINE, UNKNOWN]}
+            connection_freshness: {type: string, description: How far the connection state can be trusted.}
     CoWDriverBoard:
       type: object
-      additionalProperties: true
+      additionalProperties: false
+      required: [as_of, reload_after_seconds, counts, items]
+      properties:
+        as_of: {type: string, format: date-time}
+        reload_after_seconds: {type: integer, description: Read the board again after this many seconds.}
+        counts:
+          type: object
+          additionalProperties: false
+          description: The whole roster, whatever the filter.
+          required: [drivers, on_duty, states, with_document_warnings]
+          properties:
+            drivers: {type: integer}
+            on_duty: {type: integer}
+            states: {type: object, additionalProperties: {type: integer}, description: "Drivers in each `CoWDriverBoardState`; every state is present, also at 0."}
+            with_document_warnings: {type: integer}
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/CoWDriverBoardItem"}
+    CoWDriverBoardItem:
+      type: object
+      additionalProperties: false
+      required: [id, name, phone, state, state_since, on_duty, on_duty_since, auto_end_at, van, booking, document_warnings]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        phone: {type: string, nullable: true}
+        state: {$ref: "#/components/schemas/CoWDriverBoardState"}
+        state_since: {type: string, format: date-time, nullable: true}
+        on_duty: {type: boolean}
+        on_duty_since: {type: string, format: date-time, nullable: true}
+        auto_end_at: {type: string, format: date-time, nullable: true}
+        van:
+          type: object
+          nullable: true
+          additionalProperties: false
+          required: [unit_id, code, zone, operating_mode, state, reason]
+          properties:
+            unit_id: {type: string, format: uuid}
+            code: {type: string}
+            zone:
+              nullable: true
+              allOf:
+                - $ref: "#/components/schemas/CoWBoardPlace"
+            operating_mode: {type: string, enum: [FIXED, ROAMING, null], nullable: true}
+            state: {$ref: "#/components/schemas/CoWVanBoardState"}
+            reason: {type: string, nullable: true, description: Same as on the van board.}
+        booking:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/CoWBoardBooking"
+        document_warnings:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, label, expiry_date, expiry_status, days_left]
+            properties:
+              id: {type: string, format: uuid}
+              label: {type: string}
+              expiry_date: {type: string, format: date}
+              expiry_status: {type: string, enum: [EXPIRED, EXPIRING_SOON]}
+              days_left: {type: integer, description: Below 0 when it has expired.}
     CoWRoamingOfficeOffersPage:
       type: object
-      additionalProperties: true
+      additionalProperties: false
+      required: [from, to, totals, items, next_before, next_before_id, has_more]
+      properties:
+        from: {type: string, format: date-time}
+        to: {type: string, format: date-time}
+        totals: {$ref: "#/components/schemas/CoWRoamingOfficeOfferCount"}
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/CoWRoamingOfficeOffer"}
+        next_before: {type: string, format: date-time, nullable: true}
+        next_before_id: {type: string, format: uuid, nullable: true}
+        has_more: {type: boolean}
+    CoWRoamingOfficeOffer:
+      type: object
+      additionalProperties: false
+      required: [offer_id, booking_id, booking_status, booking_close_reason, customer, area, zone, van, given_by, offered_at, expires_at, outcome, responded_at, response_seconds, decline_reason, ended_at, end_reason]
+      properties:
+        offer_id: {type: string, format: uuid}
+        booking_id: {type: string, format: uuid}
+        booking_status: {type: string}
+        booking_close_reason: {type: string, nullable: true, description: How the whole booking closed; null while it is open.}
+        customer: {$ref: "#/components/schemas/CoWRoamingOfficePerson"}
+        area: {type: string}
+        zone: {$ref: "#/components/schemas/CoWBoardPlace"}
+        van: {$ref: "#/components/schemas/CoWBoardPlace"}
+        given_by: {type: string}
+        offered_at: {type: string, format: date-time}
+        expires_at: {type: string, format: date-time}
+        outcome: {type: string, enum: [ACCEPTED, DECLINED, MISSED, WITHDRAWN, WAITING], description: "`WITHDRAWN` means the request went away before the Driver could answer; it never counts against the Driver."}
+        responded_at: {type: string, format: date-time, nullable: true}
+        response_seconds: {type: integer, format: int64, nullable: true, description: How long the Driver took to accept or decline.}
+        decline_reason: {type: string, nullable: true}
+        ended_at: {type: string, format: date-time, nullable: true}
+        end_reason: {type: string, nullable: true, description: How the Driver's part ended; null while it goes on.}
     CPOActivityLogPage:
       type: object
-      additionalProperties: true
+      additionalProperties: false
+      required: [items, next_before, next_before_id, has_more]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/CPOActivityLogItem"}
+        next_before: {type: string, format: date-time, nullable: true}
+        next_before_id: {type: string, format: uuid, nullable: true}
+        has_more: {type: boolean}
+    CPOActivityLogItem:
+      type: object
+      additionalProperties: false
+      required: [id, at, who, area, action, text, reason, changes, subject]
+      properties:
+        id: {type: string, format: uuid}
+        at: {type: string, format: date-time}
+        who:
+          type: object
+          additionalProperties: false
+          required: [type, id, name]
+          properties:
+            type: {type: string, enum: [STAFF, PLATFORM]}
+            id: {type: string, format: uuid, nullable: true, description: "Null for `PLATFORM`."}
+            name: {type: string, description: "`TransEV platform` for `PLATFORM`."}
+        area: {$ref: "#/components/schemas/CPOActivityArea"}
+        action: {type: string, description: New values can appear.}
+        text: {type: string, description: The whole sentence with the person's name.}
+        reason: {type: string, nullable: true, description: What the staff member typed; null when nothing was.}
+        changes:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [field, label, from, to]
+            properties:
+              field: {type: string}
+              label: {type: string}
+              from: {type: string, nullable: true, description: Null when the old value was not recorded.}
+              to: {type: string}
+        subject:
+          type: object
+          nullable: true
+          additionalProperties: false
+          description: What the action was about, for a link. It may be deleted since.
+          required: [type, id]
+          properties:
+            type: {type: string}
+            id: {type: string, format: uuid, nullable: true}
 
     CoWRoamingOfficePerson:
       type: object
