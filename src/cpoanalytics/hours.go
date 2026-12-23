@@ -33,10 +33,9 @@ type HourCell struct {
 // BusiestHours is the week as 7 x 24 cells, Monday 00:00 first. Busiest is
 // the cell with the most use, nil when nothing charged.
 type BusiestHours struct {
-	Period     Period     `json:"period"`
-	CowEnabled bool       `json:"cow_enabled"`
-	Cells      []HourCell `json:"cells"`
-	Busiest    *HourCell  `json:"busiest"`
+	Period  Period     `json:"period"`
+	Cells   []HourCell `json:"cells"`
+	Busiest *HourCell  `json:"busiest"`
 }
 
 // BusiestHours answers when chargers are used, from real charging times.
@@ -89,9 +88,6 @@ func (service *Service) BusiestHours(ctx context.Context, principal auth.Princip
 		lasted[(int(local.Weekday())+6)%7][local.Hour()] += int64(min(end.Sub(at), time.Hour).Seconds())
 	}
 	result := BusiestHours{Period: period, Cells: make([]HourCell, 7*24)}
-	if result.CowEnabled, err = cowEnabled(service.database.WithContext(ctx), who.cpoID); err != nil {
-		return BusiestHours{}, err
-	}
 	for index := range result.Cells {
 		result.Cells[index] = HourCell{Weekday: index/24 + 1, Hour: index % 24, AverageInUse: "0.00"}
 	}

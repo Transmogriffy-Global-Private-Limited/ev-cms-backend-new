@@ -12,7 +12,6 @@ package cpoanalytics
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"slices"
 	"time"
@@ -80,12 +79,4 @@ func utc(at *time.Time) *time.Time {
 	}
 	value := at.UTC()
 	return &value
-}
-
-func cowEnabled(database *gorm.DB, cpoID uuid.UUID) (bool, error) {
-	var enabled bool
-	if err := database.Raw(`SELECT EXISTS (SELECT 1 FROM cpo_module_entitlements WHERE cpo_id = ? AND module_key = 'cow' AND enabled)`, cpoID).Row().Scan(&enabled); err != nil {
-		return false, fmt.Errorf("read cow module: %w", err)
-	}
-	return enabled, nil
 }

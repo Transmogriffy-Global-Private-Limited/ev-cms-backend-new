@@ -223,6 +223,10 @@ func TestCPOAnalyticsRoutesWithPostgreSQL(t *testing.T) {
 	if recCSV.Code != http.StatusOK || !strings.HasPrefix(recCSV.Header().Get("Content-Type"), "text/csv") {
 		t.Fatalf("owner GET report = %d %q, want 200 text/csv", recCSV.Code, recCSV.Header().Get("Content-Type"))
 	}
+	csvBody := recCSV.Body.String()
+	if !strings.Contains(csvBody, "Main Charger") || strings.Contains(csvBody, "Other Charger") {
+		t.Fatalf("owner GET report body unexpected (want Main Charger, not Other Charger): %s", csvBody)
+	}
 
 	noReportsStaff := f.staff(constants.CPORoleOperator)
 	f.deny(noReportsStaff, cpopermissions.ReportsDownload)

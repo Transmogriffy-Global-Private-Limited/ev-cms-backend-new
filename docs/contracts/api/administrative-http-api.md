@@ -4014,11 +4014,14 @@ note. The customer downloads it from:
 ```text
 GET /api/v1/app/charging-sessions/{session_id}/credit-notes/{credit_note_id}
 GET /api/v1/app/cow/roaming/bookings/{booking_id}/credit-notes/{credit_note_id}
+GET /api/v1/cpo/charging-sessions/{session_id}/credit-notes/{credit_note_id}       # permission: charging_sessions.read
+GET /api/v1/cpo/cow/roaming/bookings/{booking_id}/credit-notes/{credit_note_id}  # permission: cow.jobs.read
 ```
 
 `404 credit_note_not_found`, `409 credit_note_pending`, `409
-credit_note_unavailable`. The customer's session detail and history carry
-`credit_notes` only when there is one; a booking's `bill.credit_notes` is always
+credit_note_unavailable`. The customer's session detail and history (and the
+CPO charge detail only, not the list) carry `credit_notes` only when there is
+one; a booking's `bill.credit_notes` is always
 present.
 
 Session/history projections expose a small invoice lifecycle object. Customer
