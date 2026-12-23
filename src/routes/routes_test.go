@@ -16,8 +16,10 @@ import (
 	"time"
 
 	apidocs "github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/docs/contracts/openapi"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/activity"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/auth"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/config"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cowboard"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cowfleet"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cowpricing"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cpo"
@@ -234,6 +236,10 @@ func TestCredentialRoutesAreRegisteredAndProtected(t *testing.T) {
 		{http.MethodPost, "/api/v1/cpo/cow/roaming/bookings/00000000-0000-0000-0000-000000000001/cancel"},
 		{http.MethodGet, "/api/v1/cpo/cow/roaming/problems"},
 		{http.MethodGet, "/api/v1/cpo/cow/roaming/driver-offer-counts"},
+		{http.MethodGet, "/api/v1/cpo/cow/roaming/driver-offers"},
+		{http.MethodGet, "/api/v1/cpo/cow/van-board"},
+		{http.MethodGet, "/api/v1/cpo/cow/driver-board"},
+		{http.MethodGet, "/api/v1/cpo/activity-log"},
 		{http.MethodGet, "/api/v1/cpo/cow/roaming-settings"},
 		{http.MethodPut, "/api/v1/cpo/cow/roaming-settings"},
 		{http.MethodGet, "/api/v1/cpo/cow/zones/00000000-0000-0000-0000-000000000001/roaming-settings"},
@@ -516,6 +522,8 @@ func newCredentialRouteTestRouterWithLog(
 	RegisterCPORoamingRoutes(router, authService, roamingService)
 	RegisterCPOCustomerAccountRoutes(router, authService, walletadjust.NewService(nil), customerblock.NewService(nil))
 	RegisterCPOAnalyticsRoutes(router, authService, cpoanalytics.NewService(nil))
+	RegisterCPOBoardRoutes(router, authService, cowboard.NewService(nil, fleetService))
+	RegisterCPOActivityRoutes(router, authService, activity.NewService(nil))
 	RegisterInboxRoutes(router, customerAuthService, inbox.NewService(nil))
 	return router
 }

@@ -322,6 +322,49 @@ func RegisterCPORoutes(group *gin.RouterGroup, authService *auth.Service, servic
 		})
 		respondOffice(ctx, counts, err)
 	})
+
+	jobsRead.GET("/driver-offers", func(ctx *gin.Context) {
+		principal, ok := requireOfficePrincipal(ctx)
+		if !ok {
+			return
+		}
+		driverID, ok := officeOptionalUUID(ctx, "driver_id")
+		if !ok || driverID == nil {
+			if ok {
+				cowpricing.WriteError(ctx, errOfficeQuery("driver_id is required."))
+			}
+			return
+		}
+		from, ok := officeOptionalTime(ctx, "from")
+		if !ok {
+			return
+		}
+		to, ok := officeOptionalTime(ctx, "to")
+		if !ok {
+			return
+		}
+		before, ok := officeOptionalTime(ctx, "before")
+		if !ok {
+			return
+		}
+		beforeID, ok := officeOptionalUUID(ctx, "before_id")
+		if !ok {
+			return
+		}
+		limit, ok := officeOptionalLimit(ctx)
+		if !ok {
+			return
+		}
+		page, err := service.OfficeDriverOffers(ctx.Request.Context(), principal, *driverID, OfficeOffersQuery{
+			Outcome:  strings.TrimSpace(ctx.Query("outcome")),
+			From:     from,
+			To:       to,
+			Before:   before,
+			BeforeID: beforeID,
+			Limit:    limit,
+		})
+		respondOffice(ctx, page, err)
+	})
 }
 
 func downloadOfficeNote(

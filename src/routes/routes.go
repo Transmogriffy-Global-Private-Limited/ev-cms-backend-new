@@ -8,8 +8,10 @@ import (
 	"time"
 
 	apidocs "github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/docs/contracts/openapi"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/activity"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/auth"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/chargingtrace"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cowboard"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cowfleet"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cowpricing"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cpo"
@@ -250,4 +252,18 @@ func RegisterCPOAnalyticsRoutes(router *gin.Engine, authService *auth.Service, s
 	}
 	cpoanalytics.RegisterCPORoutes(router.Group("/api/v1/cpo/analytics"), authService, service)
 	cpoanalytics.RegisterReportRoutes(router.Group("/api/v1/cpo/reports"), authService, service)
+}
+
+func RegisterCPOBoardRoutes(router *gin.Engine, authService *auth.Service, service *cowboard.Service) {
+	if router == nil || authService == nil || service == nil {
+		return
+	}
+	cowboard.RegisterCPORoutes(router.Group("/api/v1/cpo/cow"), authService, service)
+}
+
+func RegisterCPOActivityRoutes(router *gin.Engine, authService *auth.Service, service *activity.Service) {
+	if router == nil || authService == nil || service == nil {
+		return
+	}
+	activity.RegisterCPORoutes(router.Group("/api/v1/cpo"), authService, service)
 }

@@ -12,8 +12,10 @@ import (
 	"time"
 
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/db"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/activity"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/auth"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/config"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cowboard"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cowfleet"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cowpricing"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cpo"
@@ -319,6 +321,10 @@ func run() error {
 	go dutyService.RunDutyLimits(ctx, 30*time.Second, platformService, dutyLimitInstanceKey)
 	fleetService := cowfleet.NewService(gormDB).WithNotifier(notifier)
 	fleetService.SetLiveStatus(liveOperations)
+	boardService := cowboard.NewService(gormDB, fleetService)
+	activityService := activity.NewService(gormDB)
+	routes.RegisterCPOBoardRoutes(httpRouter, authService, boardService)
+	routes.RegisterCPOActivityRoutes(httpRouter, authService, activityService)
 	pricingService := cowpricing.NewService(gormDB)
 	routes.RegisterDriverRoutes(httpRouter, driverAuthService, dutyService)
 	routes.RegisterDriverStreamRoutes(httpRouter, driverAuthService, operationalEvents)
