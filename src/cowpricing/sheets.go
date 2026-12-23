@@ -406,6 +406,19 @@ func insertVersion(tx *gorm.DB, sheet sheetRow, priceVersion int64, input priceI
 	return nil
 }
 
+// previousPrice is the price version a new one follows, for the audit log.
+func previousPrice(tx *gorm.DB, sheet sheetRow, priceVersion int64) (models.JSONB, error) {
+	var row versionRow
+	if err := tx.First(&row, "sheet_id = ? AND price_version = ?", sheet.ID, priceVersion).Error; err != nil {
+		return nil, fmt.Errorf("load previous price version: %w", err)
+	}
+	fields := models.JSONB{"price_per_unit": row.PricePerUnit.StringFixed(4)}
+	if row.TransportFee != nil && row.VisitFee != nil {
+		fields["transport_fee"], fields["visit_fee"] = row.TransportFee.StringFixed(2), row.VisitFee.StringFixed(2)
+	}
+	return fields, nil
+}
+
 func priceAuditDetails(sheet sheetRow, priceVersion int64, input priceInput) models.JSONB {
 	details := models.JSONB{
 		"zone_id": sheet.ZoneID.String(), "channel": sheet.Channel, "sheet_version": sheet.Version,
@@ -517,7 +530,11 @@ func (service *Service) PublishPriceVersion(ctx context.Context, principal auth.
 		if err := insertVersion(tx, sheet, priceVersion, input, principal.UserID, now); err != nil {
 			return err
 		}
-		if err := writeAudit(tx, cpoID, principal.UserID, "COW_PRICE_SHEET_VERSION_PUBLISHED", auditPriceSheet, sheet.ID, priceAuditDetails(sheet, priceVersion, input), now); err != nil {
+		details := priceAuditDetails(sheet, priceVersion, input)
+		if details["previous_fields"], err = previousPrice(tx, sheet, priceVersion-1); err != nil {
+			return err
+		}
+		if err := writeAudit(tx, cpoID, principal.UserID, "COW_PRICE_SHEET_VERSION_PUBLISHED", auditPriceSheet, sheet.ID, details, now); err != nil {
 			return err
 		}
 		result, err = sheetView(tx, sheet, now)

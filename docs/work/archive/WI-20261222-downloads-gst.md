@@ -1,6 +1,6 @@
 # WI-20261222 CPO downloads and GST paperwork
 
-- Status: In progress. Owner: Anubhab (built by a Claude thread). Started 2026-12-22.
+- Status: Done, live on VPS2 since 2026-12-22 (CPO routes since 2026-12-23). Owner: Anubhab (built by a Claude thread). Started 2026-12-22.
 - Development-plan reference: CPO administration (analytics, reports), Charging (invoices).
 - Slice 1, small fixes: one record that fails (`workerobs.Item`) no longer makes its worker unhealthy; the worker entry counts `failing_items`, and the attention list gains `PAPER_NOT_MADE` and `PAPER_FILE_FAILED`. An invoice, booking invoice or debit note whose PDF failed 8 times is tried once a day and emailed when it works. Every time in a van booking answer (customer, Driver, office) is UTC.
 - Slice 2, refunds name their bill (`src/walletadjust/bill.go`, migration `000114`): the two reasons that change a bill need its charge or booking, taken from the dispute when it names one; the limit is checked under the wallet lock; the answer says which GST paper is made.

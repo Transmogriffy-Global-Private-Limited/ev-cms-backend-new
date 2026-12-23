@@ -320,6 +320,10 @@ Migration files:
   are the debit note tables for money given back, numbered
   `CN/<year>/<serial>`. The down migration refuses once a refund named a bill
   or a credit note was issued.
+- Migration `000115` adds one index, `ix_audit_logs_cpo_activity` on
+  `audit_logs (cpo_id, created_at DESC, id DESC) WHERE user_id IS NOT NULL`,
+  for the CPO activity log. No table or data changes. From this release price
+  changes keep `details.previous_fields` beside `changed_fields`.
 
 ## Migration Behavior
 

@@ -302,6 +302,14 @@ func TestZonePricingPostgres(t *testing.T) {
 	if roaming.Version != 2 || roaming.LatestPriceVersion != 2 || roaming.Current.PriceVersion != 1 || len(roaming.Scheduled) != 1 || roaming.Scheduled[0].PricePerUnit != "24.0000" {
 		t.Fatalf("scheduled = %+v", roaming)
 	}
+	// The audit row keeps the old price beside the new one.
+	var audit models.AuditLog
+	if err := f.database.First(&audit, "action = 'COW_PRICE_SHEET_VERSION_PUBLISHED' AND entity_id = ?", roaming.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if old, _ := audit.Details["previous_fields"].(map[string]any); audit.Details["price_per_unit"] != "24.0000" || old["price_per_unit"] != "22.5000" || old["visit_fee"] == nil {
+		t.Fatalf("price audit = %+v", audit.Details)
+	}
 	// Correct the scheduled version: same effective_from, highest price_version wins.
 	next.PricePerUnit = dec("23.75")
 	roaming = must(f.service.PublishPriceVersion(ctx, tn.owner, roaming.ID, PublishPriceVersionRequest{ExpectedVersion: ptr(int64(2)), PriceVersionRequest: next}))(t)

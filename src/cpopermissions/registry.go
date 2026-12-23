@@ -38,6 +38,7 @@ const (
 	CustomerSupportManage  = "customer_support.manage"
 	SettingsRead           = "settings.read"
 	SettingsManage         = "settings.manage"
+	ActivityRead           = "activity.read"
 )
 
 type Definition struct {
@@ -76,6 +77,7 @@ var catalog = append([]Definition{
 	{CustomerSupportManage, "customer_support", "Manage customer support", "Change customer-to-CPO support ticket status."},
 	{SettingsRead, "settings", "View settings", "View CPO settings and invoice branding."},
 	{SettingsManage, "settings", "Manage settings", "Change CPO settings and invoice branding."},
+	{ActivityRead, "activity", "View activity log", "View who did what in the CPO: staff actions with old and new prices, and actions by the TransEV platform."},
 }, cowCatalog...)
 
 var roleDefaults = map[constants.CPORole][]string{
