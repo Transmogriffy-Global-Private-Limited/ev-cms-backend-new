@@ -1,7 +1,9 @@
 -- Top-up re-check: the backend asks Razorpay again about top-ups the app never
 -- confirmed. next_check_at is the next time to ask (NULL: nothing left to
 -- ask), check_count how often it asked. office_reason says why money that was
--- paid was not added to the wallet by itself.
+-- paid was not added to the wallet by itself. A PAID order may keep a
+-- next_check_at: the release before this one, put back after a failed deploy,
+-- does not know the column. The re-check only looks at PAYMENT_PENDING orders.
 ALTER TABLE wallet_recharge_orders
     ADD COLUMN next_check_at timestamptz,
     ADD COLUMN check_count integer NOT NULL DEFAULT 0,
@@ -9,7 +11,7 @@ ALTER TABLE wallet_recharge_orders
     ADD CONSTRAINT chk_wallet_recharge_orders_office_reason CHECK (office_reason IN (
         'REFUNDED', 'PARTLY_REFUNDED', 'AMOUNT_MISMATCH', 'ACCOUNT_DELETED', 'OFFICE_CREDITED', 'NOT_CHECKED')),
     ADD CONSTRAINT chk_wallet_recharge_orders_check_open CHECK (
-        next_check_at IS NULL OR (status = 'PAYMENT_PENDING' AND office_reason IS NULL AND provider_order_id IS NOT NULL));
+        next_check_at IS NULL OR (office_reason IS NULL AND provider_order_id IS NOT NULL));
 
 CREATE INDEX ix_wallet_recharge_orders_next_check
     ON wallet_recharge_orders (next_check_at)

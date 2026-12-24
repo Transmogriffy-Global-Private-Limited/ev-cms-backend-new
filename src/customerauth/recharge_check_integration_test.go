@@ -340,6 +340,27 @@ func TestRechargeCheckAfterNormalPaymentPostgres(t *testing.T) {
 	}
 }
 
+// The release before this one marks a top-up paid without clearing its next
+// check (after a failed deploy it runs on this schema). It must be able to,
+// and the re-check must leave that top-up alone.
+func TestRechargeCheckIgnoresPaidOrderWithCheckLeftPostgres(t *testing.T) {
+	f := newRechargeFixture(t)
+	principal := f.customer()
+	order := f.order(principal)
+	f.pay(order, nil)
+	if err := f.db.Exec(`UPDATE wallet_recharge_orders SET status = 'PAID' WHERE id = ? AND next_check_at IS NOT NULL`, order.ID).Error; err != nil {
+		t.Fatalf("old release marks the order paid: %v", err)
+	}
+	f.clock = order.CreatedAt.Add(time.Hour)
+	f.check()
+	if got := f.razorpay[principal.CPOID].asked[*order.ProviderOrderID]; got != 0 {
+		t.Fatalf("Razorpay was asked %d times", got)
+	}
+	if got := f.reload(order); got.Status != paid || got.CheckCount != 0 {
+		t.Fatalf("order = %+v", got)
+	}
+}
+
 // The app and the re-check at the same moment add the money once.
 func TestRechargeCheckRacesAppPostgres(t *testing.T) {
 	f := newRechargeFixture(t)

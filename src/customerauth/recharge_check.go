@@ -98,8 +98,8 @@ func (service *Service) CheckDueRecharges(ctx context.Context) (int, error) {
 	if err := service.database.WithContext(ctx).Raw(`
 		SELECT * FROM (
 		    SELECT o.*, row_number() OVER (PARTITION BY o.cpo_id ORDER BY o.next_check_at, o.id) AS place
-		      FROM wallet_recharge_orders o WHERE o.next_check_at <= ?
-		) d WHERE d.place <= ? ORDER BY d.cpo_id, d.place`, service.now(), rechargeChecksPerCPO).Scan(&due).Error; err != nil {
+		      FROM wallet_recharge_orders o WHERE o.next_check_at <= ? AND o.status = ?
+		) d WHERE d.place <= ? ORDER BY d.cpo_id, d.place`, service.now(), constants.WalletRechargeOrderStatusPaymentPending, rechargeChecksPerCPO).Scan(&due).Error; err != nil {
 		return 0, fmt.Errorf("load due top-ups: %w", err)
 	}
 	credited := 0
@@ -285,7 +285,7 @@ func (service *Service) postponeRechargeCheck(ctx context.Context, order models.
 // one that was paid or marked since is left alone.
 func (service *Service) updateOpenRecharge(ctx context.Context, order models.WalletRechargeOrder, updates map[string]interface{}) error {
 	if err := service.database.WithContext(ctx).Model(&models.WalletRechargeOrder{}).
-		Where("cpo_id = ? AND id = ? AND next_check_at IS NOT NULL", order.CPOID, order.ID).Updates(updates).Error; err != nil {
+		Where("cpo_id = ? AND id = ? AND status = ? AND next_check_at IS NOT NULL", order.CPOID, order.ID, constants.WalletRechargeOrderStatusPaymentPending).Updates(updates).Error; err != nil {
 		return fmt.Errorf("plan next top-up check: %w", err)
 	}
 	return nil

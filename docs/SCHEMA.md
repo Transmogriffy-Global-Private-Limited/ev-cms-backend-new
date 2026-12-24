@@ -326,8 +326,8 @@ Migration files:
   changes keep `details.previous_fields` beside `changed_fields`.
 - Migration `000116` adds the top-up re-check to `wallet_recharge_orders`:
   `next_check_at` (when Razorpay is asked next; NULL when there is nothing left
-  to ask; only on a `PAYMENT_PENDING` order with a provider order; partial
-  index), `check_count`, and `office_reason` (`REFUNDED`, `PARTLY_REFUNDED`,
+  to ask; read only for `PAYMENT_PENDING` orders; partial index),
+  `check_count`, and `office_reason` (`REFUNDED`, `PARTLY_REFUNDED`,
   `AMOUNT_MISMATCH`, `ACCOUNT_DELETED`, `OFFICE_CREDITED`, `NOT_CHECKED`): why
   received money was not added by itself. Every unfinished top-up from before
   gets a check; one older than 7 days is asked about once.
