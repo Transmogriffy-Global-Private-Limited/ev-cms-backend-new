@@ -3670,12 +3670,17 @@ func (service *Service) CreateCharger(
 			}
 		}
 
-		chargerID, err := generateUniqueChargerIDTx(tx)
+		chargerID, err := generateUniqueChargerIDTx(tx, "")
 		if err != nil {
 			return err
 		}
 
-		ocppIdentity := chargerID
+		// The charger connects with its own private ID. The public charger ID is
+		// printed on the QR code, so it must never open a connection.
+		ocppIdentity, err := generateUniqueChargerIDTx(tx, chargerID)
+		if err != nil {
+			return err
+		}
 
 		file, err := ctx.FormFile("charger_image")
 		var chargerImagePath string
@@ -5358,19 +5363,25 @@ func (service *Service) cpoOnboardingActionURL(cpoID uuid.UUID) (string, error) 
 	return actionURL, nil
 }
 
-func generateUniqueChargerIDTx(tx *gorm.DB) (string, error) {
+// newChargerIDCandidate draws one six-character ID; tests replace it.
+var newChargerIDCandidate = func() (string, error) { return security.RandomHex(3) }
+
+// generateUniqueChargerIDTx returns an ID that no charger of any CPO uses, as
+// its public charger ID or as its private OCPP identity, and that is not taken
+// (the other ID of the charger being created).
+func generateUniqueChargerIDTx(tx *gorm.DB, taken string) (string, error) {
 	for i := 0; i < 32; i++ {
-		candidate, err := security.RandomHex(3)
+		candidate, err := newChargerIDCandidate()
 		if err != nil {
 			return "", err
 		}
 		candidate = strings.ToLower(candidate)
-		if !chargerIDPattern.MatchString(candidate) {
+		if !chargerIDPattern.MatchString(candidate) || candidate == taken {
 			continue
 		}
 
 		var existing models.Charger
-		err = tx.Select("id").Where("charger_id = ?", candidate).Take(&existing).Error
+		err = tx.Select("id").Where("charger_id = ? OR ocpp_identity = ?", candidate, candidate).Take(&existing).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return candidate, nil
 		}

@@ -1563,10 +1563,12 @@ func TestCPOAdminProfileAndNetworkConfigurationWithPostgreSQL(t *testing.T) {
 		t.Fatalf("create charger: %v", err)
 	}
 	if !chargerIDPattern.MatchString(charger.ChargerID) ||
-		charger.OCPPIdentity != charger.ChargerID ||
+		!chargerIDPattern.MatchString(charger.OCPPIdentity) ||
+		charger.OCPPIdentity == charger.ChargerID ||
 		len(charger.Connectors) != 1 {
 		t.Fatalf("server-generated charger identity is incomplete: %#v", charger)
 	}
+	assertPrivateConnectionID(t, gormDB, charger)
 
 	nine := decimal.RequireFromString("9.00")
 	zero := decimal.Zero
