@@ -10,6 +10,8 @@ const (
 	ResourceBooking     = "COW_BOOKING"
 	// ResourceWalletAdjustment: an office wallet credit or correction.
 	ResourceWalletAdjustment = "WALLET_ADJUSTMENT"
+	// ResourceWalletRecharge: one wallet top-up.
+	ResourceWalletRecharge = "WALLET_RECHARGE"
 	// ResourceCustomer: the customer's own account.
 	ResourceCustomer = "CUSTOMER"
 	// ResourceChargingStart: one charge start the customer asked for.
@@ -65,12 +67,18 @@ const (
 	DriverChargeAfterSession  = "driver.charge_after_session"
 	OfficeBookingFaultClosed  = "cow.booking_fault_closed"
 	OfficeVanMovedEarly       = "cow.van_moved_early"
+	// The charger of a booked van lost its connection before the van arrived.
+	DriverBookingChargerOffline = "driver.booking_charger_offline"
+	OfficeBookingChargerOffline = "cow.booking_charger_offline"
 	// Office tools (3b Stop C).
 	CustomerBookingOfficeCancelled = "cow.booking_office_cancelled"
 	DriverBookingAssignment        = "driver.booking_assignment"
 	// Wallet + accounts.
 	CustomerWalletAdjusted   = "customer.wallet_adjusted"
 	CustomerAccountUnblocked = "customer.account_unblocked"
+	// CustomerTopUpArrived: a top-up the app never confirmed was found paid
+	// and added to the wallet.
+	CustomerTopUpArrived = "customer.top_up_arrived"
 	// CustomerChargeNotStarted: a start ended without a charge.
 	CustomerChargeNotStarted = "customer.charge_not_started"
 	// CustomerExtraCharged and CustomerBookingExtraCharged: more money was
@@ -165,6 +173,7 @@ var catalogue = map[string]Kind{
 	// Customer account and wallet.
 	CustomerWalletAdjusted:   {Type: CustomerWalletAdjusted, ResourceType: ResourceWalletAdjustment, Audience: AudienceCustomer, Push: true, Parts: customerPath, Text: walletAdjustedText},
 	CustomerAccountUnblocked: {Type: CustomerAccountUnblocked, ResourceType: ResourceCustomer, Audience: AudienceCustomer, Push: true, Parts: customerPath, Text: fixed("Account active again", "Your account is active again. You can sign in and charge.")},
+	CustomerTopUpArrived:     {Type: CustomerTopUpArrived, ResourceType: ResourceWalletRecharge, Audience: AudienceCustomer, Push: true, Parts: customerPath, Text: fixed("Your top-up has arrived", "Your payment is confirmed and the money is in your wallet.")},
 	CustomerChargeNotStarted: {Type: CustomerChargeNotStarted, ResourceType: ResourceChargingStart, Audience: AudienceCustomer, Push: true, Parts: customerPath, Text: chargeNotStartedText},
 	CustomerExtraCharged:     {Type: CustomerExtraCharged, ResourceType: ResourceChargingSession, Audience: AudienceCustomer, Push: true, Parts: customerPath, Text: extraChargedText},
 
@@ -198,6 +207,8 @@ var catalogue = map[string]Kind{
 	"driver.charge_before_session":   {Type: "driver.charge_before_session", ResourceType: ResourceBooking, Audience: AudienceDriver, Push: true, Parts: roamingDrv, Text: fixed("Enter van charge", "Enter the van charge before charging.")},
 	"driver.charge_after_session":    {Type: "driver.charge_after_session", ResourceType: ResourceBooking, Audience: AudienceDriver, Push: true, Parts: roamingDrv, Text: fixed("Enter van charge", "Enter the van charge after charging.")},
 
+	DriverBookingChargerOffline: {Type: DriverBookingChargerOffline, ResourceType: ResourceBooking, Audience: AudienceDriver, Push: true, Parts: roamingDrv, Text: fixed("Van charger offline", "Your van's charger lost its connection. Check its power and internet now, or call the office.")},
+
 	"cow.booking_accepted":         {Type: "cow.booking_accepted", ResourceType: ResourceBooking, Audience: AudienceCustomer, Push: true, Parts: roamingCust, Text: fixed("Driver on the way", "Your Driver accepted the booking.")},
 	"cow.booking_declined":         {Type: "cow.booking_declined", ResourceType: ResourceBooking, Audience: AudienceCustomer, Push: true, Parts: roamingCust, Text: fixed("Driver unavailable", "The Driver could not take your booking.")},
 	"cow.booking_driver_cancelled": {Type: "cow.booking_driver_cancelled", ResourceType: ResourceBooking, Audience: AudienceCustomer, Push: true, Parts: roamingCust, Text: fixed("Booking cancelled", "The Driver cancelled your booking.")},
@@ -215,5 +226,6 @@ var catalogue = map[string]Kind{
 	"cow.van_charge_low":           {Type: "cow.van_charge_low", ResourceType: ResourceUnit, Audience: AudienceOffice, Parts: roamingOffic},
 	"cow.van_moved_early":          {Type: "cow.van_moved_early", ResourceType: ResourceBooking, Audience: AudienceOffice, Parts: roamingOffic},
 	"cow.booking_fault_closed":     {Type: "cow.booking_fault_closed", ResourceType: ResourceBooking, Audience: AudienceOffice, Parts: roamingOffic},
+	OfficeBookingChargerOffline:    {Type: OfficeBookingChargerOffline, ResourceType: ResourceBooking, Audience: AudienceOffice, Parts: roamingOffic},
 	"cow.maps_quota_high":          {Type: "cow.maps_quota_high", ResourceType: "COW_MAPS", Audience: AudienceOffice, Parts: roamingOffic},
 }

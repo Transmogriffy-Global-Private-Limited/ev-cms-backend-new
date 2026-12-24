@@ -127,6 +127,33 @@ func TestDownloadsWithPostgreSQL(t *testing.T) {
 	f.exec(`UPDATE wallet_recharge_orders SET created_at = ? WHERE cpo_id = ?`, ist(12, 1, 8, 59), f.cpo)
 	topUps := f.download(f.owner, ReportTopUps, december)
 	equal(t, "top-up", topUps.at(0, "Amount (INR)")+" "+topUps.at(0, "Status")+" "+topUps.at(0, "Money added at (IST)"), "500.00 Paid 2026-12-01 09:00:00")
+	equal(t, "nothing to do", topUps.at(0, "Note"), "")
+	var ravi testCustomer
+	f.must(f.db.Raw(`SELECT c.id, w.id AS wallet FROM customers c JOIN wallets w ON w.customer_id = c.id WHERE c.cpo_id = ? AND c.full_name LIKE '=HYPER%'`, f.cpo).Row().Scan(&ravi.id, &ravi.wallet))
+	left := func(reason string, day int) {
+		id := uuid.New()
+		f.exec(`INSERT INTO wallet_recharge_orders (id, cpo_id, customer_id, wallet_id, idempotency_key, amount_minor, receipt, status, office_reason, created_at) VALUES (?, ?, ?, ?, ?, 10000, 'r', 'PAYMENT_PENDING', ?, ?)`,
+			id, f.cpo, ravi.id, ravi.wallet, id.String(), reason, ist(12, day, 9, 0))
+	}
+	for index, reason := range []string{"REFUNDED", "PARTLY_REFUNDED", "AMOUNT_MISMATCH", "ACCOUNT_DELETED", "OFFICE_CREDITED", "NOT_CHECKED"} {
+		left(reason, 10+index)
+	}
+	statuses := func() (all []string) {
+		file := f.download(f.owner, ReportTopUps, december)
+		for row := 1; row < len(file.rows); row++ {
+			if file.at(row, "Note") == "" {
+				t.Errorf("top-up left for the office without a note: %v", file.rows[row])
+			}
+			all = append(all, file.at(row, "Status"))
+		}
+		return all
+	}
+	equal(t, "left for the office", strings.Join(statuses(), " | "),
+		"Refunded, not added | Paid, needs the office | Paid, needs the office | Paid, needs the office | Paid, added by the office | Not confirmed, needs the office")
+	// Once the office has added the money by hand the file says so.
+	f.office(ravi, "CREDIT_OFFICE", "CREDIT", "100.00", "PAID_NOT_CREDITED", ist(12, 12, 9, 0))
+	equal(t, "settled by hand", strings.Join(statuses(), " | "),
+		"Refunded, not added | Paid, added by the office | Paid, added by the office | Paid, needs the office | Paid, added by the office | Not confirmed, needs the office")
 
 	chargers := f.download(f.owner, ReportChargers, december)
 	equal(t, "charger", chargers.at(0, "Money (INR)")+" "+chargers.at(0, "Charges")+" "+chargers.at(0, "Hours in use")+" "+chargers.at(0, "Hub"), "1188.79 3 2.5 North")
@@ -185,7 +212,7 @@ func TestDownloadsWithPostgreSQL(t *testing.T) {
 
 	var audits []struct{ Details string }
 	f.must(database.Raw(`SELECT details::text AS details FROM audit_logs WHERE cpo_id = ? AND action = ? ORDER BY created_at`, f.cpo, AuditReportDownloaded).Scan(&audits).Error)
-	if len(audits) != 12 || !strings.Contains(audits[0].Details, `"report": "`) || strings.Contains(audits[0].Details, "@") {
+	if len(audits) != 14 || !strings.Contains(audits[0].Details, `"report": "`) || strings.Contains(audits[0].Details, "@") {
 		t.Errorf("audit rows = %d %v", len(audits), audits)
 	}
 }

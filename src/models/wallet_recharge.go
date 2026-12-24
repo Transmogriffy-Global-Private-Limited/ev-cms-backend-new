@@ -23,6 +23,9 @@ type WalletRechargeOrder struct {
 	Status               constants.WalletRechargeOrderStatus `gorm:"type:varchar(30);not null;default:'PROVIDER_PENDING'" json:"status"`
 	ProviderOrderPayload JSONB                               `gorm:"type:jsonb;not null;default:'{}'" json:"provider_order_payload"`
 	ProviderCreatedAt    *time.Time                          `json:"provider_created_at,omitempty"`
+	NextCheckAt          *time.Time                          `json:"-"`
+	CheckCount           int                                 `gorm:"not null;default:0" json:"-"`
+	OfficeReason         *string                             `gorm:"type:varchar(30)" json:"-"`
 	CreatedAt            time.Time                           `gorm:"not null" json:"created_at"`
 	UpdatedAt            time.Time                           `gorm:"not null" json:"updated_at"`
 	Payments             []WalletRechargePayment             `gorm:"foreignKey:RechargeOrderID" json:"payments,omitempty"`

@@ -131,6 +131,7 @@ func run() error {
 	subscriptionLifecycleInstanceKey := processInstanceKey + ":subscription-lifecycle"
 	dutyLimitInstanceKey := processInstanceKey + ":" + driverduty.WorkerName
 	roamingWorkerInstanceKey := processInstanceKey + ":" + roaming.WorkerName
+	rechargeCheckInstanceKey := processInstanceKey + ":" + customerauth.RechargeCheckWorkerName
 	platformService := platformops.NewService(gormDB, cfg.Platform)
 	invoiceService, err := invoice.NewService(gormDB, cfg.Invoice, cfg.Mail.DisplayLocation)
 	if err != nil {
@@ -155,6 +156,8 @@ func run() error {
 		{Name: "subscription-lifecycle", InstanceKey: subscriptionLifecycleInstanceKey, Required: true, Enabled: true},
 		{Name: driverduty.WorkerName, InstanceKey: dutyLimitInstanceKey, Required: true, Enabled: true},
 		{Name: roaming.WorkerName, InstanceKey: roamingWorkerInstanceKey, Required: true, Enabled: true},
+		// Not required: Razorpay being slow must never take the server out.
+		{Name: customerauth.RechargeCheckWorkerName, InstanceKey: rechargeCheckInstanceKey, Required: false, Enabled: true},
 	})
 	halOperations.WithWorkerObserver(platformService, "hal-reconciler", halReconcilerInstanceKey)
 	operationalEvents.WithWorkerObserver(platformService, "operational-retention", operationalRetentionInstanceKey)
@@ -207,6 +210,7 @@ func run() error {
 			WebhookSecret: credentials.WebhookSecret,
 		}, nil
 	})
+	go customerAuthService.RunRechargeCheck(ctx, customerauth.RechargeCheckEvery, platformService, rechargeCheckInstanceKey)
 	// Maps plug for ROAMING road distances: the provider is the backend-only
 	// maps_provider_setting row, re-read every 30 s. An unusable provider is
 	// logged and only stops quotes; it never stops the server.

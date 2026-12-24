@@ -37,7 +37,7 @@ var WalletAdjustmentReasons = []struct {
 	{"GOODWILL", "Goodwill"},
 	{WalletReasonChargeRefund, "Refund for a charge or booking"},
 	{WalletReasonBillingMistake, "Billing mistake"},
-	{"PAID_NOT_CREDITED", "Money paid but not credited"},
+	{WalletReasonPaidNotCredited, "Money paid but not credited"},
 	{"RETURNED_OUTSIDE_APP", "Money returned outside the app"},
 	{"WRITE_OFF", "Write off money owed"},
 	{"OTHER", "Other"},

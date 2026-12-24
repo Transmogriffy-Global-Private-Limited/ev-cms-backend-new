@@ -14,6 +14,7 @@ import (
 
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/constants"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/models"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/notify"
 	"github.com/google/uuid"
 	"github.com/razorpay/razorpay-go"
 	"github.com/shopspring/decimal"
@@ -39,6 +40,8 @@ type RazorpayCredentialResolver func(context.Context, uuid.UUID) (RazorpayCreden
 type RazorpayClient interface {
 	CreateOrder(map[string]interface{}) (map[string]interface{}, error)
 	FetchPayment(string) (map[string]interface{}, error)
+	// FetchOrderPayments returns every payment made for one order.
+	FetchOrderPayments(string) ([]map[string]interface{}, error)
 }
 
 type RazorpayClientFactory func(RazorpayCredentials) RazorpayClient
@@ -57,6 +60,26 @@ func (client *razorpaySDKClient) CreateOrder(data map[string]interface{}) (map[s
 
 func (client *razorpaySDKClient) FetchPayment(paymentID string) (map[string]interface{}, error) {
 	return client.client.Payment.Fetch(paymentID, nil, nil)
+}
+
+func (client *razorpaySDKClient) FetchOrderPayments(orderID string) ([]map[string]interface{}, error) {
+	response, err := client.client.Order.Payments(orderID, nil, nil)
+	if err != nil {
+		return nil, err
+	}
+	items, ok := response["items"].([]interface{})
+	if !ok {
+		return nil, errors.New("Razorpay order payments response did not contain a list")
+	}
+	payments := make([]map[string]interface{}, 0, len(items))
+	for _, item := range items {
+		payment, ok := item.(map[string]interface{})
+		if !ok {
+			return nil, errors.New("Razorpay order payments response contained an unreadable payment")
+		}
+		payments = append(payments, payment)
+	}
+	return payments, nil
 }
 
 type CustomerRechargeOrderRequest struct {
@@ -197,6 +220,7 @@ func (service *Service) CreateWalletRechargeOrder(
 		"status":                 constants.WalletRechargeOrderStatusPaymentPending,
 		"provider_order_payload": models.JSONB(providerSnapshot(providerOrder)),
 		"provider_created_at":    providerCreatedAt,
+		"next_check_at":          nextRechargeCheck(order.CreatedAt, order.CreatedAt),
 		"updated_at":             service.now(),
 	}
 	if err := service.database.WithContext(ctx).Model(&models.WalletRechargeOrder{}).
@@ -267,6 +291,12 @@ func (service *Service) VerifyWalletRecharge(
 	if !ok || providerAmount != order.AmountMinor || providerString(providerPayment, "currency") != order.Currency {
 		return CustomerRechargeOrderResponse{}, &APIError{http.StatusConflict, "payment_amount_mismatch", "The Razorpay payment does not match this recharge order."}
 	}
+	if reason := rechargeRefundReason(providerPayment); reason != "" {
+		if err := service.markRechargeForOffice(ctx, order, providerPayment, reason); err != nil {
+			return CustomerRechargeOrderResponse{}, err
+		}
+		return CustomerRechargeOrderResponse{}, rechargeOfficeError(reason)
+	}
 	paymentStatus := rechargePaymentStatus(providerPayment)
 	payment := buildRechargePayment(order, providerPayment, request.RazorpayPaymentID, request.RazorpaySignature, paymentStatus, true, service.now())
 	if paymentStatus != constants.WalletRechargePaymentStatusCaptured {
@@ -275,8 +305,12 @@ func (service *Service) VerifyWalletRecharge(
 		}
 		return CustomerRechargeOrderResponse{}, &APIError{http.StatusConflict, "payment_not_captured", "The Razorpay payment has not been captured."}
 	}
-	if err := service.creditCapturedRecharge(ctx, principal, order, payment); err != nil {
+	officeReason, err := service.creditCapturedRecharge(ctx, order, payment, false)
+	if err != nil {
 		return CustomerRechargeOrderResponse{}, err
+	}
+	if officeReason != "" {
+		return CustomerRechargeOrderResponse{}, rechargeOfficeError(officeReason)
 	}
 	order.Status = constants.WalletRechargeOrderStatusPaid
 	return service.rechargeOrderResponse(order, credentials.KeyID), nil
@@ -289,84 +323,121 @@ func verifyRazorpayPaymentSignature(orderID, paymentID, signature, secret string
 	return hmac.Equal([]byte(expected), []byte(signature))
 }
 
+// creditCapturedRecharge adds a captured payment to the wallet once. The app's
+// confirmation and the re-check both come here, and the order lock lets only
+// the first one add the money. When the money must not be added by itself,
+// nothing is added, the order is marked for the office and the reason is
+// returned. tellCustomer sends the "top-up arrived" message; the app that just
+// confirmed the payment already shows it.
 func (service *Service) creditCapturedRecharge(
 	ctx context.Context,
-	principal Principal,
 	order models.WalletRechargeOrder,
 	payment models.WalletRechargePayment,
-) error {
-	return service.database.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var lockedOrder models.WalletRechargeOrder
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-			Where("cpo_id = ? AND customer_id = ? AND id = ?", principal.CPOID, principal.CustomerID, order.ID).
-			First(&lockedOrder).Error; err != nil {
-			return fmt.Errorf("lock wallet recharge order: %w", err)
+	tellCustomer bool,
+) (string, error) {
+	officeReason := ""
+	err := service.database.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		lockedOrder, err := lockRechargeOrder(tx, order)
+		if err != nil {
+			return err
 		}
 		if lockedOrder.Status == constants.WalletRechargeOrderStatusPaid {
 			return nil
 		}
 		var wallet models.Wallet
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-			Where("cpo_id = ? AND customer_id = ? AND id = ?", principal.CPOID, principal.CustomerID, lockedOrder.WalletID).
+			Where("cpo_id = ? AND customer_id = ? AND id = ?", lockedOrder.CPOID, lockedOrder.CustomerID, lockedOrder.WalletID).
 			First(&wallet).Error; err != nil {
 			return fmt.Errorf("lock customer wallet: %w", err)
 		}
+		now := service.now()
 		var existingTransaction models.WalletTransaction
-		if err := tx.Where("cpo_id = ? AND wallet_id = ? AND recharge_order_id = ?", principal.CPOID, wallet.ID, lockedOrder.ID).
+		if err := tx.Where("cpo_id = ? AND wallet_id = ? AND recharge_order_id = ?", lockedOrder.CPOID, wallet.ID, lockedOrder.ID).
 			First(&existingTransaction).Error; err == nil {
-			return nil
+			return markRechargePaidTx(tx, lockedOrder, now)
 		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
 			return fmt.Errorf("find recharge wallet transaction: %w", err)
 		}
-		payment.CPOID = principal.CPOID
-		payment.RechargeOrderID = lockedOrder.ID
 		if err := upsertRechargePayment(tx, payment); err != nil {
 			return err
+		}
+		if officeReason, err = rechargeCreditBlocker(tx, lockedOrder); err != nil {
+			return err
+		}
+		if officeReason != "" {
+			return markRechargeForOfficeTx(tx, lockedOrder, officeReason, now)
 		}
 		amount := decimal.NewFromInt(payment.AmountMinor).Shift(-2)
 		transaction := models.WalletTransaction{
 			ID:              uuid.New(),
-			CPOID:           principal.CPOID,
+			CPOID:           lockedOrder.CPOID,
 			WalletID:        wallet.ID,
 			Amount:          amount,
 			TransactionType: constants.WalletTransactionTypeCredit,
 			Description:     "Razorpay wallet recharge",
 			IdempotencyKey:  stringPtr("razorpay-recharge:" + lockedOrder.ID.String()),
 			Status:          constants.FinancialStatusCompleted,
-			CreatedAt:       service.now(),
-			UpdatedAt:       service.now(),
+			CreatedAt:       now,
+			UpdatedAt:       now,
 			RechargeOrderID: &lockedOrder.ID,
 		}
 		if err := tx.Create(&transaction).Error; err != nil {
 			return fmt.Errorf("create recharge wallet transaction: %w", err)
 		}
 		wallet.Balance = wallet.Balance.Add(amount)
-		wallet.UpdatedAt = service.now()
+		wallet.UpdatedAt = now
 		if err := tx.Model(&wallet).Select("balance", "updated_at").Updates(&wallet).Error; err != nil {
 			return fmt.Errorf("credit customer wallet: %w", err)
 		}
-		return tx.Model(&lockedOrder).Updates(map[string]interface{}{
-			"status":     constants.WalletRechargeOrderStatusPaid,
-			"updated_at": service.now(),
-		}).Error
+		if err := markRechargePaidTx(tx, lockedOrder, now); err != nil {
+			return err
+		}
+		if !tellCustomer {
+			return nil
+		}
+		// Like every wallet message it carries no money; the app reads the
+		// amount from the wallet.
+		if err := service.notifier.Publish(tx, notify.Notice{Type: notify.CustomerTopUpArrived, CPOID: lockedOrder.CPOID, CustomerID: &lockedOrder.CustomerID,
+			ResourceID: lockedOrder.ID.String(), Data: models.JSONB{"recharge_order_id": lockedOrder.ID.String(), "wallet_transaction_id": transaction.ID.String()}}); err != nil {
+			return fmt.Errorf("tell the customer: %w", err)
+		}
+		return nil
 	})
+	return officeReason, err
 }
 
+func lockRechargeOrder(tx *gorm.DB, order models.WalletRechargeOrder) (models.WalletRechargeOrder, error) {
+	var locked models.WalletRechargeOrder
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where("cpo_id = ? AND customer_id = ? AND id = ?", order.CPOID, order.CustomerID, order.ID).
+		First(&locked).Error; err != nil {
+		return locked, fmt.Errorf("lock wallet recharge order: %w", err)
+	}
+	return locked, nil
+}
+
+func markRechargePaidTx(tx *gorm.DB, order models.WalletRechargeOrder, now time.Time) error {
+	if err := tx.Model(&models.WalletRechargeOrder{}).Where("cpo_id = ? AND id = ?", order.CPOID, order.ID).Updates(map[string]interface{}{
+		"status": constants.WalletRechargeOrderStatusPaid, "next_check_at": nil, "office_reason": nil, "updated_at": now,
+	}).Error; err != nil {
+		return fmt.Errorf("mark recharge order paid: %w", err)
+	}
+	return nil
+}
+
+// storeUncapturedRechargePayment keeps a payment that has not been captured. An
+// order that was paid in the meantime is left alone.
 func (service *Service) storeUncapturedRechargePayment(
 	ctx context.Context,
 	order models.WalletRechargeOrder,
 	payment models.WalletRechargePayment,
 ) error {
 	return service.database.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		payment.CPOID = order.CPOID
-		payment.RechargeOrderID = order.ID
-		if err := upsertRechargePayment(tx, payment); err != nil {
+		lockedOrder, err := lockRechargeOrder(tx, order)
+		if err != nil || lockedOrder.Status == constants.WalletRechargeOrderStatusPaid {
 			return err
 		}
-		return tx.Model(&order).Updates(map[string]interface{}{
-			"status":     constants.WalletRechargeOrderStatusPaymentPending,
-			"updated_at": service.now(),
-		}).Error
+		return upsertRechargePayment(tx, payment)
 	})
 }
 
@@ -384,6 +455,14 @@ func upsertRechargePayment(tx *gorm.DB, payment models.WalletRechargePayment) er
 	}
 	if existing.RechargeOrderID != payment.RechargeOrderID {
 		return &APIError{http.StatusConflict, "payment_already_linked", "The Razorpay payment is linked to another recharge order."}
+	}
+	if existing.Status == constants.WalletRechargePaymentStatusCaptured && payment.Status != existing.Status {
+		// An older answer arriving late never takes back a received payment.
+		return nil
+	}
+	if !payment.SignatureVerified {
+		// The re-check has no signature; keep the one the app sent.
+		payment.PaymentSignature, payment.SignatureVerified = existing.PaymentSignature, existing.SignatureVerified
 	}
 	return tx.Model(&existing).Updates(map[string]interface{}{
 		"status":              payment.Status,
@@ -428,7 +507,7 @@ func buildRechargePayment(
 		ProviderTaxMinor:  providerInt64Ptr(data, "tax"),
 		ErrorCode:         stringValuePtr(data, "error_code"),
 		ErrorDescription:  stringValuePtr(data, "error_description"),
-		PaymentSignature:  stringPtr(paymentSignature),
+		PaymentSignature:  nonEmptyStringPtr(paymentSignature),
 		SignatureVerified: signatureVerified,
 		ProviderPayload:   models.JSONB(providerSnapshot(data)),
 		ProviderCreatedAt: providerTimestamp(data, "created_at"),
@@ -598,6 +677,13 @@ func sensitiveProviderField(key string) bool {
 	default:
 		return false
 	}
+}
+
+func nonEmptyStringPtr(value string) *string {
+	if value == "" {
+		return nil
+	}
+	return &value
 }
 
 func stringPtr(value string) *string {

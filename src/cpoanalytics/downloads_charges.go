@@ -142,15 +142,33 @@ var topUpNames = map[string]string{
 	"FAILED":           "Failed",
 }
 
+// topUpOffice is the status and note of a top-up whose money was not added by
+// itself (migration 000116), by reason.
+var topUpOffice = map[string][2]string{
+	constants.RechargeOfficeRefunded:       {"Refunded, not added", "The whole payment was refunded in Razorpay."},
+	constants.RechargeOfficePartlyRefunded: {topUpNeedsOffice, "Part of it was refunded in Razorpay. Refund the rest there, or add it as an office credit."},
+	constants.RechargeOfficeAmountMismatch: {topUpNeedsOffice, "Razorpay shows a different amount or order. Compare it there, then refund it or add an office credit."},
+	constants.RechargeOfficeAccountDeleted: {topUpNeedsOffice, "The customer deleted the account. Refund the payment in Razorpay."},
+	constants.RechargeOfficeCredited:       {topUpAddedByOffice, "Check that the office credit was for this top-up."},
+	constants.RechargeOfficeNotChecked:     {"Not confirmed, needs the office", "Razorpay could not be asked. Look up the order reference there."},
+}
+
+const (
+	topUpNeedsOffice   = "Paid, needs the office"
+	topUpAddedByOffice = "Paid, added by the office"
+)
+
 // topUpsReport is every top-up asked for in the range, by how it went. A paid
-// one whose money is not in the wallet says so.
+// one whose money is not in the wallet says so, with what to do in Note.
 var topUpsReport = report{
-	columns: []string{"Asked at (IST)", "Customer", "Email", "Phone", "Amount (INR)", "Status", "Money added at (IST)", "Payment method", "Payment reference", "Order reference", "Receipt"},
+	columns: []string{"Asked at (IST)", "Customer", "Email", "Phone", "Amount (INR)", "Status", "Money added at (IST)", "Payment method", "Payment reference", "Order reference", "Receipt", "Note"},
 	fill: func(database *gorm.DB, of scope, write func(...any) error) error {
 		type row struct {
 			CreatedAt       time.Time
 			Amount          decimal.Decimal
 			Status          string
+			OfficeReason    *string
+			OfficeCredited  bool
 			AddedAt         *time.Time
 			PaymentMethod   *string
 			PaymentID       *string
@@ -164,8 +182,18 @@ var topUpsReport = report{
 			if order.Status == "PAID" && order.AddedAt == nil {
 				status = "Paid, not in the wallet yet"
 			}
-			return write(order.CreatedAt, name, email, phone, order.Amount, status, order.AddedAt, order.PaymentMethod, order.PaymentID, order.ProviderOrderID, order.Receipt)
-		}, `SELECT o.created_at, o.amount_minor / 100.0 AS amount, o.status, w.created_at AS added_at, p.payment_method, p.provider_payment_id AS payment_id, o.provider_order_id, o.receipt, u.full_name, u.email, u.phone
+			var note any
+			if order.OfficeReason != nil {
+				told := topUpOffice[*order.OfficeReason]
+				if order.OfficeCredited && *order.OfficeReason != constants.RechargeOfficeRefunded {
+					told = topUpOffice[constants.RechargeOfficeCredited]
+				}
+				status, note = told[0], told[1]
+			}
+			return write(order.CreatedAt, name, email, phone, order.Amount, status, order.AddedAt, order.PaymentMethod, order.PaymentID, order.ProviderOrderID, order.Receipt, note)
+		}, `SELECT o.created_at, o.amount_minor / 100.0 AS amount, o.status, o.office_reason,
+                o.office_reason IS NOT NULL AND EXISTS (SELECT 1 FROM wallet_adjustments a WHERE a.cpo_id = o.cpo_id AND a.customer_id = o.customer_id
+                    AND a.reason_category = '`+constants.WalletReasonPaidNotCredited+`' AND a.direction = 'CREDIT' AND a.created_at >= o.created_at) AS office_credited, w.created_at AS added_at, p.payment_method, p.provider_payment_id AS payment_id, o.provider_order_id, o.receipt, u.full_name, u.email, u.phone
             FROM wallet_recharge_orders o JOIN customers u ON u.cpo_id = o.cpo_id AND u.id = o.customer_id
             LEFT JOIN wallet_transactions w ON w.cpo_id = o.cpo_id AND w.wallet_id = o.wallet_id AND w.recharge_order_id = o.id AND w.status = 'COMPLETED'
             LEFT JOIN LATERAL (SELECT x.payment_method, x.provider_payment_id FROM wallet_recharge_payments x WHERE x.cpo_id = o.cpo_id AND x.recharge_order_id = o.id
