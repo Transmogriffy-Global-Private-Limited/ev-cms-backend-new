@@ -52,6 +52,9 @@ const (
 	resetMailTemplate = "DRIVER_PASSWORD_RESET_OTP"
 
 	maxChallengeAttempts = 5
+
+	// revokeReasonOtherDevice marks a session that a newer login replaced.
+	revokeReasonOtherDevice = "LOGGED_IN_ELSEWHERE"
 )
 
 var phonePattern = regexp.MustCompile(`^\+?[0-9]{7,15}$`)
@@ -62,6 +65,8 @@ var (
 	errInvalidCredentials = &APIError{http.StatusUnauthorized, "invalid_credentials", "The supplied credentials are invalid."}
 	errInvalidRefresh     = &APIError{http.StatusUnauthorized, "invalid_refresh_token", "The refresh token is invalid."}
 	errUnauthorized       = &APIError{http.StatusUnauthorized, "unauthorized", "Driver authentication is required."}
+	errLoggedInElsewhere  = &APIError{http.StatusUnauthorized, "logged_in_elsewhere", "You are logged in on another device."}
+	errOtherDeviceActive  = &APIError{http.StatusConflict, "other_device_active", "You are logged in on another device. Log it out to continue here."}
 	errForbidden          = &APIError{http.StatusForbidden, "forbidden", "This driver session cannot access the operation."}
 	errMailUnavailable    = &APIError{http.StatusServiceUnavailable, "mail_unavailable", "Email verification is temporarily unavailable."}
 	errRateLimited        = &APIError{http.StatusTooManyRequests, "rate_limited", "Too many attempts. Try again later."}

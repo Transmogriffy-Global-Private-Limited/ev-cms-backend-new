@@ -103,6 +103,9 @@ func (service *Service) validateAccess(ctx context.Context, rawToken string, str
 			}
 			return fmt.Errorf("load driver session: %w", err)
 		}
+		if session.CPOID == *claims.CPOID && loggedInElsewhere(session) {
+			return errLoggedInElsewhere
+		}
 		now := service.now()
 		if session.RevokedAt != nil || !now.Before(session.ExpiresAt) || session.CPOID != *claims.CPOID || session.TokenVersion != claims.TokenVersion {
 			return errUnauthorized
@@ -208,6 +211,25 @@ func (service *Service) RevokeSession(ctx context.Context, principal Principal, 
 		}
 		return createAudit(tx, principal.DriverID, principal.CPOID, "COW_DRIVER_SESSION_REVOKED", "COW_DRIVER_AUTH_SESSION", sessionID, now)
 	})
+}
+
+// loggedInElsewhere reports that a newer login on another device ended session.
+func loggedInElsewhere(session driverAuthSession) bool {
+	return session.RevokedAt != nil && session.RevokeReason != nil && *session.RevokeReason == revokeReasonOtherDevice
+}
+
+// otherDeviceLastActiveTx returns when the Driver's live sessions were last
+// used, or nil when the Driver is not logged in anywhere.
+func otherDeviceLastActiveTx(tx *gorm.DB, account driverAccount, now time.Time) (*time.Time, error) {
+	var sessions []driverAuthSession
+	if err := tx.Where("cpo_id = ? AND driver_id = ? AND revoked_at IS NULL AND expires_at > ?", account.CPOID, account.ID, now).
+		Order("last_seen_at DESC").Limit(1).Find(&sessions).Error; err != nil {
+		return nil, fmt.Errorf("find other driver sessions: %w", err)
+	}
+	if len(sessions) == 0 {
+		return nil, nil
+	}
+	return &sessions[0].LastSeenAt, nil
 }
 
 func revokeSessionTx(tx *gorm.DB, sessionID uuid.UUID, reason string, now time.Time) error {

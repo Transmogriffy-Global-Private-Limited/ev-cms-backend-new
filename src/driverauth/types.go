@@ -82,9 +82,14 @@ type LoginRequest struct {
 	Password string `json:"password"`
 }
 
-type ChallengeRequest struct {
-	ChallengeID uuid.UUID `json:"challenge_id"`
-	Code        string    `json:"code"`
+// VerifyLoginRequest is the login code plus the Driver's answer about other
+// devices: false asks first (409 other_device_active while another device is
+// logged in), true logs the others out. An app that does not send the field
+// also logs them out, so a Driver with a lost phone is never locked out.
+type VerifyLoginRequest struct {
+	ChallengeID        uuid.UUID `json:"challenge_id"`
+	Code               string    `json:"code"`
+	LogOutOtherDevices *bool     `json:"log_out_other_devices"`
 }
 
 type ResendRequest struct {
@@ -182,3 +187,10 @@ type APIError struct {
 }
 
 func (err *APIError) Error() string { return err.Code }
+
+// OtherDeviceActiveError asks the Driver whether to log out the device that is
+// still logged in.
+type OtherDeviceActiveError struct{ LastActiveAt time.Time }
+
+func (err *OtherDeviceActiveError) Error() string { return errOtherDeviceActive.Code }
+func (err *OtherDeviceActiveError) Unwrap() error { return errOtherDeviceActive }

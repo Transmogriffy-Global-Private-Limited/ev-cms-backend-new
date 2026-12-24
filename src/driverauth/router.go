@@ -54,7 +54,7 @@ func (h *handler) login(ctx *gin.Context) {
 }
 
 func (h *handler) verifyLogin(ctx *gin.Context) {
-	var request ChallengeRequest
+	var request VerifyLoginRequest
 	if !decode(ctx, &request) {
 		return
 	}
@@ -225,7 +225,12 @@ func requestMetadata(ctx *gin.Context) RequestMetadata {
 func writeError(ctx *gin.Context, err error) {
 	if apiError, ok := asAPIError(err); ok {
 		cmsmiddleware.LogHandledError(ctx, "driver_auth", apiError.Code, apiError.Status, err)
-		ctx.JSON(apiError.Status, gin.H{"error": gin.H{"code": apiError.Code, "message": apiError.Message}})
+		body := gin.H{"error": gin.H{"code": apiError.Code, "message": apiError.Message}}
+		var otherDevice *OtherDeviceActiveError
+		if errors.As(err, &otherDevice) {
+			body["other_device"] = gin.H{"last_active_at": otherDevice.LastActiveAt}
+		}
+		ctx.JSON(apiError.Status, body)
 		return
 	}
 	cmsmiddleware.LogHandledError(ctx, "driver_auth", "internal_error", http.StatusInternalServerError, err)

@@ -190,9 +190,27 @@ func (f *driverFixture) login(appID, email, password string) TokenResponse {
 	if err != nil {
 		f.t.Fatalf("login: %v", err)
 	}
-	tokens, err := f.service.VerifyLogin(ctx, appID, ChallengeRequest{ChallengeID: challenge.ChallengeID, Code: f.mail(loginMailTemplate, email).Code}, f.meta())
+	tokens, err := f.service.VerifyLogin(ctx, appID, VerifyLoginRequest{ChallengeID: challenge.ChallengeID, Code: f.mail(loginMailTemplate, email).Code}, f.meta())
 	if err != nil {
 		f.t.Fatalf("verify login: %v", err)
+	}
+	return tokens
+}
+
+// extraSession adds a second live session next to the current one, as logins
+// before the one-device rule left behind.
+func (f *driverFixture) extraSession(cpo models.CPO, driverID uuid.UUID) TokenResponse {
+	f.t.Helper()
+	var tokens TokenResponse
+	if err := f.database.Transaction(func(tx *gorm.DB) error {
+		account, err := lockAccount(tx, driverID, cpo.ID)
+		if err != nil {
+			return err
+		}
+		tokens, err = f.service.createSession(tx, tenant{ID: cpo.ID, AppID: cpo.AppID, BusinessName: cpo.BusinessName}, account, f.meta(), f.service.now())
+		return err
+	}); err != nil {
+		f.t.Fatalf("extra session: %v", err)
 	}
 	return tokens
 }
@@ -236,9 +254,9 @@ func TestDriverAuthLifecyclePostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	code := f.mail(loginMailTemplate, email).Code
-	_, err = f.service.VerifyLogin(ctx, cpoB.AppID, ChallengeRequest{ChallengeID: loginChallenge.ChallengeID, Code: code}, f.meta())
+	_, err = f.service.VerifyLogin(ctx, cpoB.AppID, VerifyLoginRequest{ChallengeID: loginChallenge.ChallengeID, Code: code}, f.meta())
 	wantCode(t, err, "invalid_challenge")
-	tokens, err := f.service.VerifyLogin(ctx, cpoA.AppID, ChallengeRequest{ChallengeID: loginChallenge.ChallengeID, Code: code}, f.meta())
+	tokens, err := f.service.VerifyLogin(ctx, cpoA.AppID, VerifyLoginRequest{ChallengeID: loginChallenge.ChallengeID, Code: code}, f.meta())
 	if err != nil || tokens.DriverID != accountA.DriverID || tokens.CPOAppID != cpoA.AppID {
 		t.Fatalf("verify login = %+v, %v", tokens, err)
 	}
@@ -277,7 +295,7 @@ func TestDriverAuthLifecyclePostgres(t *testing.T) {
 	// Disabling CoW: no new login, strict reads refused, refresh revokes,
 	// termination (logout) still works.
 	first := f.login(cpoA.AppID, email, password)
-	second := f.login(cpoA.AppID, email, password)
+	second := f.extraSession(cpoA, accountA.DriverID)
 	f.setCow(cpoA.ID, false)
 	_, err = f.service.Login(ctx, cpoA.AppID, LoginRequest{Email: email, Password: password}, f.meta())
 	wantCode(t, err, "cow_driver_unavailable")
@@ -309,10 +327,10 @@ func TestDriverAuthLifecyclePostgres(t *testing.T) {
 		bad = "111111"
 	}
 	for range maxChallengeAttempts {
-		_, err = f.service.VerifyLogin(ctx, cpoA.AppID, ChallengeRequest{ChallengeID: capped.ChallengeID, Code: bad}, f.meta())
+		_, err = f.service.VerifyLogin(ctx, cpoA.AppID, VerifyLoginRequest{ChallengeID: capped.ChallengeID, Code: bad}, f.meta())
 		wantCode(t, err, "invalid_challenge")
 	}
-	_, err = f.service.VerifyLogin(ctx, cpoA.AppID, ChallengeRequest{ChallengeID: capped.ChallengeID, Code: cappedCode}, f.meta())
+	_, err = f.service.VerifyLogin(ctx, cpoA.AppID, VerifyLoginRequest{ChallengeID: capped.ChallengeID, Code: cappedCode}, f.meta())
 	wantCode(t, err, "invalid_challenge")
 
 	// Resend replaces the login challenge; the old one cannot complete.
@@ -326,9 +344,9 @@ func TestDriverAuthLifecyclePostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = f.service.VerifyLogin(ctx, cpoA.AppID, ChallengeRequest{ChallengeID: original.ChallengeID, Code: originalCode}, f.meta())
+	_, err = f.service.VerifyLogin(ctx, cpoA.AppID, VerifyLoginRequest{ChallengeID: original.ChallengeID, Code: originalCode}, f.meta())
 	wantCode(t, err, "invalid_challenge")
-	if _, err := f.service.VerifyLogin(ctx, cpoA.AppID, ChallengeRequest{ChallengeID: resent.ChallengeID, Code: f.mail(loginMailTemplate, email).Code}, f.meta()); err != nil {
+	if _, err := f.service.VerifyLogin(ctx, cpoA.AppID, VerifyLoginRequest{ChallengeID: resent.ChallengeID, Code: f.mail(loginMailTemplate, email).Code}, f.meta()); err != nil {
 		t.Fatalf("verify resent login: %v", err)
 	}
 
@@ -356,7 +374,7 @@ func TestDriverAuthLifecyclePostgres(t *testing.T) {
 	afterReset := f.login(cpoA.AppID, email, newPassword)
 
 	// Sessions list, revoke, change password, logout-all.
-	other := f.login(cpoA.AppID, email, newPassword)
+	other := f.extraSession(cpoA, accountA.DriverID)
 	current, err := f.service.ValidateAccess(ctx, afterReset.AccessToken)
 	if err != nil {
 		t.Fatal(err)

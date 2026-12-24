@@ -99,7 +99,12 @@ func (service *Service) Login(ctx context.Context, appID string, request LoginRe
 	return response, nil
 }
 
-func (service *Service) VerifyLogin(ctx context.Context, appID string, request ChallengeRequest, metadata RequestMetadata) (TokenResponse, error) {
+// VerifyLogin completes a login with the mailed code. A Driver is logged in on
+// one device at a time: when another device is still logged in, the request
+// decides whether to ask first or to log the other devices out. The code is
+// checked before anything about other devices is revealed, and asking leaves
+// it usable for the answer.
+func (service *Service) VerifyLogin(ctx context.Context, appID string, request VerifyLoginRequest, metadata RequestMetadata) (TokenResponse, error) {
 	appID = strings.TrimSpace(appID)
 	if appID == "" {
 		return TokenResponse{}, missingAppIDError()
@@ -133,9 +138,26 @@ func (service *Service) VerifyLogin(ctx context.Context, appID string, request C
 			outcome = errInvalidChallenge
 			return nil
 		}
+		// The account lock makes two devices that log in together take turns.
+		lastActive, err := otherDeviceLastActiveTx(tx, account, now)
+		if err != nil {
+			return err
+		}
+		if lastActive != nil && request.LogOutOtherDevices != nil && !*request.LogOutOtherDevices {
+			outcome = &OtherDeviceActiveError{LastActiveAt: lastActive.UTC()}
+			return nil
+		}
 		if err := tx.Model(&driverAuthChallenge{}).Where("id = ? AND consumed_at IS NULL", challenge.ID).
 			Update("consumed_at", now).Error; err != nil {
 			return fmt.Errorf("consume driver login challenge: %w", err)
+		}
+		if lastActive != nil {
+			if err := revokeDriverSessionsTx(tx, account.CPOID, account.ID, revokeReasonOtherDevice, now); err != nil {
+				return err
+			}
+			if err := createAudit(tx, account.ID, account.CPOID, "COW_DRIVER_OTHER_DEVICES_LOGGED_OUT", "COW_DRIVER_ACCOUNT", account.ID, now); err != nil {
+				return err
+			}
 		}
 		response, err = service.createSession(tx, cpo, account, metadata, now)
 		return err
@@ -405,6 +427,10 @@ func (service *Service) Refresh(ctx context.Context, appID string, request Refre
 		var current driverRefreshToken
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("token_hash = ?", tokenHash).First(&current).Error; err != nil {
 			return fmt.Errorf("lock driver refresh token: %w", err)
+		}
+		if loggedInElsewhere(session) {
+			outcome = errLoggedInElsewhere
+			return nil
 		}
 		if current.UsedAt != nil {
 			if err := revokeSessionTx(tx, session.ID, "REFRESH_TOKEN_REUSE", now); err != nil {
