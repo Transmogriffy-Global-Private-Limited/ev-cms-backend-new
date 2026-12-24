@@ -458,9 +458,17 @@ OTP values are not logged. SMTP delivery errors are bounded before storage.
 ## Security and Operational Notes
 
 - Password login locks an identity temporarily after repeated failures.
-- Login, OTP, recovery, and refresh operations also use durable hashed
-  source-address rate-limit keys. Expired rate-limit rows are pruned
-  opportunistically.
+- Login, OTP, and recovery operations also use durable hashed rate-limit keys
+  per client address (`AUTH_RATE_LIMIT_MAX` tries of one kind per
+  `AUTH_RATE_LIMIT_WINDOW`). An IPv6 client counts as its /64 network. Token
+  refresh counts per signed-in session, so people behind one office or mobile
+  network address never use up each other's renewals; a refresh token that
+  matches no session counts per client address. Expired rate-limit rows are
+  pruned opportunistically.
+- The client address is the visitor's own: the backend reads
+  `X-Forwarded-For` only from a proxy on the same machine and uses its last
+  address that is not loopback
+  (`contracts/internal/http-request-logging.md`).
 - OTPs expire, have bounded attempts, and are bound to challenge ID and purpose.
 - Secret encryption keys have explicit IDs. Before removing an old key, records
   using it must be re-encrypted; automatic rotation is deferred.

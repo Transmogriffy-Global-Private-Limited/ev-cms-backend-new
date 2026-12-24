@@ -51,7 +51,7 @@ Request and response shapes are in the canonical OpenAPI (`DriverLoginRequest`, 
 - OTPs: six digits, HMAC-SHA256 with `OTP_HMAC_KEY` bound to challenge ID and purpose, `OTP_EXPIRY`, `OTP_RESEND_COOLDOWN`, five attempts. At most one open challenge per Driver and purpose (DB partial unique index).
 - Recovery: lockout from failed logins does not block a password reset; a non-`ACTIVE` account does. Reset and change revoke every Driver session and open challenge. `password/forgot` never returns the challenge ID (it answers the same whether or not the account exists); the reset mail shows it as the recovery ID, and the Driver app sends it as `challenge_id` with the code to `password/reset`.
 - Accounts created by CPO staff (`driverauth.CreateAccountTx`, called by `driverduty.CreateDriver`; see `cow-driver-duty.md`) start `ACTIVE` with an unusable random password. The Driver's first sign-in is `password/forgot`, then `password/reset`, then the normal login.
-- Rate limits use the shared `auth_rate_limits` table with Driver-only action keys (`DRIVER_LOGIN`, `VERIFY_DRIVER_LOGIN`, `RESEND_DRIVER_LOGIN_2FA`, `DRIVER_REFRESH`, `DRIVER_PASSWORD_FORGOT`, `DRIVER_PASSWORD_RESET`, `RESEND_DRIVER_PASSWORD_RESET`).
+- Rate limits use the shared `auth_rate_limits` table with Driver-only action keys (`DRIVER_LOGIN`, `VERIFY_DRIVER_LOGIN`, `RESEND_DRIVER_LOGIN_2FA`, `DRIVER_REFRESH`, `DRIVER_PASSWORD_FORGOT`, `DRIVER_PASSWORD_RESET`, `RESEND_DRIVER_PASSWORD_RESET`). They count per client address; `DRIVER_REFRESH` counts per signed-in session, and per client address for a token that matches no session.
 
 ## Mail
 

@@ -59,7 +59,9 @@ OpenAPI.
 - Zone: the nearest Zone centre among the ACTIVE Zones that contain the pin
   and sell van booking (a ROAMING price with slabs and a Roaming policy).
   Outside all of them the list is empty with `reason` `outside_service_area`.
-- Each van passes the ROAMING eligibility rule (ADR 0018 rule 6), is not past
+- Each van passes the ROAMING eligibility rule (ADR 0018 rule 6; a van whose
+  charger has had no connection for 5 minutes, or never had one, is left out
+  and comes back by itself once the charger reconnects), is not past
   the last slab, and passes the minimum-charge check. The list shows road km,
   minutes away, spare kWh, charger power, "charge for my car %", the slab and
   the price ("total (base + GST%)", F + M + GST), what the minimum buys, and
@@ -145,6 +147,13 @@ van's charger. No money, code, customer name, phone or address.
   list past `pick_by` as ABANDONED (₹0; office message
   `cow.booking_abandoned`), and gives back an accepted booking whose Driver's
   shift ended (`DRIVER_OFF_SHIFT`).
+- The same worker watches the charger of a booked van until it arrives
+  (ACCEPTED, EN_ROUTE). After 5 minutes without a connection the Driver gets
+  `driver.booking_charger_offline` and the office `cow.booking_charger_offline`,
+  once per loss of connection. The booking does not change: the Driver checks
+  the charger's power and internet, and the office can give the booking to
+  another van or cancel it free. At the door, a charger that still cannot
+  start is `CHARGER_FAULT` below and bills nothing.
 - Customer cancel: allowed while PICKING, OFFERED, ACCEPTED, EN_ROUTE or
   ARRIVED with the current `version` (`409 booking_changed` when stale).
   Before set off it is free: open offers are withdrawn, the accepted Driver
@@ -276,7 +285,8 @@ the location, read `.../bookings/current`.
 
 Driver stream `GET /api/v1/driver/realtime/stream`: `driver.roaming_offer`
 (`booking_id`, `offer_id`, `expires_at`), `driver.roaming_offer_withdrawn`,
-`driver.booking_cancelled`, each with a `push` frame; read
+`driver.booking_cancelled`, `driver.booking_charger_offline` (the van's
+charger lost its connection before arrival), each with a `push` frame; read
 `/api/v1/driver/roaming/current` on each.
 
 Customer, trip (3b): `cow.booking_driver_arrived`, `cow.booking_waiting`
@@ -286,7 +296,9 @@ Office (CPO staff stream): `cow.booking_offer_changed` (any booking change),
 `cow.booking_abandoned` and `cow.booking_problem` (no tap 30 minutes after the
 no-show wait, an operator-side "cannot charge", an en-route fee billed
 without maps, a charge capped by the meter check, a van freed without "cable
-stowed").
+stowed") and `cow.booking_charger_offline` (the charger of a van that has not
+arrived yet is offline; `unit_id`, `driver_id`, `charger_id`,
+`offline_since`).
 
 Charging (3b): customer `cow.booking_charging_changed` (start, stop, restart
 window, back at the door; with a `push` frame); Driver
@@ -298,9 +310,8 @@ the operator's side, not by the office itself) and `cow.van_moved_early`
 
 ## Office tools
 
-The office side (CPO staff) is a set of backend services; the CPO portal
-routes that call them are added separately and are not in the served API
-yet. What they do, and what the customer and the Driver see:
+What the CPO portal's office routes do, and what the customer and the Driver
+see:
 
 - Board and detail (`cow.jobs.read`): every booking of the CPO with the
   customer's name and phone, Zone, status and van; the detail adds the

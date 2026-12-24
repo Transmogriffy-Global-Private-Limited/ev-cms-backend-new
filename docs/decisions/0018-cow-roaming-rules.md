@@ -97,6 +97,8 @@ routes since 2026-12-09). See `contracts/api/cow-fixed-charging.md`.
    - its GPS is fresh (rule 29),
    - its battery reading is at most 30 minutes old (owner, 2026-12-10; the
      Driver is warned at 25 minutes, `plans/cow-notifications.md`),
+   - its charger has not been without a connection for 5 minutes or more
+     (owner, 2026-12-24; one that never connected counts as offline),
    - its connector matches the customer's car,
    - it is not in a charging session, not in a booking and not holding an
      offer,

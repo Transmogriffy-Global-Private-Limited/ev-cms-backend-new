@@ -134,10 +134,13 @@ Current event types:
 | `cow.booking_charging_changed` | `COW_BOOKING` | the booking's customer: charging under the booking started, stopped, is waiting for a restart or is back at the door (`booking_id`, `status`, `version`) |
 | `driver.booking_closed`, `driver.charge_before_session`, `driver.charge_after_session` | `COW_BOOKING` | one Driver: the booking closed after charging or the van was freed without "cable stowed"; enter the van charge before or after charging (`booking_id`, `offer_id`) |
 | `cow.booking_fault_closed`, `cow.van_moved_early` | `COW_BOOKING` | staff-only: a booking closed on the operator's side after charging; the van left the place before "cable stowed" (`booking_id`, `status`) |
+| `driver.booking_charger_offline` | `COW_BOOKING` | one Driver: the charger of the Driver's booked van has had no connection for 5 minutes and the van has not arrived; once per loss (`booking_id`, `offer_id`) |
+| `cow.booking_charger_offline` | `COW_BOOKING` | staff-only: the same moment (`booking_id`, `status`, `unit_id`, `driver_id`, `charger_id`, `offline_since`) |
 | `driver.booking_assignment` | `COW_BOOKING` | one Driver: the office moved the Driver's accepted booking to another van or cancelled it (`booking_id`, `offer_id`) |
 | `cow.booking_office_cancelled` | `COW_BOOKING` | the booking's customer: the operator cancelled the booking (`booking_id`, `status`, `version`) |
 | `customer.inbox_message` | `CUSTOMER_INBOX_MESSAGE` | the message's customer: a new inbox message was saved (`message_type`); read `GET /api/v1/app/inbox` for the text and `unread_count` |
 | `customer.wallet_adjusted` | `WALLET_ADJUSTMENT` | the wallet's customer: the operator's office added money or corrected the balance (`wallet_adjustment_id`, `wallet_transaction_id`, `kind`, `direction`, `reason_label`); no amount and no staff note: read the wallet for the money. Also saved to the inbox |
+| `customer.top_up_arrived` | `WALLET_RECHARGE` | the customer: a top-up the app never confirmed was found paid and is now in the wallet (`recharge_order_id`, `wallet_transaction_id`); no amount: read the wallet. Not sent when the app confirmed the payment itself. Also saved to the inbox |
 | `customer.account_unblocked` | `CUSTOMER` | the customer: the operator unblocked the account. Also saved to the inbox |
 | `customer.charge_not_started` | `CHARGING_START` | the customer: a start they asked for ended without a charge and its held money is free (`start_intent_id`, `charger_id`, `connector_id`, `reason`: `start_refused`, `start_accepted_not_begun`, `start_no_answer`, `start_not_sent` or `confirmed_absent`). Also saved to the inbox. Not sent for a start under a van booking |
 | `customer.extra_charged` | `CHARGING_SESSION` | the customer: more was taken for a billed charge, because the charger sent its final reading late (`session_id`, `wallet_transaction_id`); no amount: read the session's `debit_notes`, there within about a minute. Also saved to the inbox |
@@ -148,7 +151,8 @@ On the Driver stream, a Driver message meant as a push message
 `driver.unit_assigned`, `driver.unit_unassigned`, `driver.unit_changed`,
 `driver.charge_reminder`, `driver.location_reminder`, `driver.roaming_offer`,
 `driver.roaming_offer_withdrawn`, `driver.booking_cancelled`,
-`driver.booking_assignment`, `driver.charge_before_session`,
+`driver.booking_assignment`, `driver.booking_charger_offline`,
+`driver.charge_before_session`,
 `driver.charge_after_session`) is followed by a
 second frame `event: push` with the same `id`; its data is
 `{event_id, type, title, body, resource_type, resource_id, data}` with a
@@ -157,6 +161,7 @@ short English title and line. Nothing extra is stored: replay from
 for `cow.booking_accepted`, `cow.booking_declined`,
 `cow.booking_driver_cancelled`, `cow.booking_charging_changed`,
 `cow.booking_office_cancelled`, `customer.wallet_adjusted`,
+`customer.top_up_arrived`,
 `customer.account_unblocked`, `customer.charge_not_started`,
 `customer.extra_charged` and `cow.booking_extra_charged`. Office streams never carry `push` frames.
 

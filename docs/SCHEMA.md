@@ -324,6 +324,16 @@ Migration files:
   `audit_logs (cpo_id, created_at DESC, id DESC) WHERE user_id IS NOT NULL`,
   for the CPO activity log. No table or data changes. From this release price
   changes keep `details.previous_fields` beside `changed_fields`.
+- Migration `000116` adds the top-up re-check to `wallet_recharge_orders`:
+  `next_check_at` (when Razorpay is asked next; NULL when there is nothing left
+  to ask; only on a `PAYMENT_PENDING` order with a provider order; partial
+  index), `check_count`, and `office_reason` (`REFUNDED`, `PARTLY_REFUNDED`,
+  `AMOUNT_MISMATCH`, `ACCOUNT_DELETED`, `OFFICE_CREDITED`, `NOT_CHECKED`): why
+  received money was not added by itself. Every unfinished top-up from before
+  gets a check; one older than 7 days is asked about once.
+  `cow_roaming_booking_vans.charger_offline_told_since` is the loss of
+  connection the Driver and the office were already told about. The down
+  migration drops these columns.
 
 ## Migration Behavior
 

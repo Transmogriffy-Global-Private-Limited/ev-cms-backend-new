@@ -91,6 +91,10 @@ the error names the setting but not its value.
 
 Durations use Go duration syntax.
 
+`AUTH_RATE_LIMIT_MAX` is how many tries of one kind (login, code, password
+reset) one client address gets per `AUTH_RATE_LIMIT_WINDOW`; token refresh
+gets the same number per signed-in session (`AUTHENTICATION.md`).
+
 Invalid duration text is converted to a validation failure. Session TTL must be
 strictly longer than access TTL. Attempt/rate limits and mail worker durations
 must be positive.

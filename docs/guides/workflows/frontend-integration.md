@@ -354,6 +354,15 @@ means no diagnostic evidence is retained, not a session error.
   (`OFFICE_CREDIT` / `OFFICE_CORRECTION`) and `reason_label`; inbox messages
   `customer.wallet_adjusted` (`resource_type` `WALLET_ADJUSTMENT`, open the
   wallet) and `customer.account_unblocked` (`CUSTOMER`).
+- A top-up that is paid but not confirmed (customer app): when
+  `POST /api/v1/app/wallet/recharge/verify` fails with `409
+  payment_not_captured`, `502`, or no answer, say "Your payment is being
+  checked. The money will appear in your wallet shortly", never that it
+  failed. The backend asks Razorpay by itself and sends the inbox message
+  `customer.top_up_arrived` (`resource_type` `WALLET_RECHARGE`, open the
+  wallet). Refresh the wallet when the app comes back to the front.
+- Driver app: on `driver.booking_charger_offline` show that the van's charger
+  lost its connection and that the Driver should check its power and internet.
 - A start that ends without a charge (customer app): about 8 to 10 minutes
   after the tap the held money is released, the start shows `REJECTED` (the
   charger refused) or `EXPIRED`, and the inbox message

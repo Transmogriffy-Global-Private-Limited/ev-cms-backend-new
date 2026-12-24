@@ -2671,7 +2671,7 @@ paths:
       operationId: listCustomerInbox
       summary: The customer's saved messages, newest first, with the unread count
       description: |
-        20 messages a page. A message is saved for every van booking message that has a title and line (the same text as its push copy) and for every staff reply and status change on the customer's support tickets. Messages stay (the live feed expires after its retention); there is no delete. `resource_type` and `resource_id` name what the message is about (`COW_BOOKING`, `SUPPORT_TICKET`, `WALLET_ADJUSTMENT` (open the wallet), `CUSTOMER` (the account itself) or `CHARGING_START` (a start that ended without a charge) today): open that screen. `unread_count` counts the whole inbox. For the next page send `before` and `before_id` from `next_before` and `next_before_id`.
+        20 messages a page. A message is saved for every van booking message that has a title and line (the same text as its push copy) and for every staff reply and status change on the customer's support tickets. Messages stay (the live feed expires after its retention); there is no delete. `resource_type` and `resource_id` name what the message is about (`COW_BOOKING`, `SUPPORT_TICKET`, `WALLET_ADJUSTMENT` (open the wallet), `CUSTOMER` (the account itself) `CHARGING_START` (a start that ended without a charge) or `WALLET_RECHARGE` (a top-up that arrived later: open the wallet) today): open that screen. `unread_count` counts the whole inbox. For the next page send `before` and `before_id` from `next_before` and `next_before_id`.
 
         Why it is needed: the live feed (`GET /api/v1/app/operations/events`) is not durable and a closed app misses it; the inbox is the customer's lasting record of messages. Each new message also sends `customer.inbox_message` on the live feed so the app can update its badge at once.
       security: [{BearerAuth: [], CPOAppID: []}]
@@ -4864,6 +4864,14 @@ paths:
         through the SDK, requires a captured payment matching the stored order,
         and atomically records the provider payment, wallet credit, and
         completed recharge order. Repeated verification is idempotent.
+
+        If the app never calls this route after a payment, the backend asks
+        Razorpay about the order by itself for 7 days, adds a captured payment
+        once and sends the inbox message `customer.top_up_arrived`. So when
+        verification cannot finish (`409 payment_not_captured`, `502`, no
+        network), tell the customer that the payment is being checked and
+        will appear in the wallet, not that it failed. Refunded payments are
+        never added.
       security:
         - BearerAuth: []
       parameters:
@@ -4898,7 +4906,7 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/ErrorEnvelope"}
         "409":
-          description: Payment mismatch, already-completed order, or uncaptured payment.
+          description: "`payment_order_mismatch`, `payment_amount_mismatch`, `payment_already_linked`, `recharge_already_completed` (paid with another payment ID), `payment_not_captured`, `payment_refunded` (nothing was added) or `recharge_needs_office` (not added automatically; the operator may already have added it: refresh the wallet)."
           content:
             application/json:
               schema: {$ref: "#/components/schemas/ErrorEnvelope"}
@@ -12403,7 +12411,7 @@ components:
           schema:
             $ref: "#/components/schemas/ErrorEnvelope"
     RateLimited:
-      description: "`rate_limited` — durable source-address limit exceeded."
+      description: "`rate_limited` — too many tries from this client address, or too many renewals of this session."
       content:
         application/json:
           schema:
@@ -17690,7 +17698,7 @@ components:
         type: {type: string, description: "The message type: a van booking message type (for example cow.booking_accepted), support.ticket_reply or support.ticket_status_changed"}
         title: {type: string, maxLength: 120}
         body: {type: string, maxLength: 500}
-        resource_type: {type: string, description: "COW_BOOKING, SUPPORT_TICKET, WALLET_ADJUSTMENT, CUSTOMER or CHARGING_START"}
+        resource_type: {type: string, description: "COW_BOOKING, SUPPORT_TICKET, WALLET_ADJUSTMENT, CUSTOMER, CHARGING_START, CHARGING_SESSION or WALLET_RECHARGE. New values can appear"}
         resource_id: {type: string, description: The booking or ticket id}
         created_at: {type: string, format: date-time}
         read_at: {type: string, format: date-time, nullable: true}
@@ -20718,7 +20726,7 @@ components:
         operating_mode: {type: string, enum: [FIXED, ROAMING, null], nullable: true}
         state: {$ref: "#/components/schemas/CoWVanBoardState"}
         state_since: {type: string, format: date-time, nullable: true, description: Null when the start is not recorded.}
-        reason: {type: string, nullable: true, description: "Why a `NOT_READY` van cannot take a customer, for example `position_stale` or `battery_missing`; null in every other state. New values can appear."}
+        reason: {type: string, nullable: true, description: "Why a `NOT_READY` van cannot take a customer, for example `position_stale`, `battery_missing` or `charger_offline` (no connection for 5 minutes, or never connected); null in every other state. New values can appear."}
         status_reason: {type: string, nullable: true, description: The office's note on the van's status.}
         booking:
           nullable: true

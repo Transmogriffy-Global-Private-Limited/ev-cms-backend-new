@@ -109,6 +109,13 @@ Trust `X-Forwarded-For` only from a loopback peer.
 
 No other forwarded header affects request-log identity or tenant context.
 
+The login limits and the address saved with a sign-in session follow the same
+rule but use the **last** address in the header that is not loopback, because
+that is the one the local proxy wrote (`trustLoopbackProxy` in
+`src/routes/routes.go`). A proxy or CDN on another machine in front of Caddy
+would make every visitor look like that proxy: Caddy must then be told to
+trust it and pass on the visitor's address.
+
 ## Mandatory Data Exclusions
 
 The request logger never records:

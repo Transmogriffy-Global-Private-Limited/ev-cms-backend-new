@@ -684,7 +684,8 @@ token. The client must discard the submitted token. Reuse of a consumed token
 revokes that entire customer session.
 
 Every refresh revalidates the active customer account, CPO,
-customer-bound session, and current app ID.
+customer-bound session, and current app ID. `429 rate_limited` counts this
+session's own renewals, not those of others on the same network.
 
 Errors: `400 invalid_request` or `missing_cpo_app_id`,
 `401 invalid_refresh_token`, `429 rate_limited`, or `500 internal_error`.
@@ -1242,11 +1243,30 @@ order, the wallet balance increment, and `PAID` order state. Repeated
 verification is idempotent and cannot credit the same recharge twice.
 
 Authorized-but-not-captured payments are stored without funding the wallet and
-return `409 payment_not_captured`. Invalid signatures, provider mismatches,
-missing orders, and provider failures use the standard error envelope.
-Refund execution and webhook ingestion are not callable yet, but the durable
-provider payment and future-refund records retain the IDs and non-secret
-metadata needed for a later refund/reconciliation slice.
+return `409 payment_not_captured`. A payment that was refunded, in whole or in
+part, is never credited (`409 payment_refunded`), also when Razorpay still
+calls it captured. Invalid signatures, provider mismatches, missing orders,
+and provider failures use the standard error envelope. Refund execution and
+webhook ingestion are not callable.
+
+#### When the app never confirms a payment
+
+The app may be closed right after paying, so the backend does not depend on
+verify. Worker `topup-recheck` asks Razorpay about every top-up that is still
+`PAYMENT_PENDING`: 2, 5, 10 and 30 minutes after it was asked for, every hour
+for the first day, then every 6 hours up to 7 days. A captured payment is
+added exactly as verify would, once, whichever comes first. The customer then
+gets the inbox and push message `customer.top_up_arrived`; verify itself sends
+none. This also works when the subscription expired, the CPO is suspended or
+the customer is blocked after paying.
+
+Nothing is added by itself, and the checks stop, when the payment was refunded
+(in whole or part), its amount, currency or order differs, the customer
+deleted the account, or the office gave this customer a credit with reason
+`PAID_NOT_CREDITED` after the top-up was asked for. The last two also hold for
+verify (`409 recharge_needs_office`). The office sees these in the `top-ups`
+download, with what to do. If Razorpay could not be asked up to the last
+check, the download says so too.
 
 #### Recharge error codes and client handling
 
@@ -1263,10 +1283,12 @@ metadata needed for a later refund/reconciliation slice.
 | `503 payment_provider_not_configured` | both | This CPO cannot offer wallet recharge now. |
 | `400 invalid_payment_signature` | verify | Checkout data is not genuine; do not retry. |
 | `404 recharge_order_not_found` | verify | The order ID is not this customer's order. |
-| `409 payment_not_captured` | verify | Payment authorized but not captured; the wallet is not funded. |
+| `409 payment_not_captured` | verify | Payment authorized but not captured yet. Say that the payment is being checked and the money will appear in the wallet by itself; do not call it failed. |
+| `409 payment_refunded` | verify | The payment was refunded; nothing was added. Show the message. |
+| `409 recharge_needs_office` | verify | Nothing was added automatically: the operator may already have added it. Refresh the wallet and show the message. |
 | `409 payment_order_mismatch` / `409 payment_amount_mismatch` / `409 payment_already_linked` | verify | Provider data does not match this order; stop and show support guidance. |
 | `409 recharge_already_completed` | verify | The order was already paid with a different payment ID. Repeating verify with the same payment ID is safe. |
-| `502 payment_provider_unavailable` | verify | Retry verify with the same three Razorpay values. |
+| `502 payment_provider_unavailable` | verify | Retry verify with the same three Razorpay values. If it keeps failing, say that the payment is being checked: the backend asks Razorpay again by itself. |
 
 ## 5. Authentication Workflow
 
@@ -1350,7 +1372,7 @@ Errors:
 - `400 invalid_request`: JSON contract failure;
 - `401 invalid_credentials`: any invalid credential, identity, requested scope,
   CPO membership, CPO state, or platform authority;
-- `429 rate_limited`: durable source-address limit exceeded;
+- `429 rate_limited`: too many tries from this client address;
 - `503 mail_unavailable`: mail production disabled;
 - `500 internal_error`.
 
@@ -2384,6 +2406,11 @@ one CPO.
 - The range is the one of the analytics views (`from`, `to`, at most 366 days,
   this month so far when left out). A file has at most 200,000 rows; more is
   `400 report_too_large`.
+- `top-ups` has a `Status` and, as its last column, a `Note`. Money paid but not added by
+  itself shows as `Paid, needs the office`, a refunded payment as `Refunded,
+  not added`, one the office added by hand as `Paid, added by the office`, and
+  one Razorpay could not be asked about as `Not confirmed, needs the office`;
+  `Note` says what to do.
 - `404 report_not_found` for another name, `503 downloads_busy` when two files
   are being made and a third waited 20 seconds. A file is made in full before it
   is sent, so an error is never half a file. Nothing is kept on the server.

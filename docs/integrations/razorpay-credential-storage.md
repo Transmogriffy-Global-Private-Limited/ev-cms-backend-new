@@ -108,7 +108,18 @@ verified provider payment
 The wallet credit is protected by the recharge order link, a wallet lock, and
 the existing wallet idempotency constraint. Repeated verification cannot credit
 the wallet twice. Authorized-but-not-captured payments are stored but do not
-credit the wallet.
+credit the wallet, and a refunded payment is never credited.
+
+If the app never verifies a payment, the worker `topup-recheck` finds it: it
+reads the order's payments through the SDK for 7 days and credits a captured one
+through the same transaction, without checkout signature evidence. When it
+runs, what it leaves for the office and the customer's message are in
+`contracts/api/administrative-http-api.md` (recharge verify). Turning off or
+replacing a CPO's Razorpay keys while top-ups are open makes those checks fail
+until the keys that made the order are back.
+
+Payment capture must be automatic in the CPO's Razorpay dashboard: a payment
+that is only authorized is refunded by Razorpay and never reaches the wallet.
 
 The implementation stores the non-secret provider order/payment snapshots,
 provider IDs, amounts, currency, status, method, fee/tax fields, provider
