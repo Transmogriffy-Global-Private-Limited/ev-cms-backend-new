@@ -51,6 +51,8 @@ func TestRoamingSettingsWritePostgres(t *testing.T) {
 		"zero lookups":      {CustomerLookups: intPtr(0)},
 		"window too long":   {CustomerLookupWindowMinutes: intPtr(61)},
 		"battery above 100": {ShiftStartBatteryPercent: intPtr(101)},
+		"check too often":   {ChargerCheckMinutes: intPtr(4)},
+		"check too seldom":  {ChargerCheckMinutes: intPtr(31)},
 	} {
 		if _, err := service.PutCPORoamingSettings(ctx, tn.owner, RoamingSettingsRequest{RoamingSettingsValues: bad}); code(err) != "invalid_roaming_settings" {
 			t.Fatalf("%s: %v", name, err)
@@ -130,5 +132,41 @@ func TestRoamingSettingsWritePostgres(t *testing.T) {
 		[]string{"COW_ROAMING_SETTINGS_CREATED", "COW_ROAMING_SETTINGS_UPDATED"}).Count(&audits)
 	if audits != 3 {
 		t.Fatalf("audits = %d", audits)
+	}
+}
+
+// Van chargers are expected to stay connected unless the CPO says otherwise,
+// for all its Zones or for one.
+func TestChargersCanGoOfflineSettingPostgres(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	tn := f.tenant(true)
+	zone := f.zone(tn, "Offline "+uuid.NewString()[:6], tn.gst)
+	view, err := f.service.GetZoneRoamingSettings(ctx, tn.owner, zone.ID)
+	if err != nil || view.Effective["chargers_can_go_offline"] != (EffectiveSetting{false, "DEFAULT"}) || view.Effective["charger_check_minutes"] != (EffectiveSetting{30, "DEFAULT"}) {
+		t.Fatalf("defaults = %+v %v", view.Effective, err)
+	}
+	yes, no := true, false
+	var cpoVersion, zoneVersion *int64
+	for _, step := range []struct {
+		cpo, zone *bool
+		want      bool
+		source    string
+	}{{&yes, nil, true, "CPO"}, {&yes, &no, false, "ZONE"}, {nil, &yes, true, "ZONE"}, {nil, nil, false, "DEFAULT"}} {
+		saved, err := f.service.PutCPORoamingSettings(ctx, tn.owner, RoamingSettingsRequest{ExpectedVersion: cpoVersion, RoamingSettingsValues: RoamingSettingsValues{ChargersCanGoOffline: step.cpo}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		view, err := f.service.PutZoneRoamingSettings(ctx, tn.owner, zone.ID, RoamingSettingsRequest{ExpectedVersion: zoneVersion,
+			RoamingSettingsValues: RoamingSettingsValues{ChargersCanGoOffline: step.zone, ChargerCheckMinutes: intPtr(10)}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		cpoVersion, zoneVersion = &saved.CPODefault.Version, &view.Override.Version
+		loaded, err := LoadRoamingSettings(f.database, tn.cpo.ID, zone.ID)
+		if err != nil || loaded.ChargersCanGoOffline != step.want || loaded.ChargerCheckMinutes != 10 ||
+			view.Effective["chargers_can_go_offline"] != (EffectiveSetting{step.want, step.source}) {
+			t.Fatalf("CPO %v, Zone %v: loaded %+v, shown %+v, %v", step.cpo, step.zone, loaded, view.Effective["chargers_can_go_offline"], err)
+		}
 	}
 }

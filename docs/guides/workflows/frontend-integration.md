@@ -363,6 +363,18 @@ means no diagnostic evidence is retained, not a session error.
   wallet). Refresh the wallet when the app comes back to the front.
 - Driver app: on `driver.booking_charger_offline` show that the van's charger
   lost its connection and that the Driver should check its power and internet.
+- Driver app, charger question: when `charger_check` (in
+  `GET /api/v1/driver/unit` and in every telemetry answer) is not null, show
+  "Is your charger working?" with Yes and No. Send the answer as
+  `charger_working` with the position and the battery level in one
+  `POST /api/v1/driver/unit/telemetry`. While `needed` is true say that
+  customers cannot see the van; remind the Driver shortly before
+  `valid_until`. When it is null, do not ask.
+- CPO portal, van booking settings: a switch `chargers_can_go_offline` and a
+  number `charger_check_minutes` (5 to 30). A save replaces the whole row, so
+  always send both back. Van reasons `charger_check_needed` and
+  `charger_not_working` are new; `cow.booking_charger_offline` carries
+  `reason`.
 - A start that ends without a charge (customer app): about 8 to 10 minutes
   after the tap the held money is released, the start shows `REJECTED` (the
   charger refused) or `EXPIRED`, and the inbox message

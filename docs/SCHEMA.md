@@ -332,7 +332,11 @@ Migration files:
   received money was not added by itself. Every unfinished top-up from before
   gets a check; one older than 7 days is asked about once.
   `cow_roaming_booking_vans.charger_offline_told_since` is the loss of
-  connection the Driver and the office were already told about. The down
+  connection (or the Driver's "does not work") already told.
+  `cow_roaming_settings` gains `chargers_can_go_offline` and
+  `charger_check_minutes` (5 to 30), `cow_unit_telemetry` gains
+  `charger_working` (only on a Driver's reading with a position and a battery
+  level; partial index `ix_cow_unit_telemetry_unit_charger_answer`). The down
   migration drops these columns.
 
 ## Migration Behavior

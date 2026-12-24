@@ -1,9 +1,11 @@
 package roaming
 
 import (
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cowfleet"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/notify"
 	"github.com/google/uuid"
 )
@@ -87,5 +89,69 @@ func TestOfflineVanIsNotBookablePostgres(t *testing.T) {
 	c.add(61 * time.Second)
 	if again := search(t, service, customer, nil); len(again.Items) != 2 {
 		t.Fatalf("vans = %+v", again.Items)
+	}
+}
+
+// Where the CPO lets chargers go offline, a van with an offline charger is
+// bookable on its Driver's word, a lost connection warns nobody, and a "does
+// not work" on a booked van reaches the office once.
+func TestDriverAnswersForOfflineChargerPostgres(t *testing.T) {
+	f := newFixture(t)
+	service, c := f.tripService()
+	van := f.van(f.zone.ID, zoneLat, zoneLng, 40)
+	driver := driverOf(f, van)
+	customer := f.customer("3000")
+	now := time.Now().UTC()
+	f.exec(`INSERT INTO cow_roaming_settings (id, cpo_id, chargers_can_go_offline, version, created_by_user_id, updated_by_user_id, created_at, updated_at)
+        VALUES (?, ?, true, 1, ?, ?, ?, ?)`, uuid.New(), f.cpo.ID, f.owner.UserID, f.owner.UserID, now, now)
+	f.link(van.charger, "OFFLINE", now.Add(-time.Hour))
+	answer := func(working bool) {
+		t.Helper()
+		lat, lng, battery, at := zoneLat, zoneLng, 40.0, c.now()
+		_, err := f.fleet.RecordDriverUnitTelemetry(bg, driver, cowfleet.DriverTelemetryRequest{ChargerWorking: &working,
+			TelemetryRequest: cowfleet.TelemetryRequest{ObservedAt: &at, Latitude: &lat, Longitude: &lng, BatteryKWH: &battery}})
+		f.must(err)
+	}
+	if list := search(t, service, customer, nil); len(list.Items) != 0 {
+		t.Fatalf("unanswered van offered: %+v", list.Items)
+	}
+	answer(true)
+	c.add(61 * time.Second) // the same search is answered from memory for a minute
+	list := search(t, service, customer, nil)
+	if len(list.Items) != 1 {
+		t.Fatalf("vans = %+v", list.Items)
+	}
+	booking, _, err := service.CreateBooking(bg, customer.principal, uuid.NewString(), BookingRequest{SearchID: list.SearchID, UnitIDs: []uuid.UUID{van.unitID}})
+	f.must(err)
+	_, err = service.AcceptOffer(bg, driver, booking.Offers[0].OfferID)
+	f.must(err)
+	want := func(stage string, times int) {
+		t.Helper()
+		sweep(t, service)
+		sweep(t, service)
+		events := f.events(booking.ID)
+		if d, o := countType(events, notify.DriverBookingChargerOffline), countType(events, notify.OfficeBookingChargerOffline); d != 0 || o != times {
+			t.Fatalf("%s: Driver told %d times, office %d, want 0 and %d", stage, d, o, times)
+		}
+	}
+	want("offline is normal here", 0)
+	answer(false)
+	want("Driver says it does not work", 1)
+	for _, event := range f.events(booking.ID) {
+		if event.EventType == notify.OfficeBookingChargerOffline && !strings.Contains(event.Data, "DRIVER_SAYS_NOT_WORKING") {
+			t.Fatalf("office event = %s", event.Data)
+		}
+	}
+	c.add(time.Second)
+	answer(false)
+	want("said again", 1)
+	c.add(time.Second)
+	answer(true)
+	want("works again", 1)
+	c.add(time.Second)
+	answer(false)
+	want("broke again", 2)
+	if now := mustBooking(t, service, customer, booking.ID); now.Status != StatusAccepted {
+		t.Fatalf("booking status = %s", now.Status)
 	}
 }

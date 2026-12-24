@@ -119,11 +119,11 @@ func TestDriverFixedSpotPostgres(t *testing.T) {
 	}
 
 	// Away: a fresh GPS reading more than 150 m from the spot.
-	must(f.service.RecordDriverUnitTelemetry(ctx, w.driver, position(22.5512, 88.3524)))(t) // about 134 m east
+	must(f.service.RecordDriverUnitTelemetry(ctx, w.driver, DriverTelemetryRequest{TelemetryRequest: position(22.5512, 88.3524)}))(t) // about 134 m east
 	if spot := f.driverSpot(w); spot == nil || spot.Away {
 		t.Fatalf("134 m away flagged: %+v", spot)
 	}
-	must(f.service.RecordDriverUnitTelemetry(ctx, w.driver, position(22.5512, 88.3527)))(t) // about 165 m east
+	must(f.service.RecordDriverUnitTelemetry(ctx, w.driver, DriverTelemetryRequest{TelemetryRequest: position(22.5512, 88.3527)}))(t) // about 165 m east
 	if spot := f.driverSpot(w); spot == nil || !spot.Away {
 		t.Fatalf("165 m not flagged: %+v", spot)
 	}
@@ -451,7 +451,7 @@ func TestFixedSpotConcurrentWritersPostgres(t *testing.T) {
 		}()
 		go func() {
 			defer group.Done()
-			_, errs[2] = f.service.RecordDriverUnitTelemetry(ctx, w.driver, position(22.5511, 88.3511))
+			_, errs[2] = f.service.RecordDriverUnitTelemetry(ctx, w.driver, DriverTelemetryRequest{TelemetryRequest: position(22.5511, 88.3511)})
 		}()
 		go func() {
 			defer group.Done()

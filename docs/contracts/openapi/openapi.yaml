@@ -11871,19 +11871,21 @@ paths:
         Send a position (`latitude` + `longitude`, optional `accuracy_meters`), a battery level (`battery_percent`
         OR `battery_kwh`), or both. `observed_at` defaults to now; it may be up to 24 hours back and 2 minutes ahead.
         Each position is tagged with the smallest ACTIVE Zone covering it (straight-line distance).
+        `charger_working` is the Driver's answer about the charger, always sent with both a position and a battery level.
+        The answer's `charger_check` says whether the app must ask now and until when the last answer counts.
       security:
         - BearerAuth: []
       parameters:
         - $ref: "#/components/parameters/CPOAppIDHeader"
       requestBody:
         required: true
-        content: {application/json: {schema: {$ref: "#/components/schemas/CoWUnitTelemetryRequest"}}}
+        content: {application/json: {schema: {$ref: "#/components/schemas/CoWDriverUnitTelemetryRequest"}}}
       responses:
         "201":
           description: The stored reading.
-          content: {application/json: {schema: {$ref: "#/components/schemas/CoWUnitTelemetryReading"}}}
+          content: {application/json: {schema: {$ref: "#/components/schemas/CoWDriverUnitTelemetryReading"}}}
         "400":
-          description: "`invalid_request`, `empty_reading`, `invalid_position`, `invalid_accuracy`, `invalid_battery`, `battery_above_capacity`, `invalid_observed_at` or `invalid_note`."
+          description: "`invalid_request`, `empty_reading`, `invalid_position`, `invalid_accuracy`, `invalid_battery`, `battery_above_capacity`, `invalid_observed_at`, `invalid_note` or `charger_answer_needs_reading`."
           content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403":
@@ -18762,8 +18764,11 @@ components:
     CoWDriverUnit:
       type: object
       additionalProperties: false
-      required: [assignment, unit, fixed_spot, mode_switch]
+      required: [assignment, unit, fixed_spot, mode_switch, charger_check]
       properties:
+        charger_check:
+          nullable: true
+          allOf: [{$ref: "#/components/schemas/CoWDriverChargerCheck"}]
         fixed_spot:
           allOf: [{$ref: "#/components/schemas/CoWFixedSpot"}]
           nullable: true
@@ -18865,10 +18870,26 @@ components:
         battery_percent: {type: number, minimum: 0, maximum: 100}
         battery_kwh: {type: number, minimum: 0}
         note: {type: string, maxLength: 500}
+    CoWDriverUnitTelemetryRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        observed_at: {type: string, format: date-time, description: When the reading was true. Defaults to now.}
+        latitude: {type: number, minimum: -90, maximum: 90}
+        longitude: {type: number, minimum: -180, maximum: 180}
+        accuracy_meters: {type: number, minimum: 0, maximum: 100000, description: Above 0.}
+        battery_percent: {type: number, minimum: 0, maximum: 100}
+        battery_kwh: {type: number, minimum: 0}
+        note: {type: string, maxLength: 500}
+        charger_working:
+          type: boolean
+          description: |
+            The Driver's answer to "does the charger work?". Needs a position and a battery level in the same reading
+            (`charger_answer_needs_reading`). Ask only while `charger_check` is not null; it changes nothing otherwise.
     CoWUnitTelemetryReading:
       type: object
       additionalProperties: false
-      required: [id, unit_id, source, recorded_by_user_id, recorded_by_driver_id, observed_at, recorded_at, position, battery, note]
+      required: [id, unit_id, source, recorded_by_user_id, recorded_by_driver_id, observed_at, recorded_at, position, battery, note, charger_working]
       properties:
         id: {type: string, format: uuid}
         unit_id: {type: string, format: uuid}
@@ -18905,6 +18926,65 @@ components:
             kwh: {type: number}
             capacity_kwh: {type: number}
         note: {type: string, nullable: true}
+        charger_working: {type: boolean, nullable: true, description: "The Driver's answer to \"does the charger work?\"; null when the reading carries none."}
+    CoWDriverUnitTelemetryReading:
+      type: object
+      additionalProperties: false
+      required: [id, unit_id, source, recorded_by_user_id, recorded_by_driver_id, observed_at, recorded_at, position, battery, note, charger_working, charger_check]
+      properties:
+        id: {type: string, format: uuid}
+        unit_id: {type: string, format: uuid}
+        source: {type: string, enum: [MANUAL_OPERATOR, DRIVER_APP]}
+        recorded_by_user_id: {type: string, format: uuid, nullable: true}
+        recorded_by_driver_id: {type: string, format: uuid, nullable: true}
+        observed_at: {type: string, format: date-time}
+        recorded_at: {type: string, format: date-time}
+        position:
+          type: object
+          nullable: true
+          additionalProperties: false
+          required: [latitude, longitude, accuracy_meters, zone]
+          properties:
+            latitude: {type: number}
+            longitude: {type: number}
+            accuracy_meters: {type: number, nullable: true}
+            zone:
+              type: object
+              nullable: true
+              additionalProperties: false
+              required: [id, name, version]
+              properties:
+                id: {type: string, format: uuid}
+                name: {type: string}
+                version: {type: integer, format: int64}
+        battery:
+          type: object
+          nullable: true
+          additionalProperties: false
+          required: [percent, kwh, capacity_kwh]
+          properties:
+            percent: {type: number}
+            kwh: {type: number}
+            capacity_kwh: {type: number}
+        note: {type: string, nullable: true}
+        charger_working: {type: boolean, nullable: true, description: "The Driver's answer to \"does the charger work?\"; null when the reading carries none."}
+        charger_check:
+          nullable: true
+          allOf: [{$ref: "#/components/schemas/CoWDriverChargerCheck"}]
+    CoWDriverChargerCheck:
+      type: object
+      additionalProperties: false
+      description: |
+        The charger question for the Driver. Null when there is nothing to ask: the van is not ROAMING in a Zone, or its
+        operator expects van chargers to stay connected (`chargers_can_go_offline` off).
+      required: [needed, charger_online, working, answered_at, valid_until, every_minutes]
+      properties:
+        needed: {type: boolean, description: The van is off the customer list until the Driver answers that the charger works.}
+        charger_online: {type: boolean, description: The backend sees the charger. No answer is needed then unless the last one was "does not work".}
+        working: {type: boolean, nullable: true, description: The last answer in this shift on this van; null before the first.}
+        answered_at: {type: string, format: date-time, nullable: true}
+        valid_until: {type: string, format: date-time, nullable: true, description: Until when "works" keeps the van listed while its charger is offline; null when no such answer counts.}
+        every_minutes: {type: integer, minimum: 5, maximum: 30, description: How long one "works" lasts.}
     DriverWork:
       type: object
       additionalProperties: false
@@ -20726,7 +20806,7 @@ components:
         operating_mode: {type: string, enum: [FIXED, ROAMING, null], nullable: true}
         state: {$ref: "#/components/schemas/CoWVanBoardState"}
         state_since: {type: string, format: date-time, nullable: true, description: Null when the start is not recorded.}
-        reason: {type: string, nullable: true, description: "Why a `NOT_READY` van cannot take a customer, for example `position_stale`, `battery_missing` or `charger_offline` (no connection for 5 minutes, or never connected); null in every other state. New values can appear."}
+        reason: {type: string, nullable: true, description: "Why a `NOT_READY` van cannot take a customer, for example `position_stale`, `battery_missing` `charger_offline` (no connection for 5 minutes, or never connected), `charger_check_needed` (offline, and the Driver has not confirmed the charger in time) or `charger_not_working` (the Driver said so); null in every other state. New values can appear."}
         status_reason: {type: string, nullable: true, description: The office's note on the van's status.}
         booking:
           nullable: true
@@ -21232,6 +21312,13 @@ components:
         customer_lookups: {type: integer, nullable: true}
         customer_lookup_window_minutes: {type: integer, nullable: true}
         multi_offer_max_vans: {type: integer, nullable: true}
+        chargers_can_go_offline:
+          type: boolean
+          nullable: true
+          description: |
+            Off (the default): van chargers stay connected, and a van whose charger is offline for 5 minutes is not offered.
+            On: such a van is offered only while its Driver has answered that the charger works.
+        charger_check_minutes: {type: integer, minimum: 5, maximum: 30, nullable: true, description: "How long one \"the charger works\" lasts before the Driver must answer again. Default 30. Only used while `chargers_can_go_offline` is on."}
 
     CoWRoamingSettingsRequest:
       allOf:

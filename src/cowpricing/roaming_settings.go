@@ -36,6 +36,12 @@ const (
 	// DefaultRoamingMultiOfferMaxVans: one booking request may name up to 5
 	// vans, all offered at once (owner, 2026-12-16).
 	DefaultRoamingMultiOfferMaxVans = 5
+	// DefaultRoamingChargersCanGoOffline: van chargers are expected to stay
+	// connected, so an offline one hides its van (owner, 2026-12-24).
+	DefaultRoamingChargersCanGoOffline = false
+	// DefaultRoamingChargerCheckMinutes: how long a Driver's "the charger
+	// works" keeps a van with an offline charger on the list.
+	DefaultRoamingChargerCheckMinutes = 30
 )
 
 // Fixed ROAMING rules that are not CPO settings (owner decisions).
@@ -63,6 +69,8 @@ type RoamingSettings struct {
 	CustomerLookups             int
 	CustomerLookupWindowMinutes int
 	MultiOfferMaxVans           int
+	ChargersCanGoOffline        bool
+	ChargerCheckMinutes         int
 	// Versions of the rows used (nil = no row): pinned in a booking's quote.
 	CPOSettingsVersion  *int64
 	ZoneSettingsVersion *int64
@@ -83,6 +91,8 @@ func DefaultRoamingSettings() RoamingSettings {
 		CustomerLookups:             DefaultRoamingCustomerLookups,
 		CustomerLookupWindowMinutes: DefaultRoamingCustomerLookupWindowMinutes,
 		MultiOfferMaxVans:           DefaultRoamingMultiOfferMaxVans,
+		ChargersCanGoOffline:        DefaultRoamingChargersCanGoOffline,
+		ChargerCheckMinutes:         DefaultRoamingChargerCheckMinutes,
 	}
 }
 
@@ -112,6 +122,8 @@ type roamingSettingsRow struct {
 	CustomerLookups             *int             `gorm:"column:customer_lookups"`
 	CustomerLookupWindowMinutes *int             `gorm:"column:customer_lookup_window_minutes"`
 	MultiOfferMaxVans           *int             `gorm:"column:multi_offer_max_vans"`
+	ChargersCanGoOffline        *bool            `gorm:"column:chargers_can_go_offline"`
+	ChargerCheckMinutes         *int             `gorm:"column:charger_check_minutes"`
 	Version                     int64            `gorm:"column:version"`
 }
 
@@ -123,7 +135,8 @@ func LoadRoamingSettings(database *gorm.DB, cpoID, zoneID uuid.UUID) (RoamingSet
 	var rows []roamingSettingsRow
 	if err := database.Raw(`SELECT zone_id, loss_percent, spare_floor_wh, minimum_charge_check, minimum_charge_margin_percent,
             offer_seconds, gps_interval_seconds, gps_stale_seconds, shift_start_battery_percent,
-            same_answer_seconds, customer_lookups, customer_lookup_window_minutes, multi_offer_max_vans, version
+            same_answer_seconds, customer_lookups, customer_lookup_window_minutes, multi_offer_max_vans,
+            chargers_can_go_offline, charger_check_minutes, version
         FROM cow_roaming_settings WHERE cpo_id = ? AND (zone_id IS NULL OR zone_id = ?)
         ORDER BY zone_id NULLS FIRST`, cpoID, zoneID).Scan(&rows).Error; err != nil {
 		return RoamingSettings{}, fmt.Errorf("load roaming settings: %w", err)
@@ -148,6 +161,8 @@ func LoadRoamingSettings(database *gorm.DB, cpoID, zoneID uuid.UUID) (RoamingSet
 		overlay(&settings.CustomerLookups, row.CustomerLookups)
 		overlay(&settings.CustomerLookupWindowMinutes, row.CustomerLookupWindowMinutes)
 		overlay(&settings.MultiOfferMaxVans, row.MultiOfferMaxVans)
+		overlay(&settings.ChargersCanGoOffline, row.ChargersCanGoOffline)
+		overlay(&settings.ChargerCheckMinutes, row.ChargerCheckMinutes)
 	}
 	return settings, nil
 }

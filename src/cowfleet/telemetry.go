@@ -112,6 +112,9 @@ type TelemetryReadingView struct {
 	Position           *TelemetryPosition `json:"position"`
 	Battery            *TelemetryBattery  `json:"battery"`
 	Note               *string            `json:"note"`
+	// ChargerWorking is the Driver's answer to "does the charger work?",
+	// null when the reading carries none.
+	ChargerWorking *bool `json:"charger_working"`
 }
 
 type TelemetryHistoryPage struct {
@@ -214,6 +217,7 @@ type telemetryRow struct {
 	BatteryKWH         *float64   `gorm:"column:battery_kwh"`
 	BatteryCapacityKWH *float64   `gorm:"column:battery_capacity_kwh"`
 	Note               *string    `gorm:"column:note"`
+	ChargerWorking     *bool      `gorm:"column:charger_working"`
 }
 
 func (telemetryRow) TableName() string { return "cow_unit_telemetry" }
@@ -230,6 +234,8 @@ type telemetryInput struct {
 	percent     *float64
 	kwh         *float64
 	note        *string
+	// chargerWorking is only ever set for a Driver.
+	chargerWorking *bool
 }
 
 // telemetryActor is who produced a reading.
@@ -346,7 +352,7 @@ func recordTelemetry(tx *gorm.DB, cpoID, unitID uuid.UUID, input telemetryInput,
 	}
 	row := telemetryRow{
 		ID: uuid.New(), CPOID: cpoID, UnitID: unitID, Source: actor.source, RecordedByUserID: actor.userID,
-		RecordedByDriverID: actor.driverID, ObservedAt: at, RecordedAt: now, Note: input.note,
+		RecordedByDriverID: actor.driverID, ObservedAt: at, RecordedAt: now, Note: input.note, ChargerWorking: input.chargerWorking,
 	}
 	if input.hasPosition {
 		lat, lon := input.latitude, input.longitude
@@ -434,7 +440,7 @@ func telemetryBattery(row telemetryRow) *TelemetryBattery {
 func telemetryReadingView(row telemetryRow, names map[uuid.UUID]map[int64]string) TelemetryReadingView {
 	return TelemetryReadingView{
 		ID: row.ID, UnitID: row.UnitID, Source: row.Source, RecordedByUserID: row.RecordedByUserID, RecordedByDriverID: row.RecordedByDriverID,
-		ObservedAt: row.ObservedAt, RecordedAt: row.RecordedAt, Position: telemetryPosition(row, names), Battery: telemetryBattery(row), Note: row.Note,
+		ObservedAt: row.ObservedAt, RecordedAt: row.RecordedAt, Position: telemetryPosition(row, names), Battery: telemetryBattery(row), Note: row.Note, ChargerWorking: row.ChargerWorking,
 	}
 }
 

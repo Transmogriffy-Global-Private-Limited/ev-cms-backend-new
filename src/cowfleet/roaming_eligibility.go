@@ -24,9 +24,12 @@ const (
 	RoamingReasonBatteryMissing   = "battery_missing"
 	RoamingReasonBatteryStale     = "battery_stale"
 	RoamingReasonChargerOffline   = "charger_offline"
-	RoamingReasonConnector        = "connector_mismatch"
-	RoamingReasonBusy             = "unit_busy"
-	RoamingReasonSpareBelowFloor  = "spare_below_floor"
+	// The next two exist only where the CPO lets chargers go offline.
+	RoamingReasonChargerNotWorking  = "charger_not_working"
+	RoamingReasonChargerCheckNeeded = "charger_check_needed"
+	RoamingReasonConnector          = "connector_mismatch"
+	RoamingReasonBusy               = "unit_busy"
+	RoamingReasonSpareBelowFloor    = "spare_below_floor"
 )
 
 // RoamingEligibilityInput asks which ROAMING Units of one Zone a customer's
@@ -131,6 +134,12 @@ func RoamingVans(database *gorm.DB, input RoamingEligibilityInput) ([]RoamingVan
 	if err != nil {
 		return nil, err
 	}
+	answers := map[uuid.UUID]ChargerAnswer{}
+	if input.Settings.ChargersCanGoOffline {
+		if answers, err = ChargerAnswers(database, input.CPOID, unitIDs, input.Now); err != nil {
+			return nil, err
+		}
+	}
 	busy, err := busyUnitIDs(database, input.CPOID, units)
 	if err != nil {
 		return nil, err
@@ -140,6 +149,7 @@ func RoamingVans(database *gorm.DB, input RoamingEligibilityInput) ([]RoamingVan
 	keep := decimal.NewFromInt(100).Sub(input.Settings.LossPercent).Div(decimal.NewFromInt(100))
 	for _, unit := range units {
 		_, chargerOffline := offline[unit.ChargerID]
+		chargerReason := chargerReason(input.Settings, chargerOffline, answers[unit.ID], input.Now)
 		van := RoamingVan{UnitID: unit.ID, UnitCode: unit.Code, ChargerID: unit.ChargerID, MaxPowerKW: powerOf[unit.ChargerID]}
 		if driverID, ok := driverOf[unit.ID]; ok {
 			van.DriverID = &driverID
@@ -171,8 +181,8 @@ func RoamingVans(database *gorm.DB, input RoamingEligibilityInput) ([]RoamingVan
 			van.Reason = RoamingReasonBatteryMissing
 		case input.Now.Sub(*van.BatteryAt) > cowpricing.RoamingBatteryFreshFor:
 			van.Reason = RoamingReasonBatteryStale
-		case chargerOffline:
-			van.Reason = RoamingReasonChargerOffline
+		case chargerReason != "":
+			van.Reason = chargerReason
 		case !connectorMatches(input.CarConnectorTypes, connectors[unit.ChargerID]):
 			van.Reason = RoamingReasonConnector
 		case busy[unit.ID]:

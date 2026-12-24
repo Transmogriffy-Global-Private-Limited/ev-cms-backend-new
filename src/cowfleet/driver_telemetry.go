@@ -41,6 +41,24 @@ type DriverUnitView struct {
 	// ModeSwitch says whether the Driver can switch the Unit's mode now
 	// (ADR 0018 rule 3); null when no Unit is assigned.
 	ModeSwitch *DriverModeSwitch `json:"mode_switch"`
+	// ChargerCheck is what the app must ask the Driver about the charger;
+	// null when it has nothing to ask.
+	ChargerCheck *DriverChargerCheck `json:"charger_check"`
+}
+
+// DriverTelemetryRequest is a Driver's reading: the staff body plus the
+// Driver's answer about the charger, which needs a position and a battery
+// level in the same reading.
+type DriverTelemetryRequest struct {
+	TelemetryRequest
+	ChargerWorking *bool `json:"charger_working,omitempty"`
+}
+
+// DriverTelemetryView is the saved reading with the charger question as it
+// stands after it.
+type DriverTelemetryView struct {
+	TelemetryReadingView
+	ChargerCheck *DriverChargerCheck `json:"charger_check"`
 }
 
 // DriverAssignment is the Driver's own view of an assignment.
@@ -101,23 +119,33 @@ func (service *Service) GetDriverUnit(ctx context.Context, principal driverauth.
 	if view.ModeSwitch, err = driverModeSwitch(database, principal.CPOID, principal.DriverID, units[0], service.now()); err != nil {
 		return DriverUnitView{}, err
 	}
+	if view.ChargerCheck, err = driverChargerCheck(database, principal.CPOID, units[0], service.now()); err != nil {
+		return DriverUnitView{}, err
+	}
 	return view, nil
 }
 
 // RecordDriverUnitTelemetry stores one position and/or battery reading for
-// the Driver's assigned Unit. Same body and rules as RecordUnitTelemetry.
+// the Driver's assigned Unit. Same rules as RecordUnitTelemetry; the Driver
+// may also answer whether the charger works.
 // No audit row is written: the reading itself records the Driver.
-func (service *Service) RecordDriverUnitTelemetry(ctx context.Context, principal driverauth.Principal, request TelemetryRequest) (TelemetryReadingView, error) {
+func (service *Service) RecordDriverUnitTelemetry(ctx context.Context, principal driverauth.Principal, request DriverTelemetryRequest) (DriverTelemetryView, error) {
 	ctx = requireContext(ctx)
 	if !validDriverPrincipal(service, principal) {
-		return TelemetryReadingView{}, errDriverTelemetryUnavailable
+		return DriverTelemetryView{}, errDriverTelemetryUnavailable
 	}
-	input, err := validateTelemetryRequest(request)
+	input, err := validateTelemetryRequest(request.TelemetryRequest)
 	if err != nil {
-		return TelemetryReadingView{}, err
+		return DriverTelemetryView{}, err
+	}
+	if request.ChargerWorking != nil {
+		if !input.hasPosition || !input.hasBattery {
+			return DriverTelemetryView{}, errChargerAnswerReading
+		}
+		input.chargerWorking = request.ChargerWorking
 	}
 	now := service.now()
-	var result TelemetryReadingView
+	var result DriverTelemetryView
 	err = service.database.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := lockDriverOnDuty(tx, principal.CPOID, principal.DriverID, now); err != nil {
 			return err
@@ -150,11 +178,19 @@ func (service *Service) RecordDriverUnitTelemetry(ctx context.Context, principal
 		if err != nil {
 			return err
 		}
-		result = telemetryReadingView(row, names)
+		var units []unitRow
+		if err := tx.Where("cpo_id = ? AND id = ?", principal.CPOID, row.UnitID).Find(&units).Error; err != nil || len(units) != 1 {
+			return fmt.Errorf("load unit: %v", err)
+		}
+		check, err := driverChargerCheck(tx, principal.CPOID, units[0], now)
+		if err != nil {
+			return err
+		}
+		result = DriverTelemetryView{TelemetryReadingView: telemetryReadingView(row, names), ChargerCheck: check}
 		return nil
 	})
 	if err != nil {
-		return TelemetryReadingView{}, asAPIError(err)
+		return DriverTelemetryView{}, asAPIError(err)
 	}
 	return result, nil
 }
@@ -210,7 +246,7 @@ func RegisterDriverRoutes(group *gin.RouterGroup, authService *driverauth.Servic
 			WriteError(ctx, errDriverTelemetryUnavailable)
 			return
 		}
-		var request TelemetryRequest
+		var request DriverTelemetryRequest
 		if !DecodeJSON(ctx, &request) {
 			return
 		}

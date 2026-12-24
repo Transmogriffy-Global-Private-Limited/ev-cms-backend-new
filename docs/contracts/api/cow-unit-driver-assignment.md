@@ -20,8 +20,8 @@ Status: live. Migrations `000090_cow_unit_driver_assignments` and `000097_cow_dr
 
 | Method | Path | Body | Answer | Errors |
 | --- | --- | --- | --- | --- |
-| GET | `/api/v1/driver/unit` | none | 200 `CoWDriverUnit` (`assignment`, `unit`, `fixed_spot` and `mode_switch` null when none) | 403 `cow_driver_unavailable` |
-| POST | `/api/v1/driver/unit/telemetry` | `CoWUnitTelemetryRequest` | 201 `CoWUnitTelemetryReading` | 400 validation codes; 403 `cow_driver_unavailable`; 409 `duty_not_active`, `no_unit_assigned`, `unit_retired`, `observed_before_unit` |
+| GET | `/api/v1/driver/unit` | none | 200 `CoWDriverUnit` (`assignment`, `unit`, `fixed_spot`, `mode_switch` and `charger_check` null when none) | 403 `cow_driver_unavailable` |
+| POST | `/api/v1/driver/unit/telemetry` | `CoWDriverUnitTelemetryRequest` (the staff body plus `charger_working`) | 201 `CoWDriverUnitTelemetryReading` (with `charger_check`) | 400 validation codes, `charger_answer_needs_reading`; 403 `cow_driver_unavailable`; 409 `duty_not_active`, `no_unit_assigned`, `unit_retired`, `observed_before_unit` |
 | PUT | `/api/v1/driver/unit/operating-mode` | `{operating_mode}` FIXED or ROAMING | 200 `CoWDriverUnit` (same mode again: no write) | 400 `invalid_operating_mode`; 403 `cow_driver_unavailable`; 404 `no_unit_assigned`; 409 `duty_not_active`, `mode_switch_off`, `unit_not_active`, `unit_not_in_zone`, `zone_not_active`, `unit_busy`, `zone_mode_not_ready` |
 
 All need a strict Driver session and the matching `X-CPO-App-ID`.

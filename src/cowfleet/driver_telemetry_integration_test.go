@@ -203,7 +203,7 @@ func TestDriverUnitTelemetryPostgres(t *testing.T) {
 	if view.Assignment != nil || view.Unit != nil {
 		t.Fatalf("unassigned view = %+v", view)
 	}
-	_, err := f.service.RecordDriverUnitTelemetry(ctx, driver, position(22.5, 88.3))
+	_, err := f.service.RecordDriverUnitTelemetry(ctx, driver, DriverTelemetryRequest{TelemetryRequest: position(22.5, 88.3)})
 	wantCode(t, err, "no_unit_assigned")
 
 	assignment := f.assign(tn, unit.ID, driver.DriverID)
@@ -211,7 +211,7 @@ func TestDriverUnitTelemetryPostgres(t *testing.T) {
 	// Position + battery from the Driver app go to the assigned Unit.
 	request := position(22.581, 88.412)
 	request.BatteryPercent = ptr(55.0)
-	reading := must(f.service.RecordDriverUnitTelemetry(ctx, driver, request))(t)
+	reading := must(f.service.RecordDriverUnitTelemetry(ctx, driver, DriverTelemetryRequest{TelemetryRequest: request}))(t)
 	if reading.UnitID != unit.ID || reading.Source != SourceDriverApp || reading.RecordedByUserID != nil || reading.RecordedByDriverID == nil ||
 		*reading.RecordedByDriverID != driver.DriverID || reading.Position == nil || reading.Position.Zone == nil || reading.Position.Zone.ID != zone.ID ||
 		reading.Battery == nil || reading.Battery.KWH != 33 {
@@ -236,9 +236,9 @@ func TestDriverUnitTelemetryPostgres(t *testing.T) {
 	}
 
 	// Same validation as staff entry.
-	_, err = f.service.RecordDriverUnitTelemetry(ctx, driver, TelemetryRequest{})
+	_, err = f.service.RecordDriverUnitTelemetry(ctx, driver, DriverTelemetryRequest{TelemetryRequest: TelemetryRequest{}})
 	wantCode(t, err, "empty_reading")
-	_, err = f.service.RecordDriverUnitTelemetry(ctx, driver, TelemetryRequest{BatteryKWH: ptr(61.0)})
+	_, err = f.service.RecordDriverUnitTelemetry(ctx, driver, DriverTelemetryRequest{TelemetryRequest: TelemetryRequest{BatteryKWH: ptr(61.0)}})
 	wantCode(t, err, "battery_above_capacity")
 
 	exec := func(sql string, args ...any) {
@@ -249,11 +249,11 @@ func TestDriverUnitTelemetryPostgres(t *testing.T) {
 	}
 	// Shift past its deadline, then ended: refused.
 	f.advance(9 * time.Hour)
-	_, err = f.service.RecordDriverUnitTelemetry(ctx, driver, position(22.5, 88.3))
+	_, err = f.service.RecordDriverUnitTelemetry(ctx, driver, DriverTelemetryRequest{TelemetryRequest: position(22.5, 88.3)})
 	wantCode(t, err, "duty_not_active")
 	now := f.now()
 	exec(`UPDATE cow_driver_duty_sessions SET max_end_at = ?, ended_at = ?, end_reason = 'DRIVER' WHERE id = ?`, now.Add(time.Hour), now, sessionID)
-	_, err = f.service.RecordDriverUnitTelemetry(ctx, driver, position(22.5, 88.3))
+	_, err = f.service.RecordDriverUnitTelemetry(ctx, driver, DriverTelemetryRequest{TelemetryRequest: position(22.5, 88.3)})
 	wantCode(t, err, "duty_not_active")
 	// GET still works off duty.
 	if view := must(f.service.GetDriverUnit(ctx, driver))(t); view.Unit == nil {
@@ -263,23 +263,23 @@ func TestDriverUnitTelemetryPostgres(t *testing.T) {
 	// Unassigned: refused even on duty.
 	driver2, _ := f.onDutyDriver(tn)
 	second := f.assign(tn, other.ID, driver2.DriverID)
-	must(f.service.RecordDriverUnitTelemetry(ctx, driver2, TelemetryRequest{BatteryPercent: ptr(90.0)}))(t)
+	must(f.service.RecordDriverUnitTelemetry(ctx, driver2, DriverTelemetryRequest{TelemetryRequest: TelemetryRequest{BatteryPercent: ptr(90.0)}}))(t)
 	must(f.service.UnassignUnitDriver(ctx, tn.owner, other.ID, UnassignDriverRequest{AssignmentID: &second.ID}))(t)
-	_, err = f.service.RecordDriverUnitTelemetry(ctx, driver2, TelemetryRequest{BatteryPercent: ptr(80.0)})
+	_, err = f.service.RecordDriverUnitTelemetry(ctx, driver2, DriverTelemetryRequest{TelemetryRequest: TelemetryRequest{BatteryPercent: ptr(80.0)}})
 	wantCode(t, err, "no_unit_assigned")
 
 	// Account suspended, then CoW off: unavailable.
 	driver3, _ := f.onDutyDriver(tn)
 	f.assign(tn, other.ID, driver3.DriverID)
 	exec(`UPDATE cow_driver_accounts SET status = 'SUSPENDED' WHERE id = ?`, driver3.DriverID)
-	_, err = f.service.RecordDriverUnitTelemetry(ctx, driver3, position(22.5, 88.3))
+	_, err = f.service.RecordDriverUnitTelemetry(ctx, driver3, DriverTelemetryRequest{TelemetryRequest: position(22.5, 88.3)})
 	wantCode(t, err, "cow_driver_unavailable")
 	_, err = f.service.GetDriverUnit(ctx, driver3)
 	wantCode(t, err, "cow_driver_unavailable")
 	exec(`UPDATE cpo_module_entitlements SET enabled = false WHERE cpo_id = ? AND module_key = 'cow'`, tn.cpo.ID)
-	_, err = f.service.RecordDriverUnitTelemetry(ctx, driver2, position(22.5, 88.3))
+	_, err = f.service.RecordDriverUnitTelemetry(ctx, driver2, DriverTelemetryRequest{TelemetryRequest: position(22.5, 88.3)})
 	wantCode(t, err, "cow_driver_unavailable")
-	_, err = f.service.RecordDriverUnitTelemetry(ctx, driverauth.Principal{}, position(22.5, 88.3))
+	_, err = f.service.RecordDriverUnitTelemetry(ctx, driverauth.Principal{}, DriverTelemetryRequest{TelemetryRequest: position(22.5, 88.3)})
 	wantCode(t, err, "cow_driver_unavailable")
 }
 
@@ -299,7 +299,7 @@ func TestDriverTelemetryRacesUnassignAndRetirePostgres(t *testing.T) {
 			wg.Add(1)
 			go func(i int) {
 				defer wg.Done()
-				_, err := f.service.RecordDriverUnitTelemetry(ctx, driver, TelemetryRequest{BatteryPercent: ptr(float64(i))})
+				_, err := f.service.RecordDriverUnitTelemetry(ctx, driver, DriverTelemetryRequest{TelemetryRequest: TelemetryRequest{BatteryPercent: ptr(float64(i))}})
 				switch {
 				case err == nil:
 					stored.Add(1)
@@ -330,7 +330,7 @@ func TestDriverTelemetryRacesUnassignAndRetirePostgres(t *testing.T) {
 		if err := f.database.Raw(`SELECT count(*) FROM cow_unit_telemetry WHERE unit_id = ?`, unit.ID).Scan(&rows).Error; err != nil || rows != stored.Load() {
 			t.Fatalf("round %d: stored %d readings, %d calls succeeded (%v)", round, rows, stored.Load(), err)
 		}
-		_, err := f.service.RecordDriverUnitTelemetry(ctx, driver, TelemetryRequest{BatteryPercent: ptr(1.0)})
+		_, err := f.service.RecordDriverUnitTelemetry(ctx, driver, DriverTelemetryRequest{TelemetryRequest: TelemetryRequest{BatteryPercent: ptr(1.0)}})
 		wantCode(t, err, "no_unit_assigned")
 	}
 }

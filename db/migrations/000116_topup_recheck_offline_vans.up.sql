@@ -27,3 +27,22 @@ UPDATE wallet_recharge_orders
 -- Driver and the office were already told about.
 ALTER TABLE cow_roaming_booking_vans
     ADD COLUMN charger_offline_told_since timestamptz;
+
+-- The CPO may let its van chargers go offline (NULL: not set at this level;
+-- the code default is "always connected"). A Driver's answer then keeps a van
+-- with an offline charger bookable for charger_check_minutes.
+ALTER TABLE cow_roaming_settings
+    ADD COLUMN chargers_can_go_offline boolean,
+    ADD COLUMN charger_check_minutes integer,
+    ADD CONSTRAINT chk_cow_roaming_settings_charger_check CHECK (charger_check_minutes BETWEEN 5 AND 30);
+
+-- The Driver's answer to "does the charger work?", always with a position and
+-- a battery level in the same reading.
+ALTER TABLE cow_unit_telemetry
+    ADD COLUMN charger_working boolean,
+    ADD CONSTRAINT chk_cow_unit_telemetry_charger_working CHECK (charger_working IS NULL OR (
+        source = 'DRIVER_APP' AND latitude IS NOT NULL AND battery_percent IS NOT NULL));
+
+CREATE INDEX ix_cow_unit_telemetry_unit_charger_answer
+    ON cow_unit_telemetry (cpo_id, unit_id, observed_at DESC, id DESC)
+    WHERE charger_working IS NOT NULL;

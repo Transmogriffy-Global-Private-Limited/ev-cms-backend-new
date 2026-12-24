@@ -61,7 +61,8 @@ OpenAPI.
   Outside all of them the list is empty with `reason` `outside_service_area`.
 - Each van passes the ROAMING eligibility rule (ADR 0018 rule 6; a van whose
   charger has had no connection for 5 minutes, or never had one, is left out
-  and comes back by itself once the charger reconnects), is not past
+  and comes back by itself once the charger reconnects, or on its Driver's
+  word: see "Chargers that can go offline"), is not past
   the last slab, and passes the minimum-charge check. The list shows road km,
   minutes away, spare kWh, charger power, "charge for my car %", the slab and
   the price ("total (base + GST%)", F + M + GST), what the minimum buys, and
@@ -80,6 +81,31 @@ OpenAPI.
 - `max_vans_per_request` is the ROAMING setting `multi_offer_max_vans`
   (default 5, 1 to 10, CPO-wide or per Zone; set with the office ROAMING
   settings, below).
+
+## Chargers that can go offline
+
+`chargers_can_go_offline` is an office ROAMING setting (CPO-wide or per Zone,
+off by default). Off: chargers stay connected, and an offline one hides its
+van. On:
+
+- A connected charger needs nothing from the Driver.
+- An offline charger (5 minutes, or never connected) keeps its van listed only
+  while the Driver's last answer is "works" and at most
+  `charger_check_minutes` old (default 30, 5 to 30). Otherwise the van's
+  reason is `charger_check_needed`.
+- "Does not work" takes the van off the list, connected or not, until the
+  Driver answers "works" (`charger_not_working`).
+- The Driver answers with `charger_working` on
+  `POST /api/v1/driver/unit/telemetry`, always with a position and a battery
+  level in the same reading (`400 charger_answer_needs_reading`). An answer
+  counts only in the shift and the van assignment it was given in. That
+  response and `GET /api/v1/driver/unit` carry `charger_check`: whether an
+  answer is `needed`, the last one, and `valid_until`.
+- The other rules stay: position within `gps_stale_seconds`, battery reading
+  at most 30 minutes old.
+- An answer never starts a charge: the start still needs a connected charger.
+  At the door the Driver uses "cannot charge" (`CHARGER_FAULT`), which bills
+  nothing.
 
 ## Booking request (first tap and pick again)
 
@@ -152,7 +178,10 @@ van's charger. No money, code, customer name, phone or address.
   `driver.booking_charger_offline` and the office `cow.booking_charger_offline`,
   once per loss of connection. The booking does not change: the Driver checks
   the charger's power and internet, and the office can give the booking to
-  another van or cancel it free. At the door, a charger that still cannot
+  another van or cancel it free. Where `chargers_can_go_offline` is on, a lost
+  connection warns nobody; instead the office alone gets the message when the
+  booked van's Driver answers "does not work", once until the Driver answers
+  "works" again. At the door, a charger that still cannot
   start is `CHARGER_FAULT` below and bills nothing.
 - Customer cancel: allowed while PICKING, OFFERED, ACCEPTED, EN_ROUTE or
   ARRIVED with the current `version` (`409 booking_changed` when stale).
@@ -297,8 +326,9 @@ Office (CPO staff stream): `cow.booking_offer_changed` (any booking change),
 no-show wait, an operator-side "cannot charge", an en-route fee billed
 without maps, a charge capped by the meter check, a van freed without "cable
 stowed") and `cow.booking_charger_offline` (the charger of a van that has not
-arrived yet is offline; `unit_id`, `driver_id`, `charger_id`,
-`offline_since`).
+arrived yet is offline, or does not work by the Driver's own answer; `unit_id`,
+`driver_id`, `charger_id`, `reason` `NO_CONNECTION` or
+`DRIVER_SAYS_NOT_WORKING`, `offline_since`).
 
 Charging (3b): customer `cow.booking_charging_changed` (start, stop, restart
 window, back at the door; with a `push` frame); Driver

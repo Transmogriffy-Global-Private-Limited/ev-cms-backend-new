@@ -24,7 +24,7 @@ func TestRoamingSettingsDefaultsAndOverridesPostgres(t *testing.T) {
 	want := RoamingSettings{
 		LossPercent: decimal.NewFromInt(10), SpareFloorWh: 10000, MinimumChargeCheck: true, MinimumChargeMarginPercent: decimal.Zero,
 		OfferSeconds: 120, GPSIntervalSeconds: 60, GPSStaleSeconds: 300, ShiftStartBatteryPercent: 80,
-		SameAnswerSeconds: 60, CustomerLookups: 10, CustomerLookupWindowMinutes: 10, MultiOfferMaxVans: 5,
+		SameAnswerSeconds: 60, CustomerLookups: 10, CustomerLookupWindowMinutes: 10, MultiOfferMaxVans: 5, ChargerCheckMinutes: 30,
 	}
 	assertSettings(t, "defaults", got, want)
 	limits := got.MapsLimits()

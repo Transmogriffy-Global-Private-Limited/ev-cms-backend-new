@@ -51,6 +51,8 @@ type RoamingSettingsValues struct {
 	CustomerLookups             *int             `json:"customer_lookups" gorm:"column:customer_lookups"`
 	CustomerLookupWindowMinutes *int             `json:"customer_lookup_window_minutes" gorm:"column:customer_lookup_window_minutes"`
 	MultiOfferMaxVans           *int             `json:"multi_offer_max_vans" gorm:"column:multi_offer_max_vans"`
+	ChargersCanGoOffline        *bool            `json:"chargers_can_go_offline" gorm:"column:chargers_can_go_offline"`
+	ChargerCheckMinutes         *int             `json:"charger_check_minutes" gorm:"column:charger_check_minutes"`
 }
 
 // RoamingSettingsRequest replaces one level. expected_version is required
@@ -163,6 +165,8 @@ func validateSettings(values RoamingSettingsValues) error {
 		return rangeError("customer_lookup_window_minutes", "1 to 60")
 	case !intIn(values.MultiOfferMaxVans, 1, 10):
 		return rangeError("multi_offer_max_vans", "1 to 10")
+	case !intIn(values.ChargerCheckMinutes, 5, 30):
+		return rangeError("charger_check_minutes", "5 to 30")
 	}
 	return nil
 }
@@ -193,6 +197,8 @@ func settingsSnapshot(values RoamingSettingsValues) models.JSONB {
 		"customer_lookups":               plain(deref(values.CustomerLookups), values.CustomerLookups == nil),
 		"customer_lookup_window_minutes": plain(deref(values.CustomerLookupWindowMinutes), values.CustomerLookupWindowMinutes == nil),
 		"multi_offer_max_vans":           plain(deref(values.MultiOfferMaxVans), values.MultiOfferMaxVans == nil),
+		"chargers_can_go_offline":        plain(deref(values.ChargersCanGoOffline), values.ChargersCanGoOffline == nil),
+		"charger_check_minutes":          plain(deref(values.ChargerCheckMinutes), values.ChargerCheckMinutes == nil),
 	}
 }
 
@@ -259,6 +265,8 @@ func effectiveSettings(base, zone *RoamingSettingsRowView) map[string]EffectiveS
 		"customer_lookups":               {defaults.CustomerLookups, SettingsSourceDefault},
 		"customer_lookup_window_minutes": {defaults.CustomerLookupWindowMinutes, SettingsSourceDefault},
 		"multi_offer_max_vans":           {defaults.MultiOfferMaxVans, SettingsSourceDefault},
+		"chargers_can_go_offline":        {defaults.ChargersCanGoOffline, SettingsSourceDefault},
+		"charger_check_minutes":          {defaults.ChargerCheckMinutes, SettingsSourceDefault},
 	}
 	for _, level := range []struct {
 		row    *RoamingSettingsRowView
@@ -392,7 +400,8 @@ func (service *Service) putSettings(ctx context.Context, principal auth.Principa
 				"gps_interval_seconds": values.GPSIntervalSeconds, "gps_stale_seconds": values.GPSStaleSeconds,
 				"shift_start_battery_percent": values.ShiftStartBatteryPercent, "same_answer_seconds": values.SameAnswerSeconds,
 				"customer_lookups": values.CustomerLookups, "customer_lookup_window_minutes": values.CustomerLookupWindowMinutes,
-				"multi_offer_max_vans": values.MultiOfferMaxVans, "version": row.Version,
+				"multi_offer_max_vans": values.MultiOfferMaxVans, "chargers_can_go_offline": values.ChargersCanGoOffline,
+				"charger_check_minutes": values.ChargerCheckMinutes, "version": row.Version,
 				"updated_by_user_id": principal.UserID, "updated_at": now,
 			})
 			if result.Error != nil {

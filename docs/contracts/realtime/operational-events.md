@@ -135,7 +135,7 @@ Current event types:
 | `driver.booking_closed`, `driver.charge_before_session`, `driver.charge_after_session` | `COW_BOOKING` | one Driver: the booking closed after charging or the van was freed without "cable stowed"; enter the van charge before or after charging (`booking_id`, `offer_id`) |
 | `cow.booking_fault_closed`, `cow.van_moved_early` | `COW_BOOKING` | staff-only: a booking closed on the operator's side after charging; the van left the place before "cable stowed" (`booking_id`, `status`) |
 | `driver.booking_charger_offline` | `COW_BOOKING` | one Driver: the charger of the Driver's booked van has had no connection for 5 minutes and the van has not arrived; once per loss (`booking_id`, `offer_id`) |
-| `cow.booking_charger_offline` | `COW_BOOKING` | staff-only: the same moment (`booking_id`, `status`, `unit_id`, `driver_id`, `charger_id`, `offline_since`) |
+| `cow.booking_charger_offline` | `COW_BOOKING` | staff-only: the same moment (`reason` `NO_CONNECTION`), or the Driver answered that the charger does not work where chargers may go offline (`reason` `DRIVER_SAYS_NOT_WORKING`) (`booking_id`, `status`, `unit_id`, `driver_id`, `charger_id`, `reason`, `offline_since`) |
 | `driver.booking_assignment` | `COW_BOOKING` | one Driver: the office moved the Driver's accepted booking to another van or cancelled it (`booking_id`, `offer_id`) |
 | `cow.booking_office_cancelled` | `COW_BOOKING` | the booking's customer: the operator cancelled the booking (`booking_id`, `status`, `version`) |
 | `customer.inbox_message` | `CUSTOMER_INBOX_MESSAGE` | the message's customer: a new inbox message was saved (`message_type`); read `GET /api/v1/app/inbox` for the text and `unread_count` |

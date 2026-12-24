@@ -159,7 +159,7 @@ func TestOneVanBookingAcceptAndReleasePostgres(t *testing.T) {
 
 	// Location push: a Driver reading reaches only this customer.
 	lat, lng := zoneLat+0.011, zoneLng
-	if _, err := f.fleet.RecordDriverUnitTelemetry(bg, driver, cowfleet.TelemetryRequest{Latitude: &lat, Longitude: &lng}); err != nil {
+	if _, err := f.fleet.RecordDriverUnitTelemetry(bg, driver, cowfleet.DriverTelemetryRequest{TelemetryRequest: cowfleet.TelemetryRequest{Latitude: &lat, Longitude: &lng}}); err != nil {
 		t.Fatal(err)
 	}
 	events := f.events(booking.ID)
