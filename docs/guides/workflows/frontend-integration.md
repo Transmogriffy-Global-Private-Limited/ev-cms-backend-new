@@ -390,6 +390,19 @@ means no diagnostic evidence is retained, not a session error.
   normal login. If `DRIVER_PASSWORD_RESET_URL_TEMPLATE` is set, the email
   also links to that page with `challenge_id` in it. A suspended Driver can
   sign in but cannot start duty.
+- CoW Driver app, one device at a time: send `log_out_other_devices: false`
+  with the code to `POST /api/v1/driver/auth/login/verify`. On `409
+  other_device_active` ask "Log out the other device and continue here?" and
+  show `other_device.last_active_at`. Continue: send the same `challenge_id`
+  and `code` with `true`; if the code has expired meanwhile
+  (`401 invalid_challenge`), start the login again. Cancel: nothing to send.
+  On `401 logged_in_elsewhere` from any Driver route or from `auth/refresh`,
+  delete the stored tokens, do not refresh or retry, and show the login screen
+  with "You are logged in on another device". Shift, van and job carry on for
+  the device that is logged in.
+- CPO portal, new charger: make the QR code from `charger_id`. Show
+  `charger_connection_url_ws`/`_wss` and `ocpp_identity` as private, for the
+  installer only; they no longer contain the public ID.
 - CoW Driver app: on duty, post a GPS position to
   `POST /api/v1/driver/unit/telemetry` at least every 30 minutes and after
   every move, or the van stops being sellable. Set the stand with

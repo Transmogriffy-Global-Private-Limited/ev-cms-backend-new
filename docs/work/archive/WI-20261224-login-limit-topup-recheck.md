@@ -1,6 +1,6 @@
 # WI-20261224 Login limit, missed top-ups and offline vans
 
-- Status: In progress. Owner: Anubhab (built by a Claude thread). Started 2026-12-24.
+- Status: Done, live 2026-12-24. Owner: Anubhab (built by a Claude thread). Started 2026-12-24.
 - Development-plan reference: authentication, customer wallet, CoW ROAMING.
 - Outcome: (1) login limits count each visitor's own address and token renewals per session, so one busy or hostile user no longer stops everyone; (2) a paid Razorpay top-up reaches the wallet also when the app closes after payment; (3) a ROAMING van whose charger is offline is not offered, and the Driver and office are warned when it happens to a booked van.
 - Owner decisions (2026-12-24): limit stays 100 per 15 minutes; Razorpay is asked for 7 days; money that is not safe to add is left for the office and named in the top-ups download; a van charger is always connected to the internet, so 5 minutes without a connection hides the van; one warning per loss of connection. A CPO can switch that expectation off (CPO-wide or per Zone, default stays connected): an offline van is then offered only on its Driver's "works", sent with position and battery and repeated within the time the CPO set (default 30 minutes); "does not work" hides the van.

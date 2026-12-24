@@ -144,7 +144,7 @@ Migration files:
 | `UserGroup` | tenant-owned `user_groups` |
 | App user | `customers`, a credential-owning account local to one CPO |
 | `Hub` | tenant-owned `hubs`, including non-negative sanctioned load in kW (`0` when not recorded) |
-| `Charger` | tenant-owned `chargers`, with optional same-CPO hub assignment and a `customer_visibility` publication gate; newly created rows assign the public `charger_id` to the compatibility `ocpp_identity` too |
+| `Charger` | tenant-owned `chargers`, with optional same-CPO hub assignment and a `customer_visibility` publication gate; a new row gets a public `charger_id` and a different, private `ocpp_identity` |
 | `Connector` | tenant-owned `connectors` |
 | Group-to-hub access | `user_group_hubs` |
 | Group-to-charger access | `user_group_chargers` |
@@ -174,8 +174,10 @@ Migration files:
 - Sessions retain the HAL-issued integer `transaction_id`, integer meter Wh,
   billing totals, tariff/tax snapshots, timestamps, status, and stop reason.
 - The CMS charger UUID is separate from the six-character public charger ID.
-  New charger creation assigns that public value to `ocpp_identity` as the
-  compatibility mapping value; older rows retain their stored identity.
+  New charger creation generates a second, private six-character
+  `ocpp_identity` for the charger's connection; neither ID is in use as either
+  ID of another charger. Older rows retain their stored identity, which can
+  equal the public ID.
 - A charger can be created without a hub. When assigned, its nullable composite
   `(cpo_id, hub_id)` foreign key ensures the hub belongs to the same CPO.
 - Connector number is unique per charger.
@@ -618,7 +620,7 @@ Additive `cow_plan_addon_offerings` and events; `cow_subscription_addon_proposal
 
 ## CoW Driver login plane (migration 000084)
 
-Additive `cow_driver_accounts` (unique `(cpo_id, email)`), `cow_driver_signup_challenges` (no longer written since `000098`), `cow_driver_auth_challenges`, `cow_driver_auth_sessions`, `cow_driver_auth_refresh_tokens`; `chk_mail_outbox_template` widened by `DRIVER_SIGNUP_OTP`, `DRIVER_LOGIN_OTP`, `DRIVER_PASSWORD_RESET_OTP`. One open challenge per signup identity or Driver/purpose (partial unique indexes); closed signup challenges keep no password hash. No existing table changes. DOWN refuses while Driver data or Driver mail intents exist. See `contracts/api/cow-driver-authentication.md`.
+Additive `cow_driver_accounts` (unique `(cpo_id, email)`), `cow_driver_signup_challenges` (no longer written since `000098`), `cow_driver_auth_challenges`, `cow_driver_auth_sessions` (one live row per Driver: a new login revokes the others with `LOGGED_IN_ELSEWHERE`), `cow_driver_auth_refresh_tokens`; `chk_mail_outbox_template` widened by `DRIVER_SIGNUP_OTP`, `DRIVER_LOGIN_OTP`, `DRIVER_PASSWORD_RESET_OTP`. One open challenge per signup identity or Driver/purpose (partial unique indexes); closed signup challenges keep no password hash. No existing table changes. DOWN refuses while Driver data or Driver mail intents exist. See `contracts/api/cow-driver-authentication.md`.
 
 ## CoW Driver applications (migration 000085)
 

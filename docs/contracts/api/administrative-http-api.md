@@ -2696,8 +2696,10 @@ Rules:
 The server generates:
 
 - the charger row UUID;
-- a globally unique six-character lowercase `charger_id`, also assigned as
-  `ocpp_identity` for a newly created charger;
+- a globally unique six-character lowercase `charger_id`, public: QR code and
+  customer app;
+- a second, different six-character `ocpp_identity`, private: the charger
+  connects with it. Neither value is in use as either ID of any other charger;
 - each connector UUID;
 - initial charger status `INACTIVE`;
 - initial connector status `ACTIVE`;
@@ -2711,7 +2713,7 @@ The server generates:
   "id": "7cc2d481-3ccb-4336-b03c-c8851a59ff9a",
   "cpo_id": "c821a013-5041-42f7-80c8-aa153cf9d455",
   "charger_id": "a1b2c3",
-  "ocpp_identity": "a1b2c3",
+  "ocpp_identity": "7e40d9",
   "vendor": "Delta",
   "model": "DC Wallbox",
   "serial_number": "SN-001",
@@ -2730,8 +2732,8 @@ The server generates:
   "parking": "Covered",
   "protocol": "OCPP 1.6J",
   "twenty_four_seven_open_status": true,
-  "charger_connection_url_ws": "ws://localhost:8080/a1b2c3",
-  "charger_connection_url_wss": "wss://localhost:8080/a1b2c3",
+  "charger_connection_url_ws": "ws://localhost:8080/7e40d9",
+  "charger_connection_url_wss": "wss://localhost:8080/7e40d9",
   "assigned": false,
   "connectors": [
     {
@@ -2764,10 +2766,13 @@ server-generated response projection and is not accepted by create or update
 requests. An independent charger cannot be used by a tariff until it is
 assigned to the tariff's hub.
 
-`ocpp_identity` is a CMS/HAL mapping value. Newly created chargers assign it
-to the same generated value as `charger_id`; this does not register a charger
-in the HAL or prove the charger is online. Older rows retain their existing
-stored compatibility value and are not rewritten by this rule.
+`ocpp_identity` is the private ID the charger connects with. It is generated
+separately from the public `charger_id`, so reading a QR code is not enough to
+connect as that charger. Show it to staff and installers only, never in a QR
+code or to customers. It is not proof that the charger is online. Chargers
+created before the two IDs were separated keep their stored value, which can
+equal `charger_id`. A stored value never changes: if it leaks, set the charger
+inactive, change its serial number and register it again.
 
 `charger_connection_url_ws` and `charger_connection_url_wss` are derived from
 `CHARGER_CONNECTION_URL` and the stored OCPP identity without prefix rewriting;
@@ -2817,7 +2822,7 @@ Both cursor fields must be supplied together. `200 OK`:
       "id": "7cc2d481-3ccb-4336-b03c-c8851a59ff9a",
       "cpo_id": "c821a013-5041-42f7-80c8-aa153cf9d455",
       "charger_id": "a1b2c3",
-      "ocpp_identity": "a1b2c3",
+      "ocpp_identity": "7e40d9",
       "vendor": "Delta",
       "model": "DC Wallbox",
       "serial_number": "SN-001",
@@ -2836,8 +2841,8 @@ Both cursor fields must be supplied together. `200 OK`:
       "parking": "Covered",
       "protocol": "OCPP 1.6J",
       "twenty_four_seven_open_status": true,
-      "charger_connection_url_ws": "ws://localhost:8080/CMS-4a58ce2df470b2b1",
-      "charger_connection_url_wss": "wss://localhost:8080/CMS-4a58ce2df470b2b1",
+      "charger_connection_url_ws": "ws://localhost:8080/7e40d9",
+      "charger_connection_url_wss": "wss://localhost:8080/7e40d9",
       "assigned": false,
       "connectors": [
         {

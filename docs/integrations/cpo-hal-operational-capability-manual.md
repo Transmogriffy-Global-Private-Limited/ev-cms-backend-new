@@ -52,8 +52,8 @@ verification steps.
 | --- | --- | --- |
 | `cpo_id` | CMS trusted tenant UUID | client-selected scope |
 | `cms_charger_id`, `cms_connector_id` | CMS inventory UUIDs | public `charger_id` |
-| `charger_id` | six-character public CMS charger ID; the value assigned to `ocpp_identity` for newly created rows | CMS UUID |
-| `charger_ocpp_identity` | HAL/OCPP mapping identity; equals `charger_id` for newly created rows while older rows retain their stored compatibility value | CMS UUID |
+| `charger_id` | six-character public CMS charger ID (QR code, customer app); the HAL never receives it | CMS UUID |
+| `charger_ocpp_identity` | HAL/OCPP mapping identity: the private ID the charger connects with, generated separately from `charger_id`; older rows retain their stored value, which can equal `charger_id` | CMS UUID |
 | `ocpp_connector_number` | physical/device connector number | connector UUID |
 | `cms_command_id` | CMS command/idempotency identity | a retry-generated UUID |
 | `hal_command_id` | HAL durable command identity | CMS command ID |
@@ -588,9 +588,10 @@ an `ONLINE` connection.
 | CMS session / `hal_transaction_id` / `ocpp_transaction_id` | business projection / HAL UUID / exact numeric OCPP ID | each other |
 | `fact_id` / event `id` | immutable delivery identity / replay cursor | command/resource IDs |
 
-New chargers assign the same generated six-character value to `charger_id` and
-`ocpp_identity`; older rows retain stored compatibility identities. The CMS
-charger UUID remains a different resource ID.
+New chargers get two different generated six-character values: the public
+`charger_id` and the private `ocpp_identity`. Older rows retain their stored
+identities, which can be equal. The CMS charger UUID remains a different
+resource ID.
 
 ### 11 — Creation and mapping flow
 

@@ -106,13 +106,16 @@ The server generates:
 
 - CMS charger UUID;
 - six-character public charger ID;
-- OCPP identity mapping;
+- six-character private OCPP identity;
 - connector UUIDs.
 
 Do not generate those values in the frontend. The entire charger/connector
 creation and audit record commit atomically.
 
-The OCPP identity is only a mapping value. This operation does not contact the
+The public charger ID goes on the QR code. The charger itself connects with the
+private OCPP identity, which is already part of the returned connection
+address: copy that address into the charger, and never print or share it. A
+charger set up with its public ID is refused. This operation does not contact the
 HAL, establish an OCPP connection, or prove live charger status.
 
 ### 3. Attach or reassign a charger when required

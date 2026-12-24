@@ -8200,9 +8200,10 @@ paths:
       summary: Register a CMS charger and its initial connectors
       description: |
         Requires the currently supported CPO ADMIN authority. The server generates the six
-        character public `charger_id`, CMS UUIDs, and assigns that same new
-        charger-facing value as `ocpp_identity`; callers do not source these
-        identifiers. Existing rows retain their stored compatibility values. The charger,
+        character public `charger_id` (QR code, customer app), a different six
+        character private `ocpp_identity` that the charger connects with, and
+        CMS UUIDs; callers do not source these identifiers. Chargers created
+        before the two IDs were separated keep their stored values. The charger,
         connectors, and audit record commit atomically. This is commercial CMS
         inventory only and does not create an OCPP connection in the HAL.
       security:
@@ -11122,11 +11123,23 @@ paths:
       tags: [CoW Driver Authentication]
       operationId: verifyDriverLogin
       summary: Verify the login OTP and create a Driver session
+      description: |
+        A Driver is logged in on one device at a time. When another device is still
+        logged in, `log_out_other_devices` decides:
+
+        - `false`: nothing changes and the answer is `409 other_device_active` with the
+          time the other device was last active. Ask the Driver; to continue, send the
+          same `challenge_id` and `code` again with `true`. The code stays usable until
+          it expires.
+        - `true`, or not sent: this device is logged in and every older one is logged
+          out. An older device then gets `401 logged_in_elsewhere`.
+
+        Shift, van and booking belong to the Driver, so they carry on.
       parameters:
         - $ref: "#/components/parameters/CPOAppIDHeader"
       requestBody:
         required: true
-        content: {application/json: {schema: {$ref: "#/components/schemas/ChallengeVerificationRequest"}}}
+        content: {application/json: {schema: {$ref: "#/components/schemas/DriverLoginVerificationRequest"}}}
       responses:
         "200":
           description: Driver session created.
@@ -11136,6 +11149,9 @@ paths:
         "403":
           description: "`cow_driver_unavailable` — the app ID does not resolve an ACTIVE CPO whose CoW grant is enabled."
           content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "409":
+          description: "`other_device_active` — the code is correct, another device is still logged in and `log_out_other_devices` was `false`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/DriverOtherDeviceEnvelope"}}}
         "429": {$ref: "#/components/responses/RateLimited"}
         "500": {$ref: "#/components/responses/InternalError"}
 
@@ -11182,7 +11198,7 @@ paths:
           content: {application/json: {schema: {$ref: "#/components/schemas/DriverTokenResponse"}}}
         "400": {$ref: "#/components/responses/InvalidRequest"}
         "401":
-          description: "`invalid_refresh_token` — token unknown, spent, expired, revoked or no longer authorized."
+          description: "`invalid_refresh_token` — token unknown, spent, expired, revoked or no longer authorized; `logged_in_elsewhere` — the Driver logged in on another device."
           content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
         "429": {$ref: "#/components/responses/RateLimited"}
         "500": {$ref: "#/components/responses/InternalError"}
@@ -12371,7 +12387,7 @@ components:
           schema:
             $ref: "#/components/schemas/ErrorEnvelope"
     Unauthorized:
-      description: "`unauthorized` — bearer token absent, invalid, expired, revoked, or no longer authorized."
+      description: "`unauthorized` — bearer token absent, invalid, expired, revoked, or no longer authorized. On Driver routes also `logged_in_elsewhere` — the Driver logged in on another device, which ended this session."
       content:
         application/json:
           schema:
@@ -13686,7 +13702,7 @@ components:
         charger_id:
           type: string
           pattern: "^[a-z0-9]{6}$"
-          description: Server-generated public six-character charger identity. New chargers use this same value as ocpp_identity.
+          description: Server-generated public six-character charger ID, as on the QR code.
         charger_name: {type: string, maxLength: 255}
         vendor: {type: string, maxLength: 100, nullable: true}
         model: {type: string, maxLength: 100, nullable: true}
@@ -14074,6 +14090,37 @@ components:
           type: string
           pattern: "^[0-9]{6}$"
           writeOnly: true
+
+    DriverLoginVerificationRequest:
+      type: object
+      additionalProperties: false
+      required: [challenge_id, code]
+      properties:
+        challenge_id: {type: string, format: uuid}
+        code: {type: string, pattern: "^[0-9]{6}$", writeOnly: true}
+        log_out_other_devices:
+          type: boolean
+          nullable: true
+          description: "Used while another device is logged in. `false` asks first (`409 other_device_active`); `true`, or leaving it out, logs the other devices out."
+
+    DriverOtherDeviceEnvelope:
+      type: object
+      additionalProperties: false
+      required: [error, other_device]
+      properties:
+        error:
+          type: object
+          additionalProperties: false
+          required: [code, message]
+          properties:
+            code: {type: string, enum: [other_device_active]}
+            message: {type: string}
+        other_device:
+          type: object
+          additionalProperties: false
+          required: [last_active_at]
+          properties:
+            last_active_at: {type: string, format: date-time, description: "Last request of the device that is still logged in, accurate to about five minutes."}
 
     ChallengeResendRequest:
       type: object
@@ -16199,11 +16246,11 @@ components:
         charger_id:
           type: string
           pattern: "^[a-z0-9]{6}$"
-          description: Server-generated public six-character charger identity. New chargers use this same value as ocpp_identity.
+          description: Server-generated public six-character charger ID, as on the QR code. The charger does not connect with it; see ocpp_identity.
         ocpp_identity:
           type: string
           maxLength: 255
-          description: CMS mapping value; for newly created chargers it equals charger_id, is not proof of a live HAL connection, and older rows retain their stored compatibility value.
+          description: Private six-character ID the charger connects with; generated separately from charger_id, for the installer only, never for a QR code or a customer. Older chargers keep their stored value, which can equal charger_id. Not proof of a live HAL connection.
         vendor: {type: string, maxLength: 100, nullable: true}
         model: {type: string, maxLength: 100, nullable: true}
         serial_number: {type: string, maxLength: 100}

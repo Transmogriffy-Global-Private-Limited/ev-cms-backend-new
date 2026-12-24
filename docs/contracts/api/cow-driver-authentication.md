@@ -23,7 +23,7 @@ All routes live under `/api/v1/driver` and need `X-CPO-App-ID`. The header is ro
 | Method and path | Auth | Success |
 |---|---|---|
 | POST `/api/v1/driver/auth/login` | public | 202 `ChallengeResponse` |
-| POST `/api/v1/driver/auth/login/verify` | public | 200 `DriverTokenResponse` |
+| POST `/api/v1/driver/auth/login/verify` | public | 200 `DriverTokenResponse`; 409 `other_device_active` when asked to check first |
 | POST `/api/v1/driver/auth/login/resend` | public | 202 `ChallengeResponse` |
 | POST `/api/v1/driver/auth/refresh` | refresh token | 200 `DriverTokenResponse` |
 | POST `/api/v1/driver/auth/password/forgot` | public | 202 message (same answer whether or not the account exists) |
@@ -36,13 +36,28 @@ All routes live under `/api/v1/driver` and need `X-CPO-App-ID`. The header is ro
 | POST `/api/v1/driver/auth/logout` | Driver bearer (termination) | 204 |
 | POST `/api/v1/driver/auth/logout-all` | Driver bearer (termination) | 204 |
 
-Request and response shapes are in the canonical OpenAPI (`DriverLoginRequest`, `DriverTokenResponse`, `DriverMeResponse`, `DriverSessionListResponse`, plus the shared `ChallengeVerificationRequest`, `ChallengeResendRequest`, `ChallengeResponse`, `RefreshRequest`, `ForgotPasswordRequest`, `ResetPasswordRequest`, `ChangePasswordRequest`).
+Request and response shapes are in the canonical OpenAPI (`DriverLoginRequest`, `DriverLoginVerificationRequest`, `DriverOtherDeviceEnvelope`, `DriverTokenResponse`, `DriverMeResponse`, `DriverSessionListResponse`, plus the shared `ChallengeResendRequest`, `ChallengeResponse`, `RefreshRequest`, `ForgotPasswordRequest`, `ResetPasswordRequest`, `ChangePasswordRequest`).
 
 ## Tokens and isolation
 
 - Access tokens use the CMS signed-then-encrypted format and keys, scope `DRIVER`, the Driver CPO in `cpo_id`, no role, and the audience `AUTH_AUDIENCE + ":cow-driver"`. Driver tokens therefore fail staff and customer parsing (audience mismatch), and staff/customer tokens fail Driver parsing. `DRIVER` is not accepted as a staff login scope.
 - Refresh tokens are 32 random bytes, stored only as SHA-256, single use, rotated on every refresh. Reuse of a spent token revokes the session.
 - Sessions, refresh tokens and challenges live in `cow_driver_auth_*` tables. Customer (`customer_auth_*`) and staff (`auth_sessions`, `auth_challenges`) rows are never read or written.
+
+## One device at a time
+
+A Driver is logged in on one device. `login/verify` looks for other live sessions after the code is found correct, under the account lock, so two devices take turns:
+
+| `log_out_other_devices` | Another device is logged in | Nobody is logged in |
+|---|---|---|
+| `false` | `409 other_device_active` with `other_device.last_active_at` (accurate to about five minutes); nothing changes and the code stays usable until it expires | logged in |
+| `true`, `null` or not sent | logged in; every older session is revoked with reason `LOGGED_IN_ELSEWHERE` | logged in |
+
+- A wrong or expired code answers `401 invalid_challenge` and never reveals or ends another login.
+- Not sending the field logs the older devices out, so a Driver with a lost phone is never locked out by an app that does not know the question.
+- A replaced device gets `401 logged_in_elsewhere` on every Driver route, logout included, and on `refresh`. Its live stream closes at the next heartbeat. Other ends of a session keep `unauthorized` and `invalid_refresh_token`.
+- Shift, van, mode and booking belong to the Driver, not to the session, so a switch in the middle of a job changes nothing there. The office is not told; the audit row records it.
+- Sessions opened on several devices before this rule stay until the Driver's next login.
 
 ## Accounts, login and recovery
 
@@ -59,7 +74,7 @@ Two durable outbox templates are sent: `DRIVER_LOGIN_OTP` and `DRIVER_PASSWORD_R
 
 ## Audit
 
-`audit_logs` rows with the CPO, `details.actor_driver_id` and no `user_id`: `COW_DRIVER_LOGIN_SUCCEEDED`, `COW_DRIVER_LOGOUT`, `COW_DRIVER_LOGOUT_ALL`, `COW_DRIVER_SESSION_REVOKED`, `COW_DRIVER_PASSWORD_RESET`, `COW_DRIVER_PASSWORD_CHANGED`. Accounts written by CPO staff add `COW_DRIVER_ACCOUNT_CREATED` and `COW_DRIVER_ACCOUNT_UPDATED` with the staff `user_id` and `details.actor` `CPO_STAFF`. No email, phone, OTP, token or password material is audited or logged.
+`audit_logs` rows with the CPO, `details.actor_driver_id` and no `user_id`: `COW_DRIVER_LOGIN_SUCCEEDED`, `COW_DRIVER_LOGOUT`, `COW_DRIVER_LOGOUT_ALL`, `COW_DRIVER_SESSION_REVOKED`, `COW_DRIVER_OTHER_DEVICES_LOGGED_OUT` (a new login ended the older ones), `COW_DRIVER_PASSWORD_RESET`, `COW_DRIVER_PASSWORD_CHANGED`. Accounts written by CPO staff add `COW_DRIVER_ACCOUNT_CREATED` and `COW_DRIVER_ACCOUNT_UPDATED` with the staff `user_id` and `details.actor` `CPO_STAFF`. No email, phone, OTP, token or password material is audited or logged.
 
 ## Schema (migration 000084)
 
