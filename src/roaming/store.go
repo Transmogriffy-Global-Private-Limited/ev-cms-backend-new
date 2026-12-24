@@ -141,43 +141,46 @@ func (booking bookingRow) serviceContext() (customerauth.CowServiceContextSnapsh
 }
 
 type vanRow struct {
-	ID                   uuid.UUID       `gorm:"column:id;primaryKey"`
-	CPOID                uuid.UUID       `gorm:"column:cpo_id"`
-	BookingID            uuid.UUID       `gorm:"column:booking_id"`
-	UnitID               uuid.UUID       `gorm:"column:unit_id"`
-	DriverID             uuid.UUID       `gorm:"column:driver_id"`
-	GivenBy              string          `gorm:"column:given_by"`
-	GivenByUserID        *uuid.UUID      `gorm:"column:given_by_user_id"`
-	State                string          `gorm:"column:state"`
-	OfferedAt            time.Time       `gorm:"column:offered_at"`
-	OfferExpiresAt       time.Time       `gorm:"column:offer_expires_at"`
-	RespondedAt          *time.Time      `gorm:"column:responded_at"`
-	DeclineReason        *string         `gorm:"column:decline_reason"`
-	DispatchedAt         *time.Time      `gorm:"column:dispatched_at"`
-	DispatchLatitude     *float64        `gorm:"column:dispatch_latitude"`
-	DispatchLongitude    *float64        `gorm:"column:dispatch_longitude"`
-	ArrivedAt            *time.Time      `gorm:"column:arrived_at"`
-	CableStowedAt        *time.Time      `gorm:"column:cable_stowed_at"`
-	MovedEarlyAt         *time.Time      `gorm:"column:moved_early_at"`
-	EndedAt              *time.Time      `gorm:"column:ended_at"`
-	EndReason            *string         `gorm:"column:end_reason"`
-	MapsProvider         string          `gorm:"column:maps_provider"`
-	MapsSettingVersion   int64           `gorm:"column:maps_setting_version"`
-	MapsMayStoreDistance bool            `gorm:"column:maps_may_store_distance"`
-	RoadDistanceMeters   *int            `gorm:"column:road_distance_meters"`
-	RoadDurationSeconds  *int            `gorm:"column:road_duration_seconds"`
-	CowPriceSheetID      uuid.UUID       `gorm:"column:cow_price_sheet_id"`
-	CowPriceVersion      int64           `gorm:"column:cow_price_version"`
-	SlabOrdinal          int             `gorm:"column:slab_ordinal"`
-	MinimumCharge        decimal.Decimal `gorm:"column:minimum_charge"`
-	VisitFees            decimal.Decimal `gorm:"column:visit_fees"`
-	PricePerKWh          decimal.Decimal `gorm:"column:price_per_kwh"`
-	Currency             string          `gorm:"column:currency"`
-	SpareWh              int64           `gorm:"column:spare_wh"`
-	HoldAmount           decimal.Decimal `gorm:"column:hold_amount"`
-	QuoteSnapshot        models.JSONB    `gorm:"column:quote_snapshot;type:jsonb"`
-	CreatedAt            time.Time       `gorm:"column:created_at"`
-	UpdatedAt            time.Time       `gorm:"column:updated_at"`
+	ID                uuid.UUID  `gorm:"column:id;primaryKey"`
+	CPOID             uuid.UUID  `gorm:"column:cpo_id"`
+	BookingID         uuid.UUID  `gorm:"column:booking_id"`
+	UnitID            uuid.UUID  `gorm:"column:unit_id"`
+	DriverID          uuid.UUID  `gorm:"column:driver_id"`
+	GivenBy           string     `gorm:"column:given_by"`
+	GivenByUserID     *uuid.UUID `gorm:"column:given_by_user_id"`
+	State             string     `gorm:"column:state"`
+	OfferedAt         time.Time  `gorm:"column:offered_at"`
+	OfferExpiresAt    time.Time  `gorm:"column:offer_expires_at"`
+	RespondedAt       *time.Time `gorm:"column:responded_at"`
+	DeclineReason     *string    `gorm:"column:decline_reason"`
+	DispatchedAt      *time.Time `gorm:"column:dispatched_at"`
+	DispatchLatitude  *float64   `gorm:"column:dispatch_latitude"`
+	DispatchLongitude *float64   `gorm:"column:dispatch_longitude"`
+	ArrivedAt         *time.Time `gorm:"column:arrived_at"`
+	CableStowedAt     *time.Time `gorm:"column:cable_stowed_at"`
+	MovedEarlyAt      *time.Time `gorm:"column:moved_early_at"`
+	EndedAt           *time.Time `gorm:"column:ended_at"`
+	EndReason         *string    `gorm:"column:end_reason"`
+	// ChargerOfflineToldSince: the loss of connection the Driver and the
+	// office were already warned about.
+	ChargerOfflineToldSince *time.Time      `gorm:"column:charger_offline_told_since"`
+	MapsProvider            string          `gorm:"column:maps_provider"`
+	MapsSettingVersion      int64           `gorm:"column:maps_setting_version"`
+	MapsMayStoreDistance    bool            `gorm:"column:maps_may_store_distance"`
+	RoadDistanceMeters      *int            `gorm:"column:road_distance_meters"`
+	RoadDurationSeconds     *int            `gorm:"column:road_duration_seconds"`
+	CowPriceSheetID         uuid.UUID       `gorm:"column:cow_price_sheet_id"`
+	CowPriceVersion         int64           `gorm:"column:cow_price_version"`
+	SlabOrdinal             int             `gorm:"column:slab_ordinal"`
+	MinimumCharge           decimal.Decimal `gorm:"column:minimum_charge"`
+	VisitFees               decimal.Decimal `gorm:"column:visit_fees"`
+	PricePerKWh             decimal.Decimal `gorm:"column:price_per_kwh"`
+	Currency                string          `gorm:"column:currency"`
+	SpareWh                 int64           `gorm:"column:spare_wh"`
+	HoldAmount              decimal.Decimal `gorm:"column:hold_amount"`
+	QuoteSnapshot           models.JSONB    `gorm:"column:quote_snapshot;type:jsonb"`
+	CreatedAt               time.Time       `gorm:"column:created_at"`
+	UpdatedAt               time.Time       `gorm:"column:updated_at"`
 }
 
 func (vanRow) TableName() string { return "cow_roaming_booking_vans" }

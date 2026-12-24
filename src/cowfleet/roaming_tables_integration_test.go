@@ -35,6 +35,7 @@ func (f *fixture) roamingWorld(code string) roamingWorld {
 	unit = must(f.service.AssignUnitZone(ctx, tn.owner, unit.ID, UnitZoneRequest{ExpectedVersion: &unit.Version, ZoneID: &zone.ID, OperatingMode: ModeRoaming}))(f.t)
 	driver, shift := f.onDutyDriver(tn)
 	f.assign(tn, unit.ID, driver.DriverID)
+	f.link(tn, charger, "ONLINE", time.Now().UTC())
 	customer, wallet := f.customer(tn)
 	var sheets []uuid.UUID
 	if err := f.database.Raw(`SELECT id FROM cow_zone_price_sheets WHERE cpo_id = ? AND zone_id = ? AND channel = 'ROAMING' AND user_group_id IS NULL`,
@@ -42,6 +43,22 @@ func (f *fixture) roamingWorld(code string) roamingWorld {
 		f.t.Fatalf("load ROAMING sheet: %v", err)
 	}
 	return roamingWorld{tn: tn, zone: zone, unit: unit, charger: charger, driver: driver, shift: shift, customer: customer, wallet: wallet, sheet: sheets[0]}
+}
+
+// link reports a charger's connection the way the gateway's facts are saved:
+// the newest state, and one history row for the change.
+func (f *fixture) link(tn tenant, charger uuid.UUID, state string, at time.Time) {
+	f.t.Helper()
+	for _, sql := range []string{
+		`INSERT INTO hal_charger_runtime (cms_charger_id, cpo_id, connection_state, connection_generation, connection_sequence, observed_at) VALUES (@charger, @cpo, @state, 1, 1, @at)
+            ON CONFLICT (cms_charger_id) DO UPDATE SET connection_state = excluded.connection_state, connection_sequence = hal_charger_runtime.connection_sequence + 1, observed_at = excluded.observed_at`,
+		`INSERT INTO charger_connection_history (cpo_id, charger_id, connection_state, connection_generation, connection_sequence, observed_at, recorded_at)
+            SELECT cpo_id, cms_charger_id, connection_state, 1, connection_sequence, observed_at, observed_at FROM hal_charger_runtime WHERE cms_charger_id = @charger`,
+	} {
+		if err := f.database.Exec(sql, map[string]any{"charger": charger, "cpo": tn.cpo.ID, "state": state, "at": at}).Error; err != nil {
+			f.t.Fatalf("charger link: %v", err)
+		}
+	}
 }
 
 func (f *fixture) customer(tn tenant) (uuid.UUID, uuid.UUID) {

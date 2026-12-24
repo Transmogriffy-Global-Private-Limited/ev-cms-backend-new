@@ -160,6 +160,7 @@ func (f *fixture) van(zoneID uuid.UUID, lat, lng, batteryKWh float64) testVan {
 	f.exec(`INSERT INTO chargers (id, cpo_id, charger_id, ocpp_identity, status, charger_name, max_power_kw) VALUES (?, ?, ?, ?, 'INACTIVE', 'Van charger', 30)`,
 		charger, f.cpo.ID, testsupport.ChargerPublicID(), "OCPP-"+charger.String())
 	f.exec(`INSERT INTO connectors (cpo_id, charger_id, connector_number, connector_type) VALUES (?, ?, 1, 'CCS2')`, f.cpo.ID, charger)
+	f.link(charger, "ONLINE", now)
 	capacity := 100.0
 	unit, err := f.fleet.CreateUnit(bg, f.owner, cowfleet.UnitRequest{Code: code, VehicleID: &vehicle.ID, ChargerID: &charger, BatteryCapacityKWH: &capacity})
 	f.must(err)
@@ -171,6 +172,17 @@ func (f *fixture) van(zoneID uuid.UUID, lat, lng, batteryKWh float64) testVan {
 	f.must(err)
 	f.reading(unit.ID, lat, lng, batteryKWh, now)
 	return testVan{unitID: unit.ID, code: code, driverID: driver, charger: charger}
+}
+
+// link reports a charger's connection the way the gateway's facts are saved:
+// the newest state, and one history row for the change.
+func (f *fixture) link(charger uuid.UUID, state string, at time.Time) {
+	f.t.Helper()
+	f.exec(`INSERT INTO hal_charger_runtime (cms_charger_id, cpo_id, connection_state, connection_generation, connection_sequence, observed_at) VALUES (?, ?, ?, 1, 1, ?)
+        ON CONFLICT (cms_charger_id) DO UPDATE SET connection_state = excluded.connection_state, connection_sequence = hal_charger_runtime.connection_sequence + 1, observed_at = excluded.observed_at`,
+		charger, f.cpo.ID, state, at)
+	f.exec(`INSERT INTO charger_connection_history (cpo_id, charger_id, connection_state, connection_generation, connection_sequence, observed_at, recorded_at)
+        SELECT cpo_id, cms_charger_id, connection_state, 1, connection_sequence, observed_at, observed_at FROM hal_charger_runtime WHERE cms_charger_id = ?`, charger)
 }
 
 func (f *fixture) reading(unitID uuid.UUID, lat, lng, batteryKWh float64, at time.Time) {

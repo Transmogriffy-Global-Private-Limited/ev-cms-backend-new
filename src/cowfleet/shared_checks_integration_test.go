@@ -495,6 +495,34 @@ func TestRoamingEligibilityPostgres(t *testing.T) {
 	want("position 300 s old", vans(), "")
 	position(w.unit.ID, time.Minute)
 
+	// Charger connection: 5 minutes without one hides the van, a shorter gap
+	// does not. The time counts from the last ONLINE report, across an UNKNOWN
+	// when the gateway restarts, and an old ONLINE report never hides a van.
+	clearLinks := func() {
+		exec(`DELETE FROM charger_connection_history WHERE charger_id = ?`, w.charger)
+		exec(`DELETE FROM hal_charger_runtime WHERE cms_charger_id = ?`, w.charger)
+	}
+	clearLinks()
+	want("charger never connected", vans(), RoamingReasonChargerOffline)
+	want("offline before connector", vans("CHADEMO"), RoamingReasonChargerOffline)
+	f.link(w.tn, w.charger, "ONLINE", now.Add(-48*time.Hour))
+	want("old online report", vans(), "")
+	f.link(w.tn, w.charger, "OFFLINE", now.Add(-5*time.Minute+time.Second))
+	want("offline 4 min 59 s", vans(), "")
+	f.link(w.tn, w.charger, "UNKNOWN", now.Add(-time.Minute))
+	want("gateway restarted, still under 5 min", vans(), "")
+	clearLinks()
+	f.link(w.tn, w.charger, "ONLINE", now.Add(-time.Hour))
+	f.link(w.tn, w.charger, "OFFLINE", now.Add(-5*time.Minute))
+	want("offline 5 min", vans(), RoamingReasonChargerOffline)
+	f.link(w.tn, w.charger, "UNKNOWN", now.Add(-time.Minute))
+	want("offline 5 min across a gateway restart", vans(), RoamingReasonChargerOffline)
+	if lost, err := OfflineChargers(f.database, w.tn.cpo.ID, []uuid.UUID{w.charger}, now); err != nil || lost[w.charger] == nil || !lost[w.charger].Equal(now.Add(-5*time.Minute)) {
+		t.Fatalf("lost since %v, %v", lost, err)
+	}
+	f.link(w.tn, w.charger, "ONLINE", now)
+	want("back online", vans(), "")
+
 	// Driver off shift, then the Unit, then the Zone.
 	exec(`UPDATE cow_driver_duty_sessions SET ended_at = ?, end_reason = 'DRIVER' WHERE id = ?`, now, w.shift)
 	want("shift ended", vans(), RoamingReasonDriverNotOnShift)

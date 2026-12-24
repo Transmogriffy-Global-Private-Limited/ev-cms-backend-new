@@ -447,7 +447,7 @@ func (service *Service) OfficeReassign(ctx context.Context, principal auth.Princ
 		row.GivenBy, row.GivenByUserID, row.State = GivenByOffice, &userID, VanOffered
 		row.OfferedAt, row.OfferExpiresAt, row.RespondedAt, row.DeclineReason = now, expires, nil, nil
 		row.DispatchedAt, row.DispatchLatitude, row.DispatchLongitude, row.ArrivedAt = nil, nil, nil, nil
-		row.CableStowedAt, row.MovedEarlyAt, row.EndedAt, row.EndReason = nil, nil, nil, nil
+		row.CableStowedAt, row.MovedEarlyAt, row.EndedAt, row.EndReason, row.ChargerOfflineToldSince = nil, nil, nil, nil, nil
 		row.SpareWh, row.QuoteSnapshot, row.CreatedAt, row.UpdatedAt = chosen.SpareWh, quote, now, now
 		if err := tx.Create(&row).Error; err != nil {
 			var pgErr *pgconn.PgError

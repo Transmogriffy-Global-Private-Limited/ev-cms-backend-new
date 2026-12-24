@@ -29,8 +29,8 @@ type WorkerObserver interface {
 // RunWorker ends offers past their 2 minutes, abandons bookings idle at the
 // van list for 10 minutes, gives back accepted bookings whose Driver is no
 // longer on shift (A14), tells the customer and then the office when the
-// no-show wait is over, and bills en-route cancels whose road distance was
-// not known yet. It runs until ctx ends.
+// no-show wait is over, bills en-route cancels whose road distance was not
+// known yet, and warns when the charger of a van on its way goes offline. It runs until ctx ends.
 func (service *Service) RunWorker(ctx context.Context, interval time.Duration, observer WorkerObserver, instanceKey string) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
@@ -85,7 +85,7 @@ func (service *Service) Sweep(ctx context.Context) (int, error) {
 	changed += released + billed
 	// Charging under a booking (3b Stop B).
 	for _, sweep := range []func(*gorm.DB, time.Time) (int, error){
-		service.sweepCharging, service.sweepStowed, service.sweepMovedEarly, service.sweepLateExtras,
+		service.sweepCharging, service.sweepStowed, service.sweepMovedEarly, service.sweepLateExtras, service.sweepChargerOffline,
 	} {
 		done, err := sweep(database, now)
 		changed += done
