@@ -718,11 +718,7 @@ func validEmail(value string) bool {
 }
 
 func rateLimitAddress(metadata RequestMetadata) string {
-	address := "unknown"
-	if metadata.IPAddress != nil {
-		address = *metadata.IPAddress
-	}
-	return address
+	return security.ClientAddressKey(metadata.IPAddress)
 }
 
 func boundedUserAgent(value string) string {

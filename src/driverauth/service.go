@@ -206,10 +206,7 @@ func validOTP(code string) bool {
 }
 
 func rateLimitAddress(metadata RequestMetadata) string {
-	if metadata.IPAddress == nil {
-		return "unknown"
-	}
-	return *metadata.IPAddress
+	return security.ClientAddressKey(metadata.IPAddress)
 }
 
 func boundedUserAgent(value string) string {

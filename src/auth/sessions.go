@@ -116,6 +116,28 @@ func (service *Service) createSession(
 	}, nil
 }
 
+// refreshRateLimitKey counts token renewals per signed-in session, so people
+// who share one network address never use up each other's renewals. A token
+// that matches no session is counted per client address.
+func (service *Service) refreshRateLimitKey(
+	ctx context.Context,
+	tokenHash string,
+	metadata RequestMetadata,
+) (string, error) {
+	var token models.AuthRefreshToken
+	err := service.database.WithContext(ctx).
+		Select("session_id").
+		Where("token_hash = ?", tokenHash).
+		Take(&token).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return rateLimitAddress(metadata), nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("find refresh token session: %w", err)
+	}
+	return "session:" + token.SessionID.String(), nil
+}
+
 func (service *Service) Refresh(
 	ctx context.Context,
 	request RefreshRequest,
@@ -124,20 +146,21 @@ func (service *Service) Refresh(
 	if request.RefreshToken == "" || len(request.RefreshToken) > 256 {
 		return TokenResponse{}, errInvalidRefresh
 	}
-	if err := service.checkRateLimit(
-		ctx,
-		"REFRESH",
-		rateLimitAddress(metadata),
-	); err != nil {
+	tokenHash := hashRefreshToken(request.RefreshToken)
+	rateLimitKey, err := service.refreshRateLimitKey(ctx, tokenHash, metadata)
+	if err != nil {
+		return TokenResponse{}, err
+	}
+	if err := service.checkRateLimit(ctx, "REFRESH", rateLimitKey); err != nil {
 		return TokenResponse{}, err
 	}
 
 	var response TokenResponse
 	var outcome error
-	err := service.database.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err = service.database.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var current models.AuthRefreshToken
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-			Where("token_hash = ?", hashRefreshToken(request.RefreshToken)).
+			Where("token_hash = ?", tokenHash).
 			First(&current).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				outcome = errInvalidRefresh

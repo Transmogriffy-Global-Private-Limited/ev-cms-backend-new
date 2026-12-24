@@ -2,6 +2,7 @@ package routes
 
 import (
 	"context"
+	"fmt"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/inbox"
 	"io"
 	"net/http"
@@ -36,6 +37,18 @@ type DatabasePinger interface {
 	PingContext(context.Context) error
 }
 
+// trustLoopbackProxy makes ClientIP the visitor's own address. The web server
+// runs on the same machine and appends the visitor to X-Forwarded-For, so that
+// header is believed only when the connection comes from loopback, and only its
+// last address that is not loopback. Every other forwarding header can be set
+// by the visitor and is ignored.
+func trustLoopbackProxy(router *gin.Engine) {
+	router.RemoteIPHeaders = []string{"X-Forwarded-For"}
+	if err := router.SetTrustedProxies([]string{"127.0.0.1", "::1"}); err != nil {
+		panic(fmt.Sprintf("trust loopback proxy: %v", err))
+	}
+}
+
 func New(
 	database DatabasePinger,
 	authService *auth.Service,
@@ -55,7 +68,7 @@ func New(
 	router.Use(cmsmiddleware.RequestLogger(requestLogWriter, debugLogging))
 	router.Use(cmsmiddleware.Recovery(requestLogWriter))
 	router.Use(permissiveCORSMiddleware(corsAllowAll))
-	_ = router.SetTrustedProxies(nil)
+	trustLoopbackProxy(router)
 	if apiDocsEnabled {
 		apidocs.Register(router)
 	}

@@ -360,9 +360,6 @@ func (service *Service) Refresh(ctx context.Context, appID string, request Refre
 	if request.RefreshToken == "" || len(request.RefreshToken) > 256 {
 		return TokenResponse{}, errInvalidRefresh
 	}
-	if err := service.checkRateLimit(ctx, "DRIVER_REFRESH", rateLimitAddress(metadata)); err != nil {
-		return TokenResponse{}, err
-	}
 	tokenHash := hashRefreshToken(request.RefreshToken)
 	var owner struct {
 		SessionID uuid.UUID
@@ -374,9 +371,18 @@ func (service *Service) Refresh(ctx context.Context, appID string, request Refre
 		Joins("JOIN cow_driver_auth_sessions s ON s.id = t.session_id").
 		Where("t.token_hash = ?", tokenHash).Take(&owner).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
+			// A token that matches no session is counted per client address.
+			if err := service.checkRateLimit(ctx, "DRIVER_REFRESH", rateLimitAddress(metadata)); err != nil {
+				return TokenResponse{}, err
+			}
 			return TokenResponse{}, errInvalidRefresh
 		}
 		return TokenResponse{}, fmt.Errorf("find driver refresh token: %w", err)
+	}
+	// Renewals are counted per signed-in session, so Drivers who share one
+	// network address never use up each other's renewals.
+	if err := service.checkRateLimit(ctx, "DRIVER_REFRESH", "session:"+owner.SessionID.String()); err != nil {
+		return TokenResponse{}, err
 	}
 	var response TokenResponse
 	var outcome error
