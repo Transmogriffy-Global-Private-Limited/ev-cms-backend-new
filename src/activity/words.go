@@ -166,6 +166,12 @@ var fieldWords = map[string]string{
 	"start_date": "start", "end_date": "end", "tariff_type": "price kind", "price_type": "charged by", "units": "unit",
 	"wallet_min_balance": "lowest wallet balance to start", "wallet_buffer_min_balance": "wallet balance kept in reserve",
 	"stuck_session_timeout_minutes": "stuck charge closes after",
+	"charger_switching_enabled":     "charger reconnecting alert on", "charger_switching_count": "charger reconnecting alert at",
+	"charger_switching_within_minutes": "charger reconnecting alert within",
+	"charger_offline_enabled":          "charger offline alert on", "charger_offline_after_minutes": "charger offline alert after",
+	"connector_fault_enabled": "connector fault alert on", "connector_fault_after_minutes": "connector fault alert after",
+	"failed_starts_enabled": "failed starts alert on", "failed_starts_count": "failed starts alert at", "failed_starts_within_hours": "failed starts alert within",
+	"dispute_waiting_enabled": "unanswered dispute alert on", "dispute_waiting_after_hours": "unanswered dispute alert after",
 }
 
 // Change is one value that changed. From is null when the old value was not
@@ -209,9 +215,16 @@ func fieldValue(field string, value any) string {
 	switch field {
 	case "price_per_unit", "idle_fee_per_min", "wallet_min_balance", "wallet_buffer_min_balance":
 		return rupees(value)
-	case "stuck_session_timeout_minutes":
+	case "stuck_session_timeout_minutes", "charger_switching_within_minutes", "charger_offline_after_minutes", "connector_fault_after_minutes":
 		return minutes(fmt.Sprint(value))
-	case "is_active":
+	case "failed_starts_within_hours", "dispute_waiting_after_hours":
+		if hours := fmt.Sprint(value); hours != "1" {
+			return hours + " hours"
+		}
+		return "1 hour"
+	case "charger_switching_count", "failed_starts_count":
+		return fmt.Sprint(value) + " times"
+	case "is_active", "charger_switching_enabled", "charger_offline_enabled", "connector_fault_enabled", "failed_starts_enabled", "dispute_waiting_enabled":
 		if value == true {
 			return "yes"
 		}
@@ -274,6 +287,14 @@ func (row facts) settingsChange() string {
 		return "saved the settings"
 	}
 	return "changed the settings: " + strings.Join(parts, ", ")
+}
+
+func (row facts) alertChange() string {
+	list := changeList(row.changes())
+	if list == "" {
+		return "changed the office alerts"
+	}
+	return "changed the office alerts: " + list
 }
 
 // fieldList names the changed fields, never their values.

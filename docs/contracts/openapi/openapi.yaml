@@ -7775,6 +7775,36 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
+  /api/v1/cpo/alert-settings:
+    get:
+      tags: [CPO Operations - Account & Notifications]
+      operationId: getCPOAlertSettings
+      summary: Get the limits of the office alerts
+      description: "Requires `settings.read`. Returns the CPO's limits for the five alerts it may change, beside the defaults. The alerts themselves are in `needs_attention` of the analytics overview. The limits only decide when the office is shown an alert; they never block, delay or refuse a charger. `updated_at` is null while nothing was ever changed."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      responses:
+        "200": {description: The limits and their defaults, content: {application/json: {schema: {$ref: "#/components/schemas/CPOAlertSettingsView"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/CPOBusinessForbidden"}
+        "500": {$ref: "#/components/responses/InternalError"}
+    put:
+      tags: [CPO Operations - Account & Notifications]
+      operationId: putCPOAlertSettings
+      summary: Change the limits of the office alerts
+      description: "Requires `settings.manage`. Replaces all five alerts, so send every field, also the ones that stay the same. It counts from the next time the overview is read, and the change is in the activity log. To go back to the defaults, send the `defaults` object."
+      security: [{BearerAuth: [], CPOAppID: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CPOAlertSettings"}
+      responses:
+        "200": {description: The saved limits and the defaults, content: {application/json: {schema: {$ref: "#/components/schemas/CPOAlertSettingsView"}}}}
+        "400": {description: "`invalid_request` (not one JSON object of this shape) or `invalid_alert_settings` (a field is missing or outside its range; the message names it)", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/CPOBusinessForbidden"}
+        "500": {$ref: "#/components/responses/InternalError"}
+
   /api/v1/cpo/settings:
     get:
       tags: [CPO Operations - Account & Notifications]
@@ -20326,6 +20356,63 @@ components:
         since: {type: string, format: date-time, nullable: true}
         detail: {type: string, nullable: true}
 
+    CPOAlertSettings:
+      type: object
+      additionalProperties: false
+      required: [charger_switching, charger_offline, connector_fault, failed_starts, dispute_waiting]
+      properties:
+        charger_switching:
+          type: object
+          description: "`CHARGER_SWITCHING`: the charger connected again `count` times within `within_minutes` while its older connection was still open. Shown for an hour after that."
+          additionalProperties: false
+          required: [enabled, count, within_minutes]
+          properties:
+            enabled: {type: boolean, default: true}
+            count: {type: integer, minimum: 2, maximum: 20, default: 3}
+            within_minutes: {type: integer, minimum: 5, maximum: 60, default: 10}
+        charger_offline:
+          type: object
+          description: "`CHARGER_OFFLINE`: a hub charger is offline for longer than this."
+          additionalProperties: false
+          required: [enabled, after_minutes]
+          properties:
+            enabled: {type: boolean, default: true}
+            after_minutes: {type: integer, minimum: 5, maximum: 240, default: 15}
+        connector_fault:
+          type: object
+          description: "`CONNECTOR_FAULTED`: a connector reports a fault for longer than this."
+          additionalProperties: false
+          required: [enabled, after_minutes]
+          properties:
+            enabled: {type: boolean, default: true}
+            after_minutes: {type: integer, minimum: 5, maximum: 240, default: 15}
+        failed_starts:
+          type: object
+          description: "`REPEATED_FAILED_STARTS`: this many starts failed at one charger within `within_hours`, with none working since."
+          additionalProperties: false
+          required: [enabled, count, within_hours]
+          properties:
+            enabled: {type: boolean, default: true}
+            count: {type: integer, minimum: 2, maximum: 20, default: 3}
+            within_hours: {type: integer, minimum: 1, maximum: 72, default: 24}
+        dispute_waiting:
+          type: object
+          description: "`DISPUTE_WAITING`: a customer's dispute has no staff reply for longer than this."
+          additionalProperties: false
+          required: [enabled, after_hours]
+          properties:
+            enabled: {type: boolean, default: true}
+            after_hours: {type: integer, minimum: 1, maximum: 168, default: 24}
+
+    CPOAlertSettingsView:
+      type: object
+      additionalProperties: false
+      required: [settings, defaults, updated_at]
+      properties:
+        settings: {$ref: "#/components/schemas/CPOAlertSettings"}
+        defaults: {$ref: "#/components/schemas/CPOAlertSettings"}
+        updated_at: {type: string, format: date-time, nullable: true}
+
     CPOAnalyticsAttention:
       type: object
       additionalProperties: false
@@ -20337,6 +20424,7 @@ components:
             - BILL_WAITING
             - START_NOT_CONFIRMED
             - CHARGER_OFFLINE
+            - CHARGER_SWITCHING
             - CONNECTOR_FAULTED
             - REPEATED_FAILED_STARTS
             - DISPUTE_WAITING

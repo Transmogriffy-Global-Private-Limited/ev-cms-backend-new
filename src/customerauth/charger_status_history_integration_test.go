@@ -102,6 +102,26 @@ func TestChargerStatusHistoryRecordsRealChangesWithPostgreSQL(t *testing.T) {
 		t.Fatalf("runtime=%#v err=%v", runtime, err)
 	}
 
+	// The newest connection won: marked, also when the end of the older one was
+	// never reported. A repeat without the mark still stores nothing.
+	replacement := func(state string, sequence int64, mark any) models.JSONB {
+		fact := connection(state, 3, sequence, 26)
+		fact["replaced_open_connection"] = mark
+		return fact
+	}
+	apply("replaced", service.applyConnectionFact, replacement("ONLINE", 6, true))
+	apply("replaced, replayed", service.applyConnectionFact, replacement("ONLINE", 6, true))
+	apply("not replaced", service.applyConnectionFact, replacement("ONLINE", 7, false))
+	var marked []int64
+	if err := gormDB.Raw(`SELECT connection_sequence FROM charger_connection_history WHERE charger_id = ? AND (replaced_open_connection OR connection_sequence > 5)`, fixture.charger.ID).Scan(&marked).Error; err != nil || len(marked) != 1 || marked[0] != 6 {
+		t.Fatalf("marked rows=%v err=%v", marked, err)
+	}
+	for _, bad := range []models.JSONB{replacement("OFFLINE", 8, true), replacement("ONLINE", 8, "yes")} {
+		if err := gormDB.Transaction(func(tx *gorm.DB) error { return service.applyConnectionFact(tx, bad) }); err == nil {
+			t.Fatalf("fact %v was applied", bad)
+		}
+	}
+
 	// Connector: first report, change, repeat, stale, replay.
 	apply("available", service.applyConnectorFact, status("Available", 1, 0))
 	apply("charging", service.applyConnectorFact, status("Charging", 2, 3))

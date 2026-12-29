@@ -1,6 +1,6 @@
 # WI-20261224 Private charger ID and one device per Driver
 
-- Status: In progress. Owner: Anubhab (built by a Claude thread). Started 2026-12-24.
+- Status: Done, live on VPS2 since 2026-12-24 (owner report). Owner: Anubhab (built by a Claude thread). Started 2026-12-24.
 - Development-plan reference: CPO network, CoW Driver authentication.
 - Outcome: (1) a new charger connects with its own private ID instead of the public ID printed on its QR code; (2) a Driver is logged in on one device at a time, and a new device can log the older ones out.
 - Owner decisions (2026-12-24): existing chargers keep their ID; no "change private ID" action yet; staff who can open a charger see its private ID; an app that does not send the new field logs the older device out without asking; a Driver may change phones during a job; the office is not told.

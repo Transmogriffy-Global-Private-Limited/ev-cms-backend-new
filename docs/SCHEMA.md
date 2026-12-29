@@ -158,7 +158,7 @@ Migration files:
 | `Payment` | `payments` |
 | `AuditLog` | `audit_logs`; `cpo_id` is nullable for platform events |
 | CMS HAL charging consumer | `charging_start_intents`, `wallet_holds`, `hal_command_records`, `hal_fact_receipts`, `hal_charger_mappings`, `hal_charger_runtime`, `hal_connector_runtime`, and scheduler-only `charging_reconciliation_cursors` |
-| Charger status history (uptime) | `charger_connection_history` (one row per real change of a charger's online, offline or unknown state) and `connector_status_history` (one row per real change of a connector's OCPP status); written by the HAL fact projection in the transaction that advances `hal_charger_runtime` / `hal_connector_runtime`; a repeat of the same status is not stored; rows go with their charger or connector on delete |
+| Charger status history (uptime) | `charger_connection_history` (one row per real change of a charger's online, offline or unknown state) and `connector_status_history` (one row per real change of a connector's OCPP status); written by the HAL fact projection in the transaction that advances `hal_charger_runtime` / `hal_connector_runtime`; a repeat of the same status is not stored, except a connection that took over from one still open (`replaced_open_connection`); rows go with their charger or connector on delete |
 | Disputes | `support_tickets.dispute_reason` plus one of `charging_session_id`, `roaming_booking_id`, `wallet_transaction_id` on a customer ticket; session and booking keys include `(cpo_id, customer_id)`, so only the customer's own item fits; one open (`OPEN`/`IN_PROGRESS`) dispute per item by partial unique index |
 | Office wallet actions | `wallet_adjustments` (one office credit or correction: action, direction, amount, reason category, staff note, optional dispute, staff member); 1:1 with its `wallet_transactions` row, which links back through `wallet_adjustment_id` |
 | Customer inbox | `customer_inbox_messages` (one saved message for one customer: type, fixed title and line, optional resource, `read_at`); tenant-composite key to the customer, removed with the customer; kept with no delete |
@@ -340,6 +340,15 @@ Migration files:
   `charger_working` (only on a Driver's reading with a position and a battery
   level; partial index `ix_cow_unit_telemetry_unit_charger_answer`). The down
   migration drops these columns.
+- Migration `000117` adds `charger_connection_history.replaced_open_connection`
+  (this connection took over from one of the same charger that was still open;
+  false for every earlier row; partial index
+  `ix_charger_connection_history_replaced`) and the table `cpo_alert_settings`,
+  one row per CPO that changed an office alert: on or off and the limits of the
+  charger reconnecting, charger offline, connector fault, failed starts and
+  unanswered dispute alerts, with their ranges in
+  `chk_cpo_alert_settings_limits`. No row means the defaults. The down
+  migration drops both.
 
 ## Migration Behavior
 

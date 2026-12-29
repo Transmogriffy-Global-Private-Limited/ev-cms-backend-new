@@ -684,8 +684,11 @@ type ChargerConnectionHistory struct {
 	ConnectionState      string    `gorm:"type:varchar(16);not null" json:"connection_state"`
 	ConnectionGeneration int64     `gorm:"type:bigint;not null" json:"connection_generation"`
 	ConnectionSequence   int64     `gorm:"type:bigint;not null" json:"connection_sequence"`
-	ObservedAt           time.Time `gorm:"type:timestamptz;not null" json:"observed_at"`
-	RecordedAt           time.Time `gorm:"type:timestamptz;not null" json:"recorded_at"`
+	// ReplacedOpenConnection: this connection took over from one of the same
+	// charger that was still open (migration 000117).
+	ReplacedOpenConnection bool      `gorm:"not null" json:"replaced_open_connection"`
+	ObservedAt             time.Time `gorm:"type:timestamptz;not null" json:"observed_at"`
+	RecordedAt             time.Time `gorm:"type:timestamptz;not null" json:"recorded_at"`
 }
 
 func (ChargerConnectionHistory) TableName() string {

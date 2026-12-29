@@ -1,8 +1,9 @@
 // Package cpoanalytics answers a CPO's own numbers: money, energy, charges,
 // chargers, uptime, customers and vans, and makes the CSV files of the same
-// facts (downloads.go). It only reads, except that a download is logged. Every
-// view checks the analytics.read permission, a download reports.download, and
-// reads one CPO.
+// facts (downloads.go). It only reads, except that a download is logged and
+// the CPO's alert limits are saved (alert_settings.go). Every view checks the
+// analytics.read permission, a download reports.download, the alert limits
+// settings.read and settings.manage, and reads one CPO.
 //
 // Two definitions are shared by all of it (facts.go): money earned is what
 // customers' wallets paid for charges and van bookings, on the day it was

@@ -99,7 +99,7 @@ fact_integrity_violation`; bad bearer is `401`; malformed facts are `400`.
 
 | Fact | Required payload fields | CMS projection rule |
 | --- | --- | --- |
-| `charger.connection.updated` | `cpo_id`, `cms_charger_id`, `charger_ocpp_identity`, `connection_state`, `connection_generation`, `connection_sequence`, `observed_at` | exact mapping validation; update runtime only on higher sequence. |
+| `charger.connection.updated` | `cpo_id`, `cms_charger_id`, `charger_ocpp_identity`, `connection_state`, `connection_generation`, `connection_sequence`, `observed_at` | exact mapping validation; update runtime only on higher sequence. Optional `replaced_open_connection` (boolean, only true on an `ONLINE` fact): the newest connection took over from one still open; saved in `charger_connection_history` for the `CHARGER_SWITCHING` office alert, never used to refuse a charger. |
 | `connector.status.updated` | `cpo_id`, `cms_charger_id`, `cms_connector_id`, `charger_ocpp_identity`, `ocpp_connector_number`, `ocpp_connector_status`, `connector_status_sequence`, `observed_at` | exact connector mapping validation; update only on higher sequence. |
 | `command.updated` | `hal_command_id`, `cms_command_id`, `kind`, `state`, `charger_ocpp_identity`, `ocpp_connector_number`, `delivery_attempts`, `ocpp_result`, `last_error_category`, `occurred_at` | command evidence only, never a session transition. |
 | `transaction.started` | `hal_transaction_id`, `ocpp_transaction_id`, `hal_command_id`, `cms_command_id`, `cms_start_intent_id`, `charger_ocpp_identity`, `ocpp_connector_number`, `id_tag`, `meter_start_wh`, `started_at` | validates intent/command/credential/mapping chain; materializes one `ACTIVE` session. |

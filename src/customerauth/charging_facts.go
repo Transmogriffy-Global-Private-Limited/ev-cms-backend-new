@@ -214,11 +214,18 @@ func (service *Service) applyConnectionFact(tx *gorm.DB, p models.JSONB) error {
 	if !ok || identity == "" {
 		return invalidFact()
 	}
+	// Sent only by a HAL that lets the newest connection win.
+	replaced := false
+	if value, sent := p["replaced_open_connection"]; sent {
+		if replaced, ok = value.(bool); !ok || (replaced && state != "ONLINE") {
+			return invalidFact()
+		}
+	}
 	var chargerRecord models.Charger
 	if tx.First(&chargerRecord, "id = ? AND cpo_id = ? AND ocpp_identity = ?", charger, cpo, identity).Error != nil {
 		return invalidFact()
 	}
-	history := models.ChargerConnectionHistory{CPOID: cpo, ChargerID: charger, ConnectionState: state, ConnectionGeneration: generation, ConnectionSequence: sequence, ObservedAt: observed, RecordedAt: service.now()}
+	history := models.ChargerConnectionHistory{CPOID: cpo, ChargerID: charger, ConnectionState: state, ConnectionGeneration: generation, ConnectionSequence: sequence, ReplacedOpenConnection: replaced, ObservedAt: observed, RecordedAt: service.now()}
 	var row models.HALChargerRuntime
 	err = tx.First(&row, "cms_charger_id = ?", charger).Error
 	if err == gorm.ErrRecordNotFound {
@@ -240,7 +247,9 @@ func (service *Service) applyConnectionFact(tx *gorm.DB, p models.JSONB) error {
 	if err := tx.Model(&row).Updates(map[string]any{"connection_state": state, "connection_generation": generation, "connection_sequence": sequence, "observed_at": observed, "updated_at": service.now()}).Error; err != nil {
 		return err
 	}
-	if previous == state {
+	// A replacement is kept even when the end of the older connection was not
+	// reported in between.
+	if previous == state && !replaced {
 		return nil
 	}
 	return recordStatusHistory(tx, &history)

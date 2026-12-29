@@ -3210,6 +3210,29 @@ Errors include the shared authentication and forbidden responses,
 `400 invalid_wallet_min_balance`, `400 invalid_wallet_buffer_min_balance`, or
 `500 internal_error`.
 
+`GET` and `PUT /api/v1/cpo/alert-settings` (`settings.read`, `settings.manage`)
+hold the CPO's limits for the five office alerts it may change or turn off.
+The alerts are shown in `needs_attention` of `GET /api/v1/cpo/analytics/overview`.
+
+| Field | Alert kind | Default | Range |
+|---|---|---|---|
+| `charger_switching.count`, `.within_minutes` | `CHARGER_SWITCHING` | 3 in 10 minutes | 2 to 20, 5 to 60 |
+| `charger_offline.after_minutes` | `CHARGER_OFFLINE` | 15 | 5 to 240 |
+| `connector_fault.after_minutes` | `CONNECTOR_FAULTED` | 15 | 5 to 240 |
+| `failed_starts.count`, `.within_hours` | `REPEATED_FAILED_STARTS` | 3 in 24 hours | 2 to 20, 1 to 72 |
+| `dispute_waiting.after_hours` | `DISPUTE_WAITING` | 24 | 1 to 168 |
+
+Each has `enabled`. `PUT` replaces all five and needs every field (`400
+invalid_alert_settings` names the one that is missing or out of range). Both
+answer `settings`, `defaults` and `updated_at` (null while never changed). A
+change is in the activity log as `CPO_ALERT_SETTINGS_UPDATED`. The billing,
+invoice, wallet and power rating alerts can't be changed, because hiding them
+could hide a money problem.
+
+A limit only decides when the office is shown an alert. It never blocks, delays
+or refuses a charger: one on a poor network may reconnect as often as it needs
+(owner, 2026-12-29).
+
 `GET /api/v1/cpo/settings/invoice-logo` streams the authenticated CPO's stored
 logo inline. It accepts no path or CPO parameter and responds with byte-range
 support, a detected image content type, and `X-Content-Type-Options: nosniff`.
@@ -4366,7 +4389,7 @@ the final absent-score segment. `created_at` uses the legacy `before` pair;
 CoW is a CMS-only module (migrations `000080` to `000093`, `000096`, `000100` and `000102` to `000106`). It is off by
 default for every CPO and is switched on by Platform. The detail of every
 operation is in its CoW contract and in the canonical OpenAPI; this section
-only maps the surface. The canonical OpenAPI has 431 operations in total.
+only maps the surface. The canonical OpenAPI has 433 operations in total.
 
 | Plane | Operations | Contracts |
 |---|---|---|

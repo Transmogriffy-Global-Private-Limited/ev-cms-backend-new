@@ -260,6 +260,7 @@ var catalog = map[string]action{
 	}},
 
 	// Settings and reports.
+	"CPO_ALERT_SETTINGS_UPDATED":          {AreaSettings, "", "", func(row facts) string { return row.alertChange() }},
 	"CPO_SETTINGS_UPDATED":                {AreaSettings, "", "", func(row facts) string { return row.settingsChange() }},
 	"CPO_INTEGRATION_CREDENTIALS_SET":     {AreaSettings, "", "", func(row facts) string { return "saved the " + title(row.text("provider")) + " keys" }},
 	"CPO_INTEGRATION_CREDENTIALS_REMOVED": {AreaSettings, "", "", func(row facts) string { return "removed the " + title(row.text("provider")) + " keys" }},

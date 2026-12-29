@@ -106,6 +106,11 @@ func TestCPOAnalyticsRoutesWithPostgreSQL(t *testing.T) {
 	router := gin.New()
 	RegisterCPORoutes(router.Group("/api/v1/cpo/analytics"), authService, f.service)
 	RegisterReportRoutes(router.Group("/api/v1/cpo/reports"), authService, f.service)
+	RegisterAlertSettingsRoutes(router.Group("/api/v1/cpo/alert-settings"), authService, f.service)
+	noSettingsStaff := f.staff(constants.CPORoleOwner)
+	f.deny(noSettingsStaff, cpopermissions.SettingsRead)
+	f.deny(noSettingsStaff, cpopermissions.SettingsManage)
+	checkAlertRoutes(t, router, cpoRow.AppID, otherCPORow.AppID, ownerToken, issueToken(noSettingsStaff))
 
 	call := func(path, appID, bearer string) (int, map[string]any) {
 		req := httptest.NewRequest(http.MethodGet, path, nil)
