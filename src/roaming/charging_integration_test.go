@@ -57,6 +57,10 @@ func (f *fixture) chargingService(van testVan) (*Service, *clock, *fakeHAL) {
 			kind := "START"
 			if strings.HasSuffix(request.URL.Path, "/stop") {
 				kind = "STOP"
+				if reason, _ := body["requested_stop_reason"].(string); strings.TrimSpace(reason) == "" {
+					writer.WriteHeader(http.StatusUnprocessableEntity) // the real HAL refuses a stop without a reason
+					return
+				}
 				hal.mu.Lock()
 				hal.stops = append(hal.stops, body)
 				hal.mu.Unlock()
@@ -395,7 +399,7 @@ func TestBookingDriverStopCustomerStopAndStowTimeoutPostgres(t *testing.T) {
 	if err := f.customers.StopCharging(bg, customer.principal, session2, customerauth.ChargingStopRequest{}, uuid.NewString()); err != nil {
 		t.Fatal(err)
 	}
-	if hal.lastStop()["requested_stop_initiator"] != "CUSTOMER" {
+	if stop := hal.lastStop(); stop["requested_stop_initiator"] != "CUSTOMER" || stop["requested_stop_reason"] != "stopped_by_customer" {
 		t.Fatalf("customer stop = %v", hal.lastStop())
 	}
 	// A Driver stop after the customer's keeps the customer's (first stop counts).

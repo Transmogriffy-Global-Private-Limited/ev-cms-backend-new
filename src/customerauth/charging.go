@@ -1223,7 +1223,28 @@ func (service *Service) StopCharging(ctx context.Context, principal Principal, s
 	if err := service.database.WithContext(ctx).First(&session, "id = ? AND cpo_id = ? AND customer_id = ?", sessionID, principal.CPOID, principal.CustomerID).Error; err != nil {
 		return customerNetworkNotFound(err, "charging session")
 	}
-	return service.stopSession(ctx, session, stopRequester{initiator: "CUSTOMER", reason: strings.TrimSpace(request.Reason), actor: "APP"}, correlation)
+	return service.stopSession(ctx, session, stopRequester{initiator: "CUSTOMER", reason: customerStopReason(request.Reason), actor: "APP"}, correlation)
+}
+
+const (
+	// defaultCustomerStopReason is sent when the app gives no reason.
+	defaultCustomerStopReason = "stopped_by_customer"
+	// maxStopReasonRunes is the size of charging_sessions.requested_stop_reason.
+	maxStopReasonRunes = 100
+)
+
+// customerStopReason makes the customer's optional reason safe to send: HAL
+// refuses a stop without a reason, and repeats the reason in the completion,
+// where a longer one would not fit and would hold up the bill.
+func customerStopReason(reason string) string {
+	reason = strings.TrimSpace(reason)
+	if runes := []rune(reason); len(runes) > maxStopReasonRunes {
+		reason = strings.TrimSpace(string(runes[:maxStopReasonRunes]))
+	}
+	if reason == "" {
+		return defaultCustomerStopReason
+	}
+	return reason
 }
 
 // stopRequester is who asks HAL to stop a session: the customer (CUSTOMER)

@@ -127,6 +127,9 @@ func newSettlementHarness(t *testing.T) *settlementHarness {
 			}
 			stops.mu.Lock()
 			status, state := stops.stopStatus, stops.stopState
+			if status == 0 && strings.TrimSpace(stop.RequestedStopReason) == "" {
+				status = http.StatusUnprocessableEntity // the real HAL refuses a stop without a reason
+			}
 			if status == 0 {
 				stops.requests = append(stops.requests, stop)
 				stops.commands[stop.CMSCommandID] = fakeHALCommand{halCommandID: uuid.New(), state: state}

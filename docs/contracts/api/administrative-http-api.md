@@ -4144,6 +4144,11 @@ is not a business reason. A spontaneous charger stop may contain only
 `ocpp_reason: Local`. Existing `stop_reason` remains a legacy compatibility
 projection and must not be used to manufacture missing canonical provenance.
 
+The customer's stop (`POST /api/v1/app/charging-sessions/{session_id}/stop`)
+takes an optional `reason`. HAL needs one on every stop, so without it (missing
+or blank) CMS sends and records `stopped_by_customer`. A longer reason is kept
+to its first 100 characters. The reason never decides whether the charge stops.
+
 ### 12.4.3 Closing a stuck charging session (ADR 0018 rules 21 and 22)
 
 A session whose charger stops talking is closed by CMS so the customer's

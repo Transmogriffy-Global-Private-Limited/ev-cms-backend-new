@@ -10698,7 +10698,7 @@ paths:
       tags: [App Charging]
       operationId: stopCustomerCharging
       summary: Persist and request a customer stop
-      description: "202 only records a durable CMS/HAL stop command request. A charger-originated HAL transaction.completed fact establishes completion and settlement."
+      description: "202 only records a durable CMS/HAL stop command request. A charger-originated HAL transaction.completed fact establishes completion and settlement. The body is required but `reason` is optional: send `{}` to stop without one."
       security: [{BearerAuth: []}]
       parameters:
         - {$ref: "#/components/parameters/CPOAppIDHeader"}
@@ -16891,7 +16891,7 @@ components:
       type: object
       additionalProperties: false
       properties:
-        reason: {type: string, maxLength: 200}
+        reason: {type: string, maxLength: 200, description: "Optional. Without one (missing or blank) CMS records `stopped_by_customer`. CMS keeps the first 100 characters."}
 
     ChargingSessionResponse:
       type: object
