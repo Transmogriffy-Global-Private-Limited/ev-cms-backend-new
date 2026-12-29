@@ -1,6 +1,6 @@
 # WI-20261229 Newest charger connection and configurable office alerts
 
-- Status: In progress. Owner: Anubhab (built by a Claude thread). Started 2026-12-29.
+- Status: Done, live on VPS2 since 2026-12-29 (checked there with a played charger). Owner: Anubhab (built by a Claude thread). Started 2026-12-29.
 - Development-plan reference: CPO network, CPO analytics.
 - Outcome: (1) the HAL lets a charger's newest connection replace the older one and marks it on the connection fact; (2) the office is told when a charger keeps doing so; (3) a CPO can change or turn off five office alerts.
 - Owner decisions (2026-12-29): the limits only raise alerts; there is no rate-based lockout, because that would lock out a charger on a poor network. Defaults: 3 reconnects in 10 minutes; the older alerts keep their limits. Billing, invoice, wallet and power rating alerts can't be turned off.

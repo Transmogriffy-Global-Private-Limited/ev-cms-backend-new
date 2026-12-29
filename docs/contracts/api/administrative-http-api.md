@@ -2681,7 +2681,10 @@ Rules:
   independent, unassigned charger;
 - vendor and model are optional, trimmed when supplied, and at most 100
   characters each; serial number is required, trimmed, and at most 100
-  characters;
+  characters. It can only have printable English characters, without spaces or
+  `/`: the charger layer refuses any other serial number, and such a charger
+  could never connect. Create and update return `400 invalid_serial_number`;
+- an edited serial number is sent to the charger layer at once;
 - `max_power_kw` is optional/default zero and cannot be negative;
 - All new charger fields are required.
 - at least one connector is required;

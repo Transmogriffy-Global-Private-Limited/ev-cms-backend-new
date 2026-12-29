@@ -16001,6 +16001,8 @@ components:
           type: string
           minLength: 1
           maxLength: 100
+          pattern: '^[!-.0-~]+$'
+          description: Printable English characters without spaces or `/`, because the charger layer refuses any other serial number. Other values return `400 invalid_serial_number`.
         max_power_kw:
           type: number
           minimum: 0
@@ -16108,6 +16110,8 @@ components:
           type: string
           minLength: 1
           maxLength: 100
+          pattern: '^[!-.0-~]+$'
+          description: Printable English characters without spaces or `/`, because the charger layer refuses any other serial number. Other values return `400 invalid_serial_number`.
         max_power_kw:
           type: number
           minimum: 0

@@ -4821,6 +4821,7 @@ func (service *Service) UpdateCharger(
 
 	cpoID := *principal.CPOID
 	var record models.Charger
+	serialChanged := false
 
 	err = service.database.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
@@ -4861,6 +4862,7 @@ func (service *Service) UpdateCharger(
 			changedFields["model"] = *request.Model
 		}
 		if request.SerialNumber != nil {
+			serialChanged = record.SerialNumber != *request.SerialNumber
 			updates["serial_number"] = *request.SerialNumber
 			record.SerialNumber = *request.SerialNumber
 			changedFields["serial_number"] = *request.SerialNumber
@@ -5103,6 +5105,16 @@ func (service *Service) UpdateCharger(
 			record.Hub = &hub
 		}
 	}
+	if serialChanged && service.halOperations != nil {
+		// The HAL compares the serial in the connection address with this one, so
+		// it must hear about the change. A failed delivery is recorded for the
+		// reconciler.
+		correlationID := uuid.NewString()
+		if requestID, ok := cmsmiddleware.RequestID(ctx); ok {
+			correlationID = requestID
+		}
+		_ = service.halOperations.EnsureChargerMapping(ctx.Request.Context(), record.ID, correlationID)
+	}
 
 	response := service.chargerView(record, principal)
 	if err := service.enrichOneChargerRating(ctx, *principal.CPOID, &response); err != nil {
@@ -5233,6 +5245,20 @@ func normalizeChargerID(value string) string {
 	return strings.ToLower(strings.TrimSpace(value))
 }
 
+const chargerSerialCharactersMessage = "Serial number can only have English letters, numbers and symbols, without spaces or the / sign. A charger with any other serial number can't connect."
+
+// chargerLayerTakesSerial mirrors the HAL's rule for a charger's expected
+// serial. The HAL refuses the whole charger mapping otherwise, so the charger
+// would be saved here and never be able to connect.
+func chargerLayerTakesSerial(serial string) bool {
+	for _, character := range serial {
+		if character < 0x21 || character > 0x7e || character == '/' {
+			return false
+		}
+	}
+	return true
+}
+
 func validateCreateChargerRequest(request CreateChargerRequest) error {
 	if len(request.Vendor) > 100 {
 		return invalid("vendor", "Vendor must not exceed 100 characters.")
@@ -5242,6 +5268,9 @@ func validateCreateChargerRequest(request CreateChargerRequest) error {
 	}
 	if request.SerialNumber == "" || len(request.SerialNumber) > 100 {
 		return invalid("serial_number", "Serial number is required and must not exceed 100 characters.")
+	}
+	if !chargerLayerTakesSerial(request.SerialNumber) {
+		return invalid("serial_number", chargerSerialCharactersMessage)
 	}
 	if request.MaxPowerKW < 0 {
 		return invalid("max_power_kw", "Max power kW must not be negative.")
@@ -5291,6 +5320,9 @@ func validateUpdateChargerRequest(request UpdateChargerRequest) error {
 	}
 	if request.SerialNumber != nil && (*request.SerialNumber == "" || len(*request.SerialNumber) > 100) {
 		return invalid("serial_number", "Serial number must not exceed 100 characters.")
+	}
+	if request.SerialNumber != nil && !chargerLayerTakesSerial(*request.SerialNumber) {
+		return invalid("serial_number", chargerSerialCharactersMessage)
 	}
 	if request.MaxPowerKW != nil && *request.MaxPowerKW < 0 {
 		return invalid("max_power_kw", "Max power kW must not be negative.")
