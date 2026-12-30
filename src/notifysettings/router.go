@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/auth"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cpopermissions"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/customerauth"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/driverauth"
 	cmsmiddleware "github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/middleware"
@@ -82,4 +83,56 @@ func writeError(ctx *gin.Context, err error) {
 	}
 	cmsmiddleware.LogHandledError(ctx, "notification_settings", known.Code, known.Status, err)
 	ctx.JSON(known.Status, gin.H{"error": gin.H{"code": known.Code, "message": known.Message}})
+}
+
+type ruleRequest struct {
+	MaySwitchOff *bool `json:"may_switch_off"`
+}
+
+// RegisterCPORoutes mounts the 2 CPO notification-rules routes on group
+// (normally /api/v1/cpo), guarded by settings.read / settings.manage.
+func RegisterCPORoutes(group *gin.RouterGroup, authService *auth.Service, service *Service) {
+	if group == nil || authService == nil || service == nil {
+		return
+	}
+	group.Use(cmsmiddleware.NoStore, authService.Authenticate(), auth.RequireCPOAppID())
+
+	read := group.Group("", auth.RequireCPOPermission(service.database, cpopermissions.SettingsRead))
+	manage := group.Group("", auth.RequireCPOPermission(service.database, cpopermissions.SettingsManage))
+
+	read.GET("/notification-rules", func(ctx *gin.Context) {
+		principal, ok := auth.CurrentPrincipal(ctx)
+		if !ok {
+			writeError(ctx, &auth.APIError{Status: http.StatusForbidden, Code: "forbidden", Message: "Access denied."})
+			return
+		}
+		view, err := service.Rules(ctx.Request.Context(), principal)
+		if err != nil {
+			writeError(ctx, err)
+			return
+		}
+		ctx.JSON(http.StatusOK, view)
+	})
+
+	manage.PUT("/notification-rules/:topic", func(ctx *gin.Context) {
+		principal, ok := auth.CurrentPrincipal(ctx)
+		if !ok {
+			writeError(ctx, &auth.APIError{Status: http.StatusForbidden, Code: "forbidden", Message: "Access denied."})
+			return
+		}
+		var req ruleRequest
+		if !decodeJSON(ctx, &req) {
+			return
+		}
+		if req.MaySwitchOff == nil {
+			writeError(ctx, &auth.APIError{Status: http.StatusBadRequest, Code: "invalid_request", Message: "may_switch_off is required."})
+			return
+		}
+		view, err := service.SetRule(ctx.Request.Context(), principal, notify.Topic(ctx.Param("topic")), *req.MaySwitchOff)
+		if err != nil {
+			writeError(ctx, err)
+			return
+		}
+		ctx.JSON(http.StatusOK, view)
+	})
 }

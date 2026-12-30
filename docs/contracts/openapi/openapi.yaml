@@ -12190,6 +12190,504 @@ paths:
           content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
         "500": {$ref: "#/components/responses/InternalError"}
 
+  /api/v1/cpo/notification-rules:
+    get:
+      tags: [CPO Operations - Account & Notifications]
+      summary: List CPO customer notification rules
+      description: Returns the CPO's notification rules for customer-facing topics. Requires `settings.read`.
+      operationId: listCPONotificationRules
+      security: [{bearerAuth: []}]
+      responses:
+        "200":
+          description: Notification rules list.
+          content: {application/json: {schema: {$ref: "#/components/schemas/CPONotificationRulesView"}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/cpo/notification-rules/{topic}:
+    put:
+      tags: [CPO Operations - Account & Notifications]
+      summary: Update a CPO customer notification rule
+      description: Updates whether customers may switch off a notification topic. Requires `settings.manage`.
+      operationId: updateCPONotificationRule
+      security: [{bearerAuth: []}]
+      parameters:
+        - name: topic
+          in: path
+          required: true
+          schema: {type: string}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [may_switch_off]
+              properties:
+                may_switch_off: {type: boolean}
+      responses:
+        "200":
+          description: Updated notification rules list.
+          content: {application/json: {schema: {$ref: "#/components/schemas/CPONotificationRulesView"}}}
+        "400":
+          description: "`invalid_request` or `invalid_topic`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/cpo/office-messages:
+    get:
+      tags: [CPO Operations - Account & Notifications]
+      summary: List CPO office bell messages
+      description: Lists office-facing notification messages for the signed-in CPO staff member, filtered by their topic permissions.
+      operationId: listCPOOfficeMessages
+      security: [{bearerAuth: []}]
+      parameters:
+        - name: topic
+          in: query
+          required: false
+          schema: {type: string}
+        - name: before
+          in: query
+          required: false
+          schema: {type: string, format: date-time}
+        - name: before_id
+          in: query
+          required: false
+          schema: {type: string, format: uuid}
+      responses:
+        "200":
+          description: Office messages page.
+          content: {application/json: {schema: {$ref: "#/components/schemas/CPOOfficeMessagesPage"}}}
+        "400":
+          description: "`invalid_request` or `invalid_topic`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/cpo/office-messages/{message_id}/read:
+    post:
+      tags: [CPO Operations - Account & Notifications]
+      summary: Mark an office message as read
+      description: Marks a single office message as read for the signed-in CPO staff member.
+      operationId: markCPOOfficeMessageRead
+      security: [{bearerAuth: []}]
+      parameters:
+        - name: message_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "200":
+          description: Updated office message.
+          content: {application/json: {schema: {$ref: "#/components/schemas/CPOOfficeMessage"}}}
+        "400":
+          description: "`invalid_request`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404":
+          description: "`message_not_found`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/cpo/office-messages/read-all:
+    post:
+      tags: [CPO Operations - Account & Notifications]
+      summary: Mark all office messages as read
+      description: Marks all readable office messages as read for the signed-in CPO staff member.
+      operationId: markAllCPOOfficeMessagesRead
+      security: [{bearerAuth: []}]
+      responses:
+        "200":
+          description: Read-all result.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [unread_count]
+                properties:
+                  unread_count: {type: integer}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/cpo/notification-choices:
+    get:
+      tags: [CPO Operations - Account & Notifications]
+      summary: List CPO staff notification choices
+      description: Returns email and pop-up notification choices for the signed-in CPO staff member.
+      operationId: listCPONotificationChoices
+      security: [{bearerAuth: []}]
+      responses:
+        "200":
+          description: Notification choices.
+          content: {application/json: {schema: {$ref: "#/components/schemas/CPONotificationChoicesView"}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/cpo/notification-choices/{topic}:
+    put:
+      tags: [CPO Operations - Account & Notifications]
+      summary: Update a CPO staff notification choice
+      description: Updates email and pop-up preferences for an office notification topic.
+      operationId: updateCPONotificationChoice
+      security: [{bearerAuth: []}]
+      parameters:
+        - name: topic
+          in: path
+          required: true
+          schema: {type: string}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [email]
+              properties:
+                email: {type: boolean}
+                popup: {type: boolean, nullable: true}
+      responses:
+        "200":
+          description: Updated notification choices.
+          content: {application/json: {schema: {$ref: "#/components/schemas/CPONotificationChoicesView"}}}
+        "400":
+          description: "`invalid_request` or `invalid_topic`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/cpo/customer-news:
+    get:
+      tags: [CPO Operations - Account & Notifications]
+      summary: List customer news broadcasts
+      description: Lists customer news broadcasts for the CPO. Requires `customer_news.send`.
+      operationId: listCPOCustomerNews
+      security: [{bearerAuth: []}]
+      parameters:
+        - name: before
+          in: query
+          required: false
+          schema: {type: string, format: date-time}
+        - name: before_id
+          in: query
+          required: false
+          schema: {type: string, format: uuid}
+      responses:
+        "200":
+          description: Customer news page.
+          content: {application/json: {schema: {$ref: "#/components/schemas/CPOCustomerNewsPage"}}}
+        "400":
+          description: "`invalid_request`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "500": {$ref: "#/components/responses/InternalError"}
+    post:
+      tags: [CPO Operations - Account & Notifications]
+      summary: Create a customer news broadcast
+      description: Creates or schedules a customer news broadcast. Requires `customer_news.send`.
+      operationId: createCPOCustomerNews
+      security: [{bearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CPOCustomerNewsRequest"}
+      responses:
+        "201":
+          description: Created customer news broadcast.
+          content: {application/json: {schema: {$ref: "#/components/schemas/CPOCustomerNewsView"}}}
+        "400":
+          description: "`invalid_request`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/cpo/customer-news/count:
+    post:
+      tags: [CPO Operations - Account & Notifications]
+      summary: Count customers for a news broadcast
+      description: Counts how many customers would receive a news broadcast. Requires `customer_news.send`.
+      operationId: countCPOCustomerNewsRecipients
+      security: [{bearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                all_customers: {type: boolean}
+                user_group_ids:
+                  type: array
+                  items: {type: string, format: uuid}
+      responses:
+        "200":
+          description: Recipient count.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [count]
+                properties:
+                  count: {type: integer}
+        "400":
+          description: "`invalid_request`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/cpo/customer-news/{news_id}:
+    get:
+      tags: [CPO Operations - Account & Notifications]
+      summary: Get a customer news broadcast
+      description: Returns a single customer news broadcast. Requires `customer_news.send`.
+      operationId: getCPOCustomerNews
+      security: [{bearerAuth: []}]
+      parameters:
+        - name: news_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "200":
+          description: Customer news broadcast.
+          content: {application/json: {schema: {$ref: "#/components/schemas/CPOCustomerNewsView"}}}
+        "400":
+          description: "`invalid_request`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404":
+          description: "`news_not_found`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+    put:
+      tags: [CPO Operations - Account & Notifications]
+      summary: Update a scheduled customer news broadcast
+      description: Updates a scheduled customer news broadcast before it is sent. Requires `customer_news.send`.
+      operationId: updateCPOCustomerNews
+      security: [{bearerAuth: []}]
+      parameters:
+        - name: news_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CPOCustomerNewsRequest"}
+      responses:
+        "200":
+          description: Updated customer news broadcast.
+          content: {application/json: {schema: {$ref: "#/components/schemas/CPOCustomerNewsView"}}}
+        "400":
+          description: "`invalid_request`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404":
+          description: "`news_not_found`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "409":
+          description: "`news_already_sent` or `news_already_cancelled`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/cpo/customer-news/{news_id}/cancel:
+    post:
+      tags: [CPO Operations - Account & Notifications]
+      summary: Cancel a scheduled customer news broadcast
+      description: Cancels a scheduled customer news broadcast. Requires `customer_news.send`.
+      operationId: cancelCPOCustomerNews
+      security: [{bearerAuth: []}]
+      parameters:
+        - name: news_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "200":
+          description: Cancelled customer news broadcast.
+          content: {application/json: {schema: {$ref: "#/components/schemas/CPOCustomerNewsView"}}}
+        "400":
+          description: "`invalid_request`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404":
+          description: "`news_not_found`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "409":
+          description: "`news_already_sent` or `news_already_cancelled`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/cpo/mailbox:
+    get:
+      tags: [CPO Operations - Account & Notifications]
+      summary: Get CPO custom mailbox settings
+      description: Returns the CPO's custom SMTP mailbox settings (never the password). Requires `settings.read`.
+      operationId: getCPOMailbox
+      security: [{bearerAuth: []}]
+      responses:
+        "200":
+          description: Mailbox settings.
+          content: {application/json: {schema: {$ref: "#/components/schemas/CPOMailboxView"}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "500": {$ref: "#/components/responses/InternalError"}
+    put:
+      tags: [CPO Operations - Account & Notifications]
+      summary: Save CPO custom mailbox settings
+      description: Saves and tests the CPO's custom SMTP mailbox settings. Requires `settings.manage`.
+      operationId: putCPOMailbox
+      security: [{bearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CPOMailboxPutRequest"}
+      responses:
+        "200":
+          description: Saved mailbox settings.
+          content: {application/json: {schema: {$ref: "#/components/schemas/CPOMailboxView"}}}
+        "400":
+          description: "`invalid_request`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "500": {$ref: "#/components/responses/InternalError"}
+    delete:
+      tags: [CPO Operations - Account & Notifications]
+      summary: Delete CPO custom mailbox settings
+      description: Removes the CPO's custom SMTP mailbox settings and falls back to platform mail. Requires `settings.manage`.
+      operationId: deleteCPOMailbox
+      security: [{bearerAuth: []}]
+      responses:
+        "204":
+          description: Mailbox deleted.
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/cpo/mailbox/test:
+    post:
+      tags: [CPO Operations - Account & Notifications]
+      summary: Test CPO custom mailbox settings
+      description: Re-tests the saved CPO custom SMTP mailbox settings. Requires `settings.manage`.
+      operationId: testCPOMailbox
+      security: [{bearerAuth: []}]
+      responses:
+        "200":
+          description: Mailbox test result.
+          content: {application/json: {schema: {$ref: "#/components/schemas/CPOMailboxView"}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404":
+          description: "`mailbox_not_configured`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/cpo/browser-popups/key:
+    get:
+      tags: [CPO Operations - Account & Notifications]
+      summary: Get browser push public key
+      description: Returns the VAPID public key for browser push notifications.
+      operationId: getCPOBrowserPopupKey
+      security: [{bearerAuth: []}]
+      responses:
+        "200":
+          description: VAPID public key.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [public_key]
+                properties:
+                  public_key: {type: string}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/cpo/browser-popups/subscribe:
+    post:
+      tags: [CPO Operations - Account & Notifications]
+      summary: Subscribe browser for push pop-ups
+      description: Registers a browser push subscription for the signed-in CPO staff member.
+      operationId: subscribeCPOBrowserPopups
+      security: [{bearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [endpoint, keys]
+              properties:
+                endpoint: {type: string}
+                expirationTime: {nullable: true}
+                keys:
+                  type: object
+                  additionalProperties: false
+                  required: [p256dh, auth]
+                  properties:
+                    p256dh: {type: string}
+                    auth: {type: string}
+      responses:
+        "204":
+          description: Subscribed.
+        "400":
+          description: "`invalid_request`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api/v1/cpo/browser-popups/unsubscribe:
+    post:
+      tags: [CPO Operations - Account & Notifications]
+      summary: Unsubscribe browser from push pop-ups
+      description: Removes a browser push subscription for the signed-in CPO staff member.
+      operationId: unsubscribeCPOBrowserPopups
+      security: [{bearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [endpoint]
+              properties:
+                endpoint: {type: string}
+      responses:
+        "204":
+          description: Unsubscribed.
+        "400":
+          description: "`invalid_request`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "500": {$ref: "#/components/responses/InternalError"}
+
 components:
   headers:
     RequestID:
@@ -20443,6 +20941,135 @@ components:
               changed_by_user_id: {type: string, format: uuid}
               changed_at: {type: string, format: date-time}
         next_cursor: {type: string, nullable: true}
+
+    CPONotificationRulesView:
+      type: object
+      additionalProperties: false
+      required: [rules]
+      properties:
+        rules:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [topic, may_switch_off]
+            properties:
+              topic: {type: string}
+              may_switch_off: {type: boolean}
+
+    CPOOfficeMessage:
+      type: object
+      additionalProperties: false
+      required: [id, topic, title, body, created_at]
+      properties:
+        id: {type: string, format: uuid}
+        topic: {type: string}
+        title: {type: string}
+        body: {type: string}
+        link_path: {type: string, nullable: true}
+        read_at: {type: string, format: date-time, nullable: true}
+        created_at: {type: string, format: date-time}
+
+    CPOOfficeMessagesPage:
+      type: object
+      additionalProperties: false
+      required: [items, unread_count]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/CPOOfficeMessage"}
+        unread_count: {type: integer}
+        next_before: {type: string, format: date-time, nullable: true}
+        next_before_id: {type: string, format: uuid, nullable: true}
+
+    CPONotificationChoicesView:
+      type: object
+      additionalProperties: false
+      required: [choices]
+      properties:
+        choices:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [topic, email]
+            properties:
+              topic: {type: string}
+              email: {type: boolean}
+              popup: {type: boolean, nullable: true}
+
+    CPOCustomerNewsRequest:
+      type: object
+      additionalProperties: false
+      required: [title, body, all_customers]
+      properties:
+        title: {type: string}
+        body: {type: string}
+        all_customers: {type: boolean}
+        user_group_ids:
+          type: array
+          items: {type: string, format: uuid}
+        scheduled_for: {type: string, format: date-time, nullable: true}
+
+    CPOCustomerNewsView:
+      type: object
+      additionalProperties: false
+      required: [id, title, body, all_customers, status, recipient_count, created_at, updated_at]
+      properties:
+        id: {type: string, format: uuid}
+        title: {type: string}
+        body: {type: string}
+        all_customers: {type: boolean}
+        user_group_ids:
+          type: array
+          items: {type: string, format: uuid}
+        status: {type: string}
+        recipient_count: {type: integer}
+        scheduled_for: {type: string, format: date-time, nullable: true}
+        sent_at: {type: string, format: date-time, nullable: true}
+        cancelled_at: {type: string, format: date-time, nullable: true}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+
+    CPOCustomerNewsPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/CPOCustomerNewsView"}
+        next_before: {type: string, format: date-time, nullable: true}
+        next_before_id: {type: string, format: uuid, nullable: true}
+
+    CPOMailboxPutRequest:
+      type: object
+      additionalProperties: false
+      required: [host, port, username, from_address]
+      properties:
+        host: {type: string}
+        port: {type: integer}
+        username: {type: string}
+        password: {type: string}
+        from_address: {type: string}
+        from_name: {type: string}
+        use_tls: {type: boolean}
+
+    CPOMailboxView:
+      type: object
+      additionalProperties: false
+      required: [configured]
+      properties:
+        configured: {type: boolean}
+        host: {type: string}
+        port: {type: integer}
+        username: {type: string}
+        from_address: {type: string}
+        from_name: {type: string}
+        use_tls: {type: boolean}
+        last_tested_at: {type: string, format: date-time, nullable: true}
+        last_test_ok: {type: boolean, nullable: true}
+        last_test_error: {type: string, nullable: true}
 
     CPOAnalyticsPeriod:
       type: object

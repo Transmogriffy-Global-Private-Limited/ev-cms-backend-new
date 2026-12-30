@@ -219,7 +219,8 @@ func run() error {
 	}
 	notifier := notify.New(operationalEvents).WithInbox(inboxWriter).WithOffice(officeService)
 	go officeService.Run(ctx, platformService, officeInstanceKey)
-	go broadcast.NewService(gormDB, notifier, officeService).Run(ctx, platformService, newsInstanceKey)
+	broadcastService := broadcast.NewService(gormDB, notifier, officeService)
+	go broadcastService.Run(ctx, platformService, newsInstanceKey)
 	customerAuthService.WithHALOperations(halOperations, liveOperations, cfg.HAL).WithOperationalEvents(operationalEvents).WithInvoices(invoiceService).WithNotifier(notifier)
 	integrationService := integrations.NewService(gormDB, credentialSecretBox)
 	customerAuthService.WithRazorpayCredentialResolver(func(
@@ -350,7 +351,9 @@ func run() error {
 	customerBlockService := customerblock.NewService(gormDB).WithNotifier(notifier)
 	routes.RegisterCPOCustomerAccountRoutes(httpRouter, authService, walletAdjustService, customerBlockService)
 	routes.RegisterCPOAnalyticsRoutes(httpRouter, authService, cpoanalytics.NewService(gormDB))
-	routes.RegisterNotificationRoutes(httpRouter, customerAuthService, driverAuthService, inbox.NewService(gormDB), notifysettings.NewService(gormDB, operationalEvents))
+	notifySettingsService := notifysettings.NewService(gormDB, operationalEvents)
+	routes.RegisterNotificationRoutes(httpRouter, customerAuthService, driverAuthService, inbox.NewService(gormDB), notifySettingsService)
+	routes.RegisterCPONotificationCenterRoutes(httpRouter, authService, notifySettingsService, officeService, broadcastService, mailboxService, webPushService)
 	dutyService := driverduty.NewService(gormDB).WithNotifier(notifier)
 	if len(cfg.DriverDocuments.Key) > 0 {
 		documentStore, err := driverdocs.NewDocumentStore(cfg.DriverDocuments.StorageRoot, cfg.DriverDocuments.KeyID, cfg.DriverDocuments.Key)

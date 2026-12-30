@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/inbox"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/notifysettings"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/office"
 	"io"
 	"net/http"
 	"time"
@@ -12,12 +13,14 @@ import (
 	apidocs "github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/docs/contracts/openapi"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/activity"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/auth"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/broadcast"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/chargingtrace"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cowboard"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cowfleet"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cowpricing"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cpo"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cpoanalytics"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cpomailbox"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/customerauth"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/customerblock"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/driverauth"
@@ -31,6 +34,7 @@ import (
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/superadmin"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/support"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/walletadjust"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/webpush"
 	"github.com/gin-gonic/gin"
 )
 
@@ -287,4 +291,23 @@ func RegisterCPOActivityRoutes(router *gin.Engine, authService *auth.Service, se
 		return
 	}
 	activity.RegisterCPORoutes(router.Group("/api/v1/cpo"), authService, service)
+}
+
+func RegisterCPONotificationCenterRoutes(
+	router *gin.Engine,
+	authService *auth.Service,
+	rules *notifysettings.Service,
+	officeService *office.Service,
+	broadcastService *broadcast.Service,
+	mailboxService *cpomailbox.Service,
+	webPushService *webpush.Service,
+) {
+	if router == nil || authService == nil {
+		return
+	}
+	notifysettings.RegisterCPORoutes(router.Group("/api/v1/cpo"), authService, rules)
+	office.RegisterCPORoutes(router.Group("/api/v1/cpo"), authService, officeService)
+	broadcast.RegisterCPORoutes(router.Group("/api/v1/cpo"), authService, broadcastService)
+	cpomailbox.RegisterCPORoutes(router.Group("/api/v1/cpo"), authService, mailboxService)
+	webpush.RegisterCPORoutes(router.Group("/api/v1/cpo"), authService, webPushService)
 }

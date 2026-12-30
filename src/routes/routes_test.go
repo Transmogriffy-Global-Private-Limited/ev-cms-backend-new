@@ -264,6 +264,26 @@ func TestCredentialRoutesAreRegisteredAndProtected(t *testing.T) {
 		{http.MethodGet, "/api/v1/cpo/charging-sessions/00000000-0000-0000-0000-000000000001/credit-notes/00000000-0000-0000-0000-000000000002"},
 		{http.MethodGet, "/api/v1/cpo/cow/roaming/bookings/00000000-0000-0000-0000-000000000001/debit-notes/00000000-0000-0000-0000-000000000002"},
 		{http.MethodGet, "/api/v1/cpo/cow/roaming/bookings/00000000-0000-0000-0000-000000000001/credit-notes/00000000-0000-0000-0000-000000000002"},
+		{http.MethodGet, "/api/v1/cpo/notification-rules"},
+		{http.MethodPut, "/api/v1/cpo/notification-rules/charging_started"},
+		{http.MethodGet, "/api/v1/cpo/office-messages"},
+		{http.MethodPost, "/api/v1/cpo/office-messages/00000000-0000-0000-0000-000000000001/read"},
+		{http.MethodPost, "/api/v1/cpo/office-messages/read-all"},
+		{http.MethodGet, "/api/v1/cpo/notification-choices"},
+		{http.MethodPut, "/api/v1/cpo/notification-choices/daily_summary"},
+		{http.MethodGet, "/api/v1/cpo/customer-news"},
+		{http.MethodPost, "/api/v1/cpo/customer-news"},
+		{http.MethodPost, "/api/v1/cpo/customer-news/count"},
+		{http.MethodGet, "/api/v1/cpo/customer-news/00000000-0000-0000-0000-000000000001"},
+		{http.MethodPut, "/api/v1/cpo/customer-news/00000000-0000-0000-0000-000000000001"},
+		{http.MethodPost, "/api/v1/cpo/customer-news/00000000-0000-0000-0000-000000000001/cancel"},
+		{http.MethodGet, "/api/v1/cpo/mailbox"},
+		{http.MethodPut, "/api/v1/cpo/mailbox"},
+		{http.MethodPost, "/api/v1/cpo/mailbox/test"},
+		{http.MethodDelete, "/api/v1/cpo/mailbox"},
+		{http.MethodGet, "/api/v1/cpo/browser-popups/key"},
+		{http.MethodPost, "/api/v1/cpo/browser-popups/subscribe"},
+		{http.MethodPost, "/api/v1/cpo/browser-popups/unsubscribe"},
 		{http.MethodGet, "/api/v1/app/me"},
 		{http.MethodPatch, "/api/v1/app/profile"},
 		{http.MethodPost, "/api/v1/app/vehicles"},
@@ -523,6 +543,7 @@ func newCredentialRouteTestRouterWithLog(
 	roamingService := roaming.NewService(nil, nil, customerAuthService, config.Roaming{})
 	RegisterRoamingRoutes(router, customerAuthService, driverAuthService, roamingService)
 	RegisterCPORoamingRoutes(router, authService, roamingService)
+	RegisterCPONotificationCenterRoutes(router, authService, nil, nil, nil, nil, nil)
 	RegisterCPOCustomerAccountRoutes(router, authService, walletadjust.NewService(nil), customerblock.NewService(nil))
 	RegisterCPOAnalyticsRoutes(router, authService, cpoanalytics.NewService(nil))
 	RegisterCPOBoardRoutes(router, authService, cowboard.NewService(nil, fleetService))
