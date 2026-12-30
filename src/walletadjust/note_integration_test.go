@@ -24,7 +24,7 @@ type noteMail struct {
 
 type noteSender struct{ sent []noteMail }
 
-func (sender *noteSender) PrepareInvoice(recipient, subject, body string, content []byte, _, _ string) (func(context.Context) error, error) {
+func (sender *noteSender) PrepareInvoice(_ uuid.UUID, recipient, subject, body string, content []byte, _, _ string) (func(context.Context) error, error) {
 	return func(context.Context) error {
 		sender.sent = append(sender.sent, noteMail{recipient, subject, body, content})
 		return nil

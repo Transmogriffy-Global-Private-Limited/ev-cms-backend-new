@@ -12,6 +12,7 @@ import (
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/auth"
 	cmsmail "github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/mail"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/models"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/office"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/platformops"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -31,7 +32,19 @@ type Service struct {
 	database *gorm.DB
 	events   *platformops.Service
 	outbox   *cmsmail.Outbox
+	office   OfficeTeller
 	now      func() time.Time
+}
+
+// OfficeTeller puts a message in the office's bell list (src/office).
+type OfficeTeller interface {
+	Tell(tx *gorm.DB, message office.Message) error
+}
+
+// WithOffice also shows subscription warnings in the CPO's bell list.
+func (service *Service) WithOffice(teller OfficeTeller) *Service {
+	service.office = teller
+	return service
 }
 
 func (service *Service) WithOutbox(outbox *cmsmail.Outbox) *Service {

@@ -173,6 +173,7 @@ func eraseCustomer(tx *gorm.DB, cpoID, customerID uuid.UUID, passwordHash string
 		{"favourite hubs", `DELETE FROM customer_favorite_hubs WHERE cpo_id = ? AND customer_id = ?`},
 		{"favourite chargers", `DELETE FROM customer_favorite_chargers WHERE cpo_id = ? AND customer_id = ?`},
 		{"inbox", `DELETE FROM customer_inbox_messages WHERE cpo_id = ? AND customer_id = ?`},
+		{"notification choices", `DELETE FROM customer_notification_choices WHERE cpo_id = ? AND customer_id = ?`},
 		{"saved vehicles", `DELETE FROM vehicles WHERE cpo_id = ? AND customer_id = ?`},
 		{"saved addresses", `DELETE FROM cow_customer_addresses WHERE cpo_id = ? AND customer_id = ?`},
 		{"rating comments", `UPDATE customer_ratings SET reason = NULL WHERE cpo_id = ? AND customer_id = ? AND reason IS NOT NULL`},

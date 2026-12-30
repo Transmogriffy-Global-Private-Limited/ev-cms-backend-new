@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/inbox"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/notifysettings"
 	"io"
 	"net/http"
 	"time"
@@ -176,11 +177,11 @@ func RegisterDriverRoutes(router *gin.Engine, driverAuthService *driverauth.Serv
 
 // RegisterDriverStreamRoutes mounts the Driver live stream
 // (GET /api/v1/driver/realtime/stream): the Driver's own CoW messages.
-func RegisterDriverStreamRoutes(router *gin.Engine, driverAuthService *driverauth.Service, feed driverduty.DriverFeed) {
-	if router == nil || driverAuthService == nil || feed == nil {
+func RegisterDriverStreamRoutes(router *gin.Engine, driverAuthService *driverauth.Service, feed driverduty.DriverFeed, muted driverduty.MutedTopics) {
+	if router == nil || driverAuthService == nil || feed == nil || muted == nil {
 		return
 	}
-	driverduty.RegisterDriverStream(router.Group("/api/v1/driver"), driverAuthService, feed)
+	driverduty.RegisterDriverStream(router.Group("/api/v1/driver"), driverAuthService, feed, muted)
 }
 
 // RegisterCPODutyRoutes mounts the CPO-side CoW Driver roster, duty, and
@@ -234,12 +235,18 @@ func RegisterRoamingRoutes(router *gin.Engine, customerAuthService *customerauth
 	}
 }
 
-// RegisterInboxRoutes mounts the customer inbox under /api/v1/app/inbox.
-func RegisterInboxRoutes(router *gin.Engine, customerAuthService *customerauth.Service, inboxService *inbox.Service) {
-	if router == nil || customerAuthService == nil || inboxService == nil {
+// RegisterNotificationRoutes mounts the saved messages and the notification
+// settings of the Customer app (/api/v1/app) and the Driver app
+// (/api/v1/driver).
+func RegisterNotificationRoutes(router *gin.Engine, customerAuthService *customerauth.Service, driverAuthService *driverauth.Service, inboxService *inbox.Service, settings *notifysettings.Service) {
+	if router == nil || customerAuthService == nil || driverAuthService == nil || inboxService == nil || settings == nil {
 		return
 	}
-	inbox.RegisterCustomerRoutes(router.Group("/api/v1/app"), customerAuthService, inboxService)
+	app, driver := router.Group("/api/v1/app"), router.Group("/api/v1/driver")
+	inbox.RegisterCustomerRoutes(app, customerAuthService, inboxService)
+	inbox.RegisterDriverRoutes(driver, driverAuthService, inboxService)
+	notifysettings.RegisterCustomerRoutes(app, customerAuthService, settings)
+	notifysettings.RegisterDriverRoutes(driver, driverAuthService, settings)
 }
 
 // RegisterCPORoamingRoutes mounts the CPO staff van booking office routes

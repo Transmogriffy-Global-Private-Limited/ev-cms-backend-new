@@ -25,6 +25,7 @@ const (
 	CustomersRead          = "customers.read"
 	CustomersBlock         = "customers.block"
 	WalletsAdjust          = "wallets.adjust"
+	CustomerNewsSend       = "customer_news.send"
 	ChargingSessionsRead   = "charging_sessions.read"
 	ChargingSessionsClose  = "charging_sessions.close"
 	ChargingTracesRead     = "charging_traces.read"
@@ -64,6 +65,7 @@ var catalog = append([]Definition{
 	{CustomersRead, "customers", "View customers", "View CPO-local customers, wallets, and customer transaction history."},
 	{CustomersBlock, "customers", "Block customers", "Block a customer (ends every login, refuses new ones) and unblock them."},
 	{WalletsAdjust, "wallets", "Adjust customer wallets", "Add money to a customer wallet or correct its amount, with a reason; every action is logged and the customer is told."},
+	{CustomerNewsSend, "customers", "Send messages to customers", "Write a message to all customers or to customer groups, now or at a set time; every message is logged."},
 	{ChargingSessionsRead, "charging_sessions", "View charging sessions", "View CPO charging-session and charger-transaction projections."},
 	{ChargingSessionsClose, "charging_sessions", "Close charging sessions", "Close a stuck charging session by hand: stop it, bill it on the last accepted meter value, and settle an ended session awaiting reconciliation."},
 	{ChargingTracesRead, "charging_traces", "View charging traces", "View diagnostic CMS and HAL transaction evidence for a CPO charging session."},

@@ -16,6 +16,8 @@ import (
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/customerauth"
 	cmsmail "github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/mail"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/models"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/office"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/operationalrealtime"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/security"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -43,7 +45,8 @@ func TestCustomerCPOWorkflowWithPostgreSQL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := NewService(gormDB).WithNotificationDelivery(cmsmail.NewOutbox(box), nil, config.FrontendLinks{CPOCustomerSupportTicketTemplate: "https://cms.example.invalid/customer-support/tickets/{ticket_id}", CustomerSupportTicketTemplate: "https://app.example.invalid/support/tickets/{ticket_id}"})
+	s := NewService(gormDB).WithNotificationDelivery(cmsmail.NewOutbox(box), nil, config.FrontendLinks{CPOCustomerSupportTicketTemplate: "https://cms.example.invalid/customer-support/tickets/{ticket_id}", CustomerSupportTicketTemplate: "https://app.example.invalid/support/tickets/{ticket_id}"}).
+		WithOffice(office.NewService(gormDB, operationalrealtime.New(gormDB, config.Platform{EventRetention: time.Hour}), nil, nil))
 	s.now = func() time.Time { return now }
 	cpo, cpoID := supportCPOPrincipal(t, gormDB, now, "customer-channel")
 	platformUser := supportUser(t, gormDB, now)
@@ -178,9 +181,9 @@ func TestCustomerCPOWorkflowWithPostgreSQL(t *testing.T) {
 	if got := supportAudits(t, gormDB, created.ID); strings.Count(got, "CUSTOMER_TICKET_REPLIED") != 1 || strings.Count(got, "CUSTOMER_TICKET_STATUS_CHANGED") != 3 {
 		t.Fatalf("customer ticket audit = %q, want one reply and three status changes", got)
 	}
-	var mailsBeforeConcurrent int64
-	if err := gormDB.Model(&models.MailOutbox{}).Where("template=?", "CUSTOMER_CPO_SUPPORT_TICKET_REPLY").Count(&mailsBeforeConcurrent).Error; err != nil {
-		t.Fatalf("count mail intents before concurrent reply: %v", err)
+	var toldBefore int64
+	if err := gormDB.Table("office_messages").Where("cpo_id = ? AND kind = 'SUPPORT_TICKET_REPLY'", cpoID).Count(&toldBefore).Error; err != nil {
+		t.Fatalf("count office messages before concurrent reply: %v", err)
 	}
 
 	key := "concurrent-" + uuid.NewString()
@@ -201,12 +204,12 @@ func TestCustomerCPOWorkflowWithPostgreSQL(t *testing.T) {
 			t.Fatalf("concurrent reply: %v", e)
 		}
 	}
-	var messages, events, mails int64
+	var messages, events, told int64
 	gormDB.Table("support_ticket_messages").Where("ticket_id=? AND body=?", created.ID, "one durable reply").Count(&messages)
 	gormDB.Table("support_ticket_events").Where("ticket_id=? AND idempotency_key=?", created.ID, key).Count(&events)
-	gormDB.Model(&models.MailOutbox{}).Where("template=?", "CUSTOMER_CPO_SUPPORT_TICKET_REPLY").Count(&mails)
-	if messages != 1 || events != 1 || mails != mailsBeforeConcurrent+1 {
-		t.Fatalf("idempotency messages=%d events=%d mails=%d before=%d", messages, events, mails, mailsBeforeConcurrent)
+	gormDB.Table("office_messages").Where("cpo_id = ? AND kind = 'SUPPORT_TICKET_REPLY'", cpoID).Count(&told)
+	if messages != 1 || events != 1 || told != toldBefore+1 {
+		t.Fatalf("idempotency messages=%d events=%d told=%d before=%d", messages, events, told, toldBefore)
 	}
 
 	if _, err := s.ListCPOCustomer(ctx, otherCPO, ListQuery{Limit: 20}); err != nil {

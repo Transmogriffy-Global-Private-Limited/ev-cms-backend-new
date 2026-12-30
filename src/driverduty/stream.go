@@ -2,15 +2,12 @@ package driverduty
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/driverauth"
-	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/models"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/notify"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/operationalrealtime"
 	"github.com/gin-gonic/gin"
@@ -24,20 +21,23 @@ type DriverFeed interface {
 	StreamTiming() (time.Duration, time.Duration, int)
 }
 
+// MutedTopics lists the topics whose pop-ups a Driver has silenced.
+type MutedTopics func(ctx context.Context, cpoID, driverID uuid.UUID) (map[notify.Topic]bool, error)
+
 var errEventQuery = apiError(http.StatusBadRequest, "invalid_event_query", "The event cursor is invalid.")
 
 // RegisterDriverStream mounts GET /realtime/stream on the Driver group
 // (normally /api/v1/driver): the Driver's own messages as SSE. Strict Driver
 // session and matching X-CPO-App-ID, like every Driver work route.
-func RegisterDriverStream(group *gin.RouterGroup, authService *driverauth.Service, feed DriverFeed) {
+func RegisterDriverStream(group *gin.RouterGroup, authService *driverauth.Service, feed DriverFeed, mutedTopics MutedTopics) {
 	group.GET("/realtime/stream", noStore, authService.Authenticate(), driverauth.RequireAppID(), func(ctx *gin.Context) {
-		streamDriver(ctx, feed, func(c context.Context, token string) (driverauth.Principal, error) {
+		streamDriver(ctx, feed, mutedTopics, func(c context.Context, token string) (driverauth.Principal, error) {
 			return authService.ValidateAccess(c, token)
 		})
 	})
 }
 
-func streamDriver(ctx *gin.Context, feed DriverFeed, validate func(context.Context, string) (driverauth.Principal, error)) {
+func streamDriver(ctx *gin.Context, feed DriverFeed, mutedTopics MutedTopics, validate func(context.Context, string) (driverauth.Principal, error)) {
 	principal, ok := driverauth.CurrentPrincipal(ctx)
 	if !ok {
 		writeError(ctx, errForbidden)
@@ -71,6 +71,9 @@ func streamDriver(ctx *gin.Context, feed DriverFeed, validate func(context.Conte
 		}
 		cursor = after
 	}
+	muted := func() (map[notify.Topic]bool, error) {
+		return mutedTopics(request, principal.CPOID, principal.DriverID)
+	}
 	types := notify.DriverTypes()
 	poll, heartbeat, batch := feed.StreamTiming()
 	page, err := feed.ListDriver(request, principal.CPOID, principal.DriverID, cursor, batch, types)
@@ -84,7 +87,7 @@ func streamDriver(ctx *gin.Context, feed DriverFeed, validate func(context.Conte
 	ctx.Header("X-Accel-Buffering", "no")
 	_ = http.NewResponseController(ctx.Writer).SetWriteDeadline(time.Time{})
 	ctx.Status(http.StatusOK)
-	if err := writeDriverEvents(ctx.Writer, page.Events); err != nil {
+	if err := notify.WriteSSEWithPush(ctx.Writer, page.Events, muted); err != nil {
 		return
 	}
 	cursor = page.NextCursor
@@ -96,7 +99,7 @@ func streamDriver(ctx *gin.Context, feed DriverFeed, validate func(context.Conte
 			if err != nil || len(next.Events) == 0 {
 				return err == nil || request.Err() == nil
 			}
-			if err := writeDriverEvents(ctx.Writer, next.Events); err != nil {
+			if err := notify.WriteSSEWithPush(ctx.Writer, next.Events, muted); err != nil {
 				return false
 			}
 			cursor = next.NextCursor
@@ -132,27 +135,4 @@ func streamDriver(ctx *gin.Context, feed DriverFeed, validate func(context.Conte
 			ctx.Writer.Flush()
 		}
 	}
-}
-
-// writeDriverEvents writes each record as its own frame and, when the record
-// has a push copy that goes over the stream, a second "push" frame with the
-// same id.
-func writeDriverEvents(writer io.Writer, events []models.OperationalEvent) error {
-	for _, event := range events {
-		if err := operationalrealtime.WriteSSE(writer, []models.OperationalEvent{event}); err != nil {
-			return err
-		}
-		push, ok := notify.StreamPush(event)
-		if !ok {
-			continue
-		}
-		payload, err := json.Marshal(push)
-		if err != nil {
-			return err
-		}
-		if _, err := fmt.Fprintf(writer, "id: %d\nevent: push\ndata: %s\n\n", event.ID, payload); err != nil {
-			return err
-		}
-	}
-	return nil
 }

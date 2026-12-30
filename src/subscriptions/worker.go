@@ -10,12 +10,15 @@ import (
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/constants"
 	cmsmail "github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/mail"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/models"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/office"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
 
 const lifecycleWorkerName = "subscription-lifecycle"
+
+var india = time.FixedZone("IST", 5*3600+1800)
 
 // RunLifecycle records each warning threshold once and expires elapsed periods.
 // It deliberately never changes CPO lifecycle status: CPO administrative
@@ -200,6 +203,9 @@ func (service *Service) recordLifecycleEvent(tx *gorm.DB, subscription models.CP
 	if err := service.enqueueLifecycleMail(tx, subscription, kind); err != nil {
 		return err
 	}
+	if err := service.tellOffice(tx, subscription, kind); err != nil {
+		return err
+	}
 	if after != nil {
 		return after()
 	}
@@ -234,6 +240,21 @@ func (service *Service) enqueueLifecycleMail(tx *gorm.DB, subscription models.CP
 		}
 	}
 	return nil
+}
+
+// tellOffice puts the same news in the bell list; the mail above already goes
+// to the owners and admins.
+func (service *Service) tellOffice(tx *gorm.DB, subscription models.CPOSubscription, kind string) error {
+	if service.office == nil {
+		return nil
+	}
+	message := office.Message{CPOID: subscription.CPOID, Topic: office.TopicAccount, Kind: "SUBSCRIPTION_EXPIRING", Title: "Your subscription ends soon",
+		Line: "It ends on " + subscription.CurrentPeriodEndsAt.In(india).Format("2 January 2006") + ".", NextStep: "Contact TransEV to renew it.",
+		ResourceType: "SUBSCRIPTION", ResourceID: subscription.ID.String(), NoMail: true}
+	if kind == "EXPIRED" {
+		message.Kind, message.Title, message.Line = "SUBSCRIPTION_EXPIRED", "Your subscription has ended", "Customers can't start new charges until it is renewed."
+	}
+	return service.office.Tell(tx, message)
 }
 
 func containsStatus(status string) bool {

@@ -246,6 +246,10 @@ var catalog = map[string]action{
 	"CPO_STAFF_REVOKED":         {AreaStaff, "STAFF", "membership_id", func(row facts) string { return "removed " + row.name("membership_id", "") + " from the staff" }},
 	"CPO_ADMIN_PROFILE_UPDATED": {AreaStaff, "", "", say("changed their own profile")},
 
+	"CUSTOMER_NEWS_CREATED":   {AreaCustomers, "", "", func(row facts) string { return "wrote a message to customers: \"" + row.text("title") + "\"" }},
+	"CUSTOMER_NEWS_UPDATED":   {AreaCustomers, "", "", func(row facts) string { return "changed a waiting message to customers: \"" + row.text("title") + "\"" }},
+	"CUSTOMER_NEWS_CANCELLED": {AreaCustomers, "", "", func(row facts) string { return "cancelled a message to customers: \"" + row.text("title") + "\"" }},
+
 	// Support.
 	"SUPPORT_TICKET_CREATED": {AreaSupport, "SUPPORT_TICKET", entityKey, say("opened a support ticket with TransEV")},
 	"SUPPORT_TICKET_REPLIED": {AreaSupport, "SUPPORT_TICKET", entityKey, func(row facts) string {
@@ -260,8 +264,20 @@ var catalog = map[string]action{
 	}},
 
 	// Settings and reports.
-	"CPO_ALERT_SETTINGS_UPDATED":          {AreaSettings, "", "", func(row facts) string { return row.alertChange() }},
+	"CPO_ALERT_SETTINGS_UPDATED": {AreaSettings, "", "", func(row facts) string { return row.alertChange() }},
+	"CPO_NOTIFICATION_RULE_UPDATED": {AreaSettings, "", "", func(row facts) string {
+		people := "customers"
+		if row.text("audience") == "DRIVER" {
+			people = "Drivers"
+		}
+		if row.details["may_switch_off"] == true {
+			return "let " + people + " switch off \"" + row.text("topic") + "\" messages"
+		}
+		return "made \"" + row.text("topic") + "\" messages required for " + people
+	}},
 	"CPO_SETTINGS_UPDATED":                {AreaSettings, "", "", func(row facts) string { return row.settingsChange() }},
+	"CPO_MAILBOX_CONNECTED":               {AreaSettings, "", "", func(row facts) string { return "connected the company's own mailbox (" + row.text("host") + ")" }},
+	"CPO_MAILBOX_REMOVED":                 {AreaSettings, "", "", func(facts) string { return "disconnected the company's own mailbox" }},
 	"CPO_INTEGRATION_CREDENTIALS_SET":     {AreaSettings, "", "", func(row facts) string { return "saved the " + title(row.text("provider")) + " keys" }},
 	"CPO_INTEGRATION_CREDENTIALS_REMOVED": {AreaSettings, "", "", func(row facts) string { return "removed the " + title(row.text("provider")) + " keys" }},
 	"REPORT_DOWNLOADED": {AreaReports, "", "", func(row facts) string {

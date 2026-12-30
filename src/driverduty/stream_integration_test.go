@@ -15,6 +15,7 @@ import (
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/constants"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/driverauth"
 	cmsmail "github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/mail"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/notify"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/operationalrealtime"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/security"
 	"github.com/gin-gonic/gin"
@@ -135,7 +136,9 @@ func TestDriverLiveStreamPostgres(t *testing.T) {
 	}
 	feed := operationalrealtime.New(f.database, config.Platform{EventRetention: time.Hour, RealtimePoll: 20 * time.Millisecond, RealtimeHeartbeat: 300 * time.Millisecond})
 	router := gin.New()
-	RegisterDriverStream(router.Group("/api/v1/driver"), authService, feed)
+	RegisterDriverStream(router.Group("/api/v1/driver"), authService, feed, func(ctx context.Context, cpoID, driverID uuid.UUID) (map[notify.Topic]bool, error) {
+		return notify.Muted(ctx, f.database, notify.AudienceDriver, cpoID, driverID)
+	})
 	server := httptest.NewServer(router)
 	defer server.Close()
 	url := server.URL + "/api/v1/driver/realtime/stream"

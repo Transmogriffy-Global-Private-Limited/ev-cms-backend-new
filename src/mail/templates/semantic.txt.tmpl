@@ -168,6 +168,10 @@ If you did not ask for this, contact {{.CPOName}} support.
 {{.Line}}
 {{if .NextStep}}
 What to do next: {{.NextStep}}
+{{end}}{{range .Items}}
+* {{.Title}}{{if .Line}}
+  {{.Line}}{{end}}{{if .NextStep}}
+  {{.NextStep}}{{end}}
 {{end}}{{if .ActionURL}}
 Open: {{.ActionURL}}
 {{end}}{{end}}

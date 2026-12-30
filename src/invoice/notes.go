@@ -651,11 +651,11 @@ func (service *Service) deliverNote(ctx context.Context, kind noteKind, delivery
 		return retry(err)
 	}
 	issuer := invoiceIssuerDisplayName(snapshot.Supplier)
-	prepared, err := service.sender.PrepareInvoice(delivery.Recipient, strings.TrimSpace(issuer+" "+kind.name+" "+snapshot.NoteNumber), noteEmailText(snapshot), data, name, issuer)
+	prepared, err := service.sender.PrepareInvoice(row.CPOID, delivery.Recipient, strings.TrimSpace(issuer+" "+kind.name+" "+snapshot.NoteNumber), noteEmailText(snapshot), data, name, issuer)
 	if err != nil {
 		return retry(err)
 	}
-	sendCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	sendCtx, cancel := context.WithTimeout(ctx, sendTimeout)
 	defer cancel()
 	if err := prepared(sendCtx); err != nil {
 		return false, update(map[string]any{"status": "AMBIGUOUS", "last_error": boundedError(err)})

@@ -10,11 +10,11 @@ import (
 
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/auth"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/config"
-	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/constants"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cpopermissions"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/customerauth"
 	cmsmail "github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/mail"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/models"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/office"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -147,7 +147,7 @@ func (s *Service) CreateCustomer(ctx context.Context, p customerauth.Principal, 
 		if err := tx.Exec(`INSERT INTO support_ticket_events (id,ticket_id,event_type,actor_scope,actor_customer_id,created_at) VALUES (?,?,'CREATED','CUSTOMER',?,?)`, uuid.New(), id, p.CustomerID, now).Error; err != nil {
 			return err
 		}
-		return s.notifyCustomerCPO(tx, id, "CUSTOMER_CPO_SUPPORT_TICKET_CREATED", true, now)
+		return s.tellOffice(tx, p.CPOID, id, "SUPPORT_TICKET_CREATED", "New support ticket", r.Subject)
 	})
 	if link != nil && isOpenDisputeViolation(err) {
 		return CustomerTicketView{}, s.disputeRaceError(ctx, *link, uuid.Nil)
@@ -373,9 +373,9 @@ func (s *Service) customerReply(ctx context.Context, cpoID, customerID, userID u
 			if err := s.saveCustomerInbox(tx, cpoID, t.CustomerID, id, InboxTicketReply, "Support replied", "New reply on: "+t.Subject); err != nil {
 				return err
 			}
-			return s.notifyCustomerCPO(tx, id, "CUSTOMER_CPO_SUPPORT_TICKET_REPLY", false, now)
+			return s.notifyCustomerCPO(tx, id, "CUSTOMER_CPO_SUPPORT_TICKET_REPLY", now)
 		}
-		return s.notifyCustomerCPO(tx, id, "CUSTOMER_CPO_SUPPORT_TICKET_REPLY", true, now)
+		return s.tellOffice(tx, cpoID, id, "SUPPORT_TICKET_REPLY", "A customer replied", t.Subject)
 	})
 	if isOpenDisputeViolation(err) {
 		if link := s.ticketLink(ctx, id); link != nil {
@@ -440,7 +440,7 @@ func (s *Service) SetCPOCustomerStatus(ctx context.Context, p auth.Principal, id
 		if err := s.saveCustomerInbox(tx, *p.CPOID, t.CustomerID, id, InboxTicketStatus, ticketStatusTitle(status), t.Subject); err != nil {
 			return err
 		}
-		return s.notifyCustomerCPO(tx, id, "CUSTOMER_CPO_SUPPORT_TICKET_STATUS_CHANGED", false, now)
+		return s.notifyCustomerCPO(tx, id, "CUSTOMER_CPO_SUPPORT_TICKET_STATUS_CHANGED", now)
 	})
 	if isOpenDisputeViolation(err) {
 		if link := s.ticketLink(ctx, id); link != nil {
@@ -485,7 +485,21 @@ func ticketStatusTitle(status string) string {
 
 // notifyCustomerCPO persists only bounded metadata in the encrypted mail outbox.
 // Message bodies stay in the authorized ticket detail, never in mail payloads.
-func (s *Service) notifyCustomerCPO(tx *gorm.DB, ticketID uuid.UUID, template string, toCPO bool, occurredAt time.Time) error {
+// tellOffice puts a customer's ticket or reply in the bell list; who also gets
+// it by email or pop-up is each person's own choice.
+func (s *Service) tellOffice(tx *gorm.DB, cpoID, ticketID uuid.UUID, kind, title, subject string) error {
+	if s.office == nil {
+		return nil
+	}
+	url, err := config.BuildActionURL(s.frontend.CPOCustomerSupportTicketTemplate, map[string]string{"ticket_id": ticketID.String()}, "ticket_id")
+	if err != nil {
+		return err
+	}
+	return s.office.Tell(tx, office.Message{CPOID: cpoID, Topic: office.TopicSupport, Kind: kind, Title: title, Line: "About: " + subject,
+		NextStep: "Open the ticket to answer.", ResourceType: "SUPPORT_TICKET", ResourceID: ticketID.String(), ActionURL: url})
+}
+
+func (s *Service) notifyCustomerCPO(tx *gorm.DB, ticketID uuid.UUID, template string, occurredAt time.Time) error {
 	if s.outbox == nil {
 		return nil
 	}
@@ -505,50 +519,9 @@ func (s *Service) notifyCustomerCPO(tx *gorm.DB, ticketID uuid.UUID, template st
 	if row.ID == uuid.Nil {
 		return notFound()
 	}
-	if toCPO {
-		url, err := config.BuildActionURL(s.frontend.CPOCustomerSupportTicketTemplate, map[string]string{"ticket_id": ticketID.String()}, "ticket_id")
-		if err != nil {
-			return err
-		}
-		recipients, err := s.customerSupportRecipients(tx, row.CPOID)
-		if err != nil {
-			return err
-		}
-		for _, r := range recipients {
-			if err := s.outbox.EnqueueMessageWithContext(tx, r.Email, template, cmsmail.MessagePayload{RecipientName: r.FullName, CPOName: row.CPOName, SupportSubject: row.Subject, SupportStatus: row.Status, OccurredAt: occurredAt, ActionURL: url}, cmsmail.MessageContext{CPOID: &row.CPOID, UserID: &r.UserID}); err != nil {
-				return err
-			}
-		}
-		return nil
-	}
 	url, err := config.BuildActionURL(s.frontend.CustomerSupportTicketTemplate, map[string]string{"ticket_id": ticketID.String()}, "ticket_id")
 	if err != nil {
 		return err
 	}
 	return s.outbox.EnqueueMessageWithContext(tx, row.CustomerEmail, template, cmsmail.MessagePayload{RecipientName: row.CustomerName, CPOName: row.CPOName, SupportSubject: row.Subject, SupportStatus: row.Status, OccurredAt: occurredAt, ActionURL: url}, cmsmail.MessageContext{CPOID: &row.CPOID})
-}
-
-func (s *Service) customerSupportRecipients(tx *gorm.DB, cpoID uuid.UUID) ([]supportRecipient, error) {
-	var members []struct {
-		UserID         uuid.UUID
-		Email          string
-		FullName       string
-		Role           constants.CPORole
-		IsPrimaryAdmin bool
-	}
-	if err := tx.Table("cpo_memberships").Select("cpo_memberships.user_id,users.email,users.full_name,cpo_memberships.role,cpo_memberships.is_primary_admin").Joins("JOIN users ON users.id=cpo_memberships.user_id").Where("cpo_memberships.cpo_id=? AND cpo_memberships.status=? AND users.is_active=?", cpoID, constants.MembershipStatusActive, true).Scan(&members).Error; err != nil {
-		return nil, err
-	}
-	result := make([]supportRecipient, 0, len(members))
-	for _, m := range members {
-		p := auth.Principal{UserID: m.UserID, Scope: constants.AuthScopeCPO, CPOID: &cpoID, Role: &m.Role}
-		_, allowed, err := auth.EvaluateCPOPermission(context.Background(), tx, p, cpopermissions.CustomerSupportRead)
-		if err != nil {
-			return nil, err
-		}
-		if allowed || m.IsPrimaryAdmin {
-			result = append(result, supportRecipient{UserID: m.UserID, Email: m.Email, FullName: m.FullName})
-		}
-	}
-	return deduplicateRecipients(result), nil
 }

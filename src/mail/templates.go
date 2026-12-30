@@ -53,6 +53,7 @@ type semanticMessage struct {
 	Title          string
 	Line           string
 	NextStep       string
+	Items          []NotificationItem
 	ActionLabel    string
 	mailLayout
 }

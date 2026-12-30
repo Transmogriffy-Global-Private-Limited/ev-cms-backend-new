@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -26,7 +27,7 @@ type noteMail struct {
 
 type noteSender struct{ sent []noteMail }
 
-func (sender *noteSender) PrepareInvoice(recipient, subject, body string, content []byte, name, _ string) (func(context.Context) error, error) {
+func (sender *noteSender) PrepareInvoice(_ uuid.UUID, recipient, subject, body string, content []byte, name, _ string) (func(context.Context) error, error) {
 	return func(context.Context) error {
 		sender.sent = append(sender.sent, noteMail{recipient, subject, body, name, content})
 		return nil
@@ -127,6 +128,7 @@ func TestLateExtraGetsOneDebitNoteWithPostgreSQL(t *testing.T) {
 	h.service.WithNotifier(notify.New(operationalrealtime.New(h.db, config.Platform{EventRetention: time.Hour})).WithInbox(saved))
 	first, second := h.lateExtra(), h.lateExtra()
 	// The customer is told once per extra, on the charge itself.
+	saved.messages = slices.DeleteFunc(saved.messages, func(message notify.InboxMessage) bool { return message.Type != notify.CustomerExtraCharged })
 	if len(saved.messages) != 2 || saved.messages[0].ResourceType != notify.ResourceChargingSession || saved.messages[0].ResourceID != first.session.ID.String() ||
 		saved.messages[0].CustomerID != first.principal.CustomerID || !strings.Contains(saved.messages[0].Body, "debit note") {
 		t.Fatalf("messages = %+v", saved.messages)

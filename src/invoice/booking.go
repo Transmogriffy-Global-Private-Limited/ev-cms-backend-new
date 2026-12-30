@@ -739,11 +739,11 @@ func (service *Service) deliverBooking(ctx context.Context, delivery bookingDeli
 	body := strings.Join([]string{greeting, "", strings.TrimSpace(snapshot.Supplier.Name) + " has issued invoice " + snapshot.InvoiceNumber + " for your van booking.",
 		"Amount: " + formatMoney(snapshot.Currency, snapshot.Total) + " (" + formatMoney(snapshot.Currency, snapshot.Base) + " + " + snapshot.GSTPercent + "% GST)",
 		snapshot.Outcome, "", "Your invoice PDF is attached."}, "\n")
-	prepared, err := service.sender.PrepareInvoice(delivery.Recipient, subject, body, data, name, issuer)
+	prepared, err := service.sender.PrepareInvoice(row.CPOID, delivery.Recipient, subject, body, data, name, issuer)
 	if err != nil {
 		return retry(err)
 	}
-	sendCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	sendCtx, cancel := context.WithTimeout(ctx, sendTimeout)
 	defer cancel()
 	if err := prepared(sendCtx); err != nil {
 		return false, update(map[string]any{"status": "AMBIGUOUS", "locked_at": nil, "last_error": boundedError(err)})

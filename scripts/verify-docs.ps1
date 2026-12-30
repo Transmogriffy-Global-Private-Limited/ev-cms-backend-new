@@ -256,8 +256,8 @@ foreach ($group in @('SuperAdmin', 'CPO', 'Customers', 'Drivers', 'System')) {
     }
 }
 $operationCount = ([regex]::Matches($openAPI, '(?m)^\s{6}operationId:\s+')).Count
-if ($operationCount -ne 433) {
-	throw "OpenAPI contains $operationCount operations; expected 433."
+if ($operationCount -ne 440) {
+	throw "OpenAPI contains $operationCount operations; expected 440."
 }
 
 if ($openAPI.Contains('/api/v1/cpo/profile')) {

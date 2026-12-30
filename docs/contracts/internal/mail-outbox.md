@@ -35,11 +35,11 @@ Supported templates and payload fields:
 | `CPO_SUPPORT_TICKET_RESOLVED` | recipient name, CPO name, ticket subject, current status, occurred time, support action URL |
 | `CPO_SUPPORT_TICKET_CLOSED` | recipient name, CPO name, ticket subject, current status, occurred time, support action URL |
 | `CPO_SUPPORT_TICKET_REOPENED` | recipient name, CPO name, ticket subject, current status, occurred time, support action URL |
-| `CUSTOMER_CPO_SUPPORT_TICKET_CREATED` | recipient name, CPO name, ticket subject, current status, occurred time, CPO customer-support action URL |
+| `CUSTOMER_CPO_SUPPORT_TICKET_CREATED` | no longer queued (staff now get a `NOTIFICATION`); kept for jobs queued earlier |
 | `CUSTOMER_CPO_SUPPORT_TICKET_REPLY` | recipient name, CPO name, ticket subject, current status, occurred time, recipient-channel action URL |
 | `CUSTOMER_CPO_SUPPORT_TICKET_STATUS_CHANGED` | recipient name, CPO name, ticket subject, current status, occurred time, User App action URL |
 | `CUSTOMER_ACCOUNT_DELETED` | recipient name, CPO name, occurred time (sent to the old address when a customer deletes their own account) |
-| `NOTIFICATION` | recipient name, title, line; optional next step and action URL. The title is the subject. One mail for every kind of notification: a new kind needs text, not a template |
+| `NOTIFICATION` | recipient name, title, line; optional next step, list of items (title, line, next step) and action URL. The title is the subject. One mail for every kind of notification: a new kind needs text, not a template |
 
 Migration `000058_reconcile_mail_outbox_template_catalog` first made the
 catalogue the `chk_mail_outbox_template` rule for every newly inserted or
@@ -149,13 +149,30 @@ A mail without a link shows no button.
 | To a customer or Driver (`CUSTOMER_*` or `DRIVER_*`, with a CPO and no staff user on the job) | The CPO's business name; its invoice logo in the header, or the name when it has none |
 | Everything else | `SMTP_FROM_NAME`, no logo |
 
-The sender address is always `SMTP_FROM_ADDRESS`. The name and logo are read
+The sender address is `SMTP_FROM_ADDRESS`, except below. The name and logo are read
 when the mail is sent, so a changed logo needs nothing else. The logo travels
 inside the mail as a PNG of at most 400 x 112 pixels, whatever size was
 uploaded. A logo that can't be read is logged and the mail goes out with the
 name alone; a CPO that can't be read falls back to our name. Neither ever holds
 a mail back. Invoice mail has its own delivery queue and is not part of this
 layout.
+
+## A CPO's Own Mailbox
+
+A CPO can connect its own SMTP mailbox (`cpo_mailboxes`, `src/cpomailbox`).
+Customer and Driver mail and invoices of that CPO then go out through it, from
+its address. Staff mail never does, so a broken mailbox can't keep staff out of
+the portal.
+
+- The mailbox is tested with a real mail before it is saved. Only ports 465
+  (TLS) and 587 (STARTTLS), and only public addresses.
+- When it fails, our mailbox sends the same mail at once. For queued mail that
+  includes an unclear result, so a mail can come twice. An invoice moves to
+  ours only when theirs certainly did not take it; an unclear result becomes
+  `AMBIGUOUS`, as before.
+- After 3 failures in a row it is set aside, the office gets one message, and
+  ours sends everything until staff test it again. A refused recipient does not
+  count as a failure.
 
 ## Template Compatibility
 

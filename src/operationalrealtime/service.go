@@ -90,6 +90,11 @@ const (
 	connectorResourceType       = "CONNECTOR"
 )
 
+// EventNotificationSettings tells open apps to read their notification settings
+// again. Without a customer or Driver it is for everyone of the CPO (the CPO
+// changed a rule); otherwise that one person changed a switch.
+const EventNotificationSettings = "notification.settings_changed"
+
 var chargingSessionEventTypes = []string{
 	"charging.session_changed",
 	"charging.meter_changed",
@@ -253,7 +258,8 @@ func (service *Service) ListCPOChargerAvailabilityEvents(ctx context.Context, cp
 }
 
 // ListCustomer is the User App general feed. It is an allow-list: the
-// customer's own events plus tenant-wide charger and connector availability.
+// customer's own events plus tenant-wide charger and connector availability and
+// "notification settings changed".
 // Every other tenant-wide event (staff charger operations, Driver events,
 // anything added later) stays out unless it is added here on purpose.
 func (service *Service) ListCustomer(ctx context.Context, cpoID, customerID uuid.UUID, after int64, limit int) (Page, error) {
@@ -262,7 +268,7 @@ func (service *Service) ListCustomer(ctx context.Context, cpoID, customerID uuid
 
 // ListDriver is the Driver live stream feed: records scoped to this Driver
 // whose type is one of eventTypes (an allow-list, normally the Driver types
-// of the notify catalogue). Office-only records about the Driver stay out.
+// of the notify catalogue), plus the CPO-wide "notification settings changed". Office-only records about the Driver stay out.
 func (service *Service) ListDriver(ctx context.Context, cpoID, driverID uuid.UUID, after int64, limit int, eventTypes []string) (Page, error) {
 	if cpoID == uuid.Nil || driverID == uuid.Nil {
 		return Page{}, fmt.Errorf("CPO and Driver IDs are required")
@@ -277,19 +283,20 @@ func (service *Service) ListDriver(ctx context.Context, cpoID, driverID uuid.UUI
 		return Page{Events: []models.OperationalEvent{}, NextCursor: after}, nil
 	}
 	query := service.database.WithContext(ctx).
-		Where("driver_id = ? AND cpo_id = ? AND id > ? AND expires_at > ? AND event_type IN ?", driverID, cpoID, after, service.now(), eventTypes)
+		Where("cpo_id = ? AND id > ? AND expires_at > ?", cpoID, after, service.now()).
+		Where("(driver_id = ? AND event_type IN ?) OR (driver_id IS NULL AND customer_id IS NULL AND event_type = ?)", driverID, eventTypes, EventNotificationSettings)
 	return pageOperationalEvents(query, after, limit)
 }
 
-// LatestDriverEventID is the newest record scoped to the Driver (0 when
-// none). A Driver stream opened without a cursor starts after it.
+// LatestDriverEventID is the newest record the Driver's stream could send (0
+// when none). A Driver stream opened without a cursor starts after it.
 func (service *Service) LatestDriverEventID(ctx context.Context, cpoID, driverID uuid.UUID) (int64, error) {
 	if cpoID == uuid.Nil || driverID == uuid.Nil {
 		return 0, fmt.Errorf("CPO and Driver IDs are required")
 	}
 	var eventID int64
 	err := service.database.WithContext(ctx).Model(&models.OperationalEvent{}).
-		Where("driver_id = ? AND cpo_id = ?", driverID, cpoID).
+		Where("cpo_id = ? AND (driver_id = ? OR (driver_id IS NULL AND customer_id IS NULL AND event_type = ?))", cpoID, driverID, EventNotificationSettings).
 		Select("COALESCE(MAX(id), 0)").Scan(&eventID).Error
 	if err != nil {
 		return 0, fmt.Errorf("load latest driver event: %w", err)
@@ -332,9 +339,9 @@ func (service *Service) list(ctx context.Context, cpoID uuid.UUID, customerID *u
 	query := service.database.WithContext(ctx).Where("cpo_id = ? AND id > ? AND expires_at > ?", cpoID, after, now)
 	if customerID != nil {
 		query = query.Where(`customer_id = ? OR (customer_id IS NULL AND driver_id IS NULL AND
-			((resource_type = ? AND event_type IN ?) OR (resource_type = ? AND event_type IN ?)))`,
+			((resource_type = ? AND event_type IN ?) OR (resource_type = ? AND event_type IN ?) OR event_type = ?))`,
 			*customerID, chargerResourceType, chargerLiveStateEventTypes,
-			connectorResourceType, connectorLiveStateEventTypes)
+			connectorResourceType, connectorLiveStateEventTypes, EventNotificationSettings)
 	}
 	if resourceType != "" {
 		query = query.Where("resource_type = ?", resourceType)

@@ -14,9 +14,11 @@ import (
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/driverauth"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/driverduty"
 	cmsmail "github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/mail"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/notify"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/operationalrealtime"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/security"
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 )
 
 // A Driver whose phone dies in the middle of a job logs in on another phone:
@@ -72,7 +74,8 @@ func TestDriverChangesPhoneDuringAJobPostgres(t *testing.T) {
 	oldPhone := login()
 	router := gin.New()
 	driverduty.RegisterDriverStream(router.Group("/api/v1/driver"), logins,
-		operationalrealtime.New(f.database, config.Platform{EventRetention: time.Hour, RealtimePoll: 20 * time.Millisecond, RealtimeHeartbeat: 100 * time.Millisecond}))
+		operationalrealtime.New(f.database, config.Platform{EventRetention: time.Hour, RealtimePoll: 20 * time.Millisecond, RealtimeHeartbeat: 100 * time.Millisecond}),
+		func(context.Context, uuid.UUID, uuid.UUID) (map[notify.Topic]bool, error) { return nil, nil })
 	server := httptest.NewServer(router)
 	defer server.Close()
 	ctx, cancel := context.WithTimeout(bg, 10*time.Second)

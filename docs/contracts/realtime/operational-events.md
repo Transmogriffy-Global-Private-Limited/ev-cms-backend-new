@@ -139,6 +139,13 @@ Current event types:
 | `driver.booking_assignment` | `COW_BOOKING` | one Driver: the office moved the Driver's accepted booking to another van or cancelled it (`booking_id`, `offer_id`) |
 | `cow.booking_office_cancelled` | `COW_BOOKING` | the booking's customer: the operator cancelled the booking (`booking_id`, `status`, `version`) |
 | `customer.inbox_message` | `CUSTOMER_INBOX_MESSAGE` | the message's customer: a new inbox message was saved (`message_type`); read `GET /api/v1/app/inbox` for the text and `unread_count` |
+| `driver.inbox_message` | `DRIVER_INBOX_MESSAGE` | one Driver: a new saved message (`message_type`); read `GET /api/v1/driver/inbox` |
+| `notification.settings_changed` | `NOTIFICATION_SETTINGS` | tenant-wide, reaches customers and Drivers too: the CPO changed what may be switched off, no text; read the notification settings again |
+| `customer.charge_finished` | `CHARGING_SESSION` | the customer: the charge ended as someone meant it to (`session_id`). Also saved to the inbox |
+| `customer.charge_stopped` | `CHARGING_SESSION` | the customer: the charge ended although they did not end it (`session_id`). Also saved to the inbox |
+| `customer.low_balance` | `WALLET` | the customer: a debit took the wallet below 100; not repeated until it was above again. No amount. Also saved to the inbox |
+| `customer.news` | `CUSTOMER_NEWS` | the customer: a message the CPO wrote (`title`, `line`). Also saved to the inbox |
+| `office.message` | `OFFICE_MESSAGE` | tenant-wide, staff-only: the office's bell list has a new or solved message (`topic`), no text; read the list |
 | `customer.wallet_adjusted` | `WALLET_ADJUSTMENT` | the wallet's customer: the operator's office added money or corrected the balance (`wallet_adjustment_id`, `wallet_transaction_id`, `kind`, `direction`, `reason_label`); no amount and no staff note: read the wallet for the money. Also saved to the inbox |
 | `customer.top_up_arrived` | `WALLET_RECHARGE` | the customer: a top-up the app never confirmed was found paid and is now in the wallet (`recharge_order_id`, `wallet_transaction_id`); no amount: read the wallet. Not sent when the app confirmed the payment itself. Also saved to the inbox |
 | `customer.account_unblocked` | `CUSTOMER` | the customer: the operator unblocked the account. Also saved to the inbox |
@@ -163,11 +170,15 @@ for `cow.booking_accepted`, `cow.booking_declined`,
 `cow.booking_office_cancelled`, `customer.wallet_adjusted`,
 `customer.top_up_arrived`,
 `customer.account_unblocked`, `customer.charge_not_started`,
-`customer.extra_charged` and `cow.booking_extra_charged`. Office streams never carry `push` frames.
+`customer.extra_charged`, `cow.booking_extra_charged`,
+`customer.charge_finished`, `customer.charge_stopped`, `customer.low_balance`
+and `customer.news`. A person who switched a topic off gets no `push` frame
+for it; the record itself still comes. Office streams never carry `push` frames.
 
 Every Driver-scoped CoW record's `data` carries `driver_id` (and `unit_id`
 for Unit records), because the Driver scope itself is not serialized.
-Records never carry text typed by staff or Drivers (reasons, notes), money,
+Except for `customer.news`, records never carry text typed by staff or Drivers
+(reasons, notes); none carries money,
 addresses, phone numbers or the customer's booking code; the only position is
 the accepted van's, sent to that booking's customer. The REST resources stay
 the truth. They are written in the same

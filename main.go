@@ -14,12 +14,14 @@ import (
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/db"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/activity"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/auth"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/broadcast"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/config"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cowboard"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cowfleet"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cowpricing"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cpo"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cpoanalytics"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cpomailbox"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/customerauth"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/customerblock"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/driverauth"
@@ -34,6 +36,8 @@ import (
 	cmsmail "github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/mail"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/maps"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/notify"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/notifysettings"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/office"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/operationalrealtime"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/platformops"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/roaming"
@@ -43,6 +47,7 @@ import (
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/superadmin"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/support"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/walletadjust"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/webpush"
 	"github.com/google/uuid"
 )
 
@@ -132,6 +137,8 @@ func run() error {
 	dutyLimitInstanceKey := processInstanceKey + ":" + driverduty.WorkerName
 	roamingWorkerInstanceKey := processInstanceKey + ":" + roaming.WorkerName
 	rechargeCheckInstanceKey := processInstanceKey + ":" + customerauth.RechargeCheckWorkerName
+	officeInstanceKey := processInstanceKey + ":" + office.WorkerName
+	newsInstanceKey := processInstanceKey + ":" + broadcast.WorkerName
 	platformService := platformops.NewService(gormDB, cfg.Platform)
 	invoiceService, err := invoice.NewService(gormDB, cfg.Invoice, cfg.Mail.DisplayLocation)
 	if err != nil {
@@ -146,6 +153,19 @@ func run() error {
 	operationalEvents := operationalrealtime.New(gormDB, cfg.Platform)
 	inboxWriter := inbox.NewWriter(operationalEvents)
 	supportService.WithInbox(inboxWriter)
+	webPushService, err := webpush.NewService(ctx, gormDB, credentialSecretBox, cfg.Mail.FromAddress)
+	if err != nil {
+		return err
+	}
+	// Without mail the office still has its bell list and pop-ups.
+	officeOutbox := outbox
+	if !cfg.Mail.Enabled {
+		officeOutbox = nil
+	}
+	officeService := office.NewService(gormDB, operationalEvents, officeOutbox, webPushService)
+	mailboxService := cpomailbox.NewService(gormDB, credentialSecretBox, cfg.Mail, officeService)
+	supportService.WithOffice(officeService)
+	subscriptionService.WithOffice(officeService)
 	platformService.WithExpectedWorkers([]platformops.WorkerSpec{
 		{Name: "platform-maintenance", InstanceKey: platformMaintenanceInstanceKey, Required: true, Enabled: true},
 		{Name: "hal-reconciler", InstanceKey: halReconcilerInstanceKey, Required: true, Enabled: halOperations.Available()},
@@ -156,6 +176,9 @@ func run() error {
 		{Name: "subscription-lifecycle", InstanceKey: subscriptionLifecycleInstanceKey, Required: true, Enabled: true},
 		{Name: driverduty.WorkerName, InstanceKey: dutyLimitInstanceKey, Required: true, Enabled: true},
 		{Name: roaming.WorkerName, InstanceKey: roamingWorkerInstanceKey, Required: true, Enabled: true},
+		// Not required: charging goes on without notifications.
+		{Name: office.WorkerName, InstanceKey: officeInstanceKey, Required: false, Enabled: true},
+		{Name: broadcast.WorkerName, InstanceKey: newsInstanceKey, Required: false, Enabled: true},
 		// Not required: Razorpay being slow must never take the server out.
 		{Name: customerauth.RechargeCheckWorkerName, InstanceKey: rechargeCheckInstanceKey, Required: false, Enabled: true},
 	})
@@ -194,7 +217,9 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	notifier := notify.New(operationalEvents).WithInbox(inboxWriter)
+	notifier := notify.New(operationalEvents).WithInbox(inboxWriter).WithOffice(officeService)
+	go officeService.Run(ctx, platformService, officeInstanceKey)
+	go broadcast.NewService(gormDB, notifier, officeService).Run(ctx, platformService, newsInstanceKey)
 	customerAuthService.WithHALOperations(halOperations, liveOperations, cfg.HAL).WithOperationalEvents(operationalEvents).WithInvoices(invoiceService).WithNotifier(notifier)
 	integrationService := integrations.NewService(gormDB, credentialSecretBox)
 	customerAuthService.WithRazorpayCredentialResolver(func(
@@ -249,9 +274,9 @@ func run() error {
 			platformService,
 			"mail-outbox",
 			mailOutboxInstanceKey,
-		).WithBrands(invoice.NewMailBrands(gormDB).Load)
+		).WithBrands(invoice.NewMailBrands(gormDB).Load).WithMailboxes(mailboxService)
 		go worker.Run(ctx)
-		invoiceService.WithDeliverySender(sender)
+		invoiceService.WithDeliverySender(cmsmail.InvoiceSender{Ours: sender, Mailboxes: mailboxService})
 	}
 	go invoiceService.Run(ctx)
 
@@ -325,7 +350,7 @@ func run() error {
 	customerBlockService := customerblock.NewService(gormDB).WithNotifier(notifier)
 	routes.RegisterCPOCustomerAccountRoutes(httpRouter, authService, walletAdjustService, customerBlockService)
 	routes.RegisterCPOAnalyticsRoutes(httpRouter, authService, cpoanalytics.NewService(gormDB))
-	routes.RegisterInboxRoutes(httpRouter, customerAuthService, inbox.NewService(gormDB))
+	routes.RegisterNotificationRoutes(httpRouter, customerAuthService, driverAuthService, inbox.NewService(gormDB), notifysettings.NewService(gormDB, operationalEvents))
 	dutyService := driverduty.NewService(gormDB).WithNotifier(notifier)
 	if len(cfg.DriverDocuments.Key) > 0 {
 		documentStore, err := driverdocs.NewDocumentStore(cfg.DriverDocuments.StorageRoot, cfg.DriverDocuments.KeyID, cfg.DriverDocuments.Key)
@@ -345,7 +370,9 @@ func run() error {
 	routes.RegisterCPOActivityRoutes(httpRouter, authService, activityService)
 	pricingService := cowpricing.NewService(gormDB)
 	routes.RegisterDriverRoutes(httpRouter, driverAuthService, dutyService)
-	routes.RegisterDriverStreamRoutes(httpRouter, driverAuthService, operationalEvents)
+	routes.RegisterDriverStreamRoutes(httpRouter, driverAuthService, operationalEvents, func(ctx context.Context, cpoID, driverID uuid.UUID) (map[notify.Topic]bool, error) {
+		return notify.Muted(ctx, gormDB, notify.AudienceDriver, cpoID, driverID)
+	})
 	routes.RegisterCPODutyRoutes(httpRouter, authService, dutyService)
 	routes.RegisterCPOFleetRoutes(httpRouter, authService, fleetService)
 	routes.RegisterCPOPricingRoutes(httpRouter, authService, pricingService)

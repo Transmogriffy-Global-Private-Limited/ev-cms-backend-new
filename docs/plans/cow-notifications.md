@@ -9,6 +9,15 @@ change. Firebase (FCM) is not decided yet; only phone push waits for it.
 
 ## Today
 
+- Built (2026-12-30): the notification centre. Topics with CPO rules and
+  personal switches (`src/notify`, `src/notifysettings`), the Driver inbox,
+  charge finished, charge stopped and low balance messages (C9), messages a CPO
+  writes to customer groups (`src/broadcast`), the office bell list with
+  problem checker, email and daily summary (`src/office`), a CPO's own mailbox
+  (`src/cpomailbox`) and browser pop-ups for staff (`src/webpush`). The CPO
+  routes on top of them are not built yet. Where this page says office alerts
+  are stream-only, this replaces it.
+
 - Built (2026-12-14): `src/notify` (`Publish` inside the business
   transaction, catalogue of message types), the Driver live stream
   `GET /api/v1/driver/realtime/stream`, messages D9 to D15, D17, D18, O5 and

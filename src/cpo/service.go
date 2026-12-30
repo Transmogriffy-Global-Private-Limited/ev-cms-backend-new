@@ -8390,6 +8390,9 @@ func (service *Service) RemoveMemberFromUserGroup(
 func mapUserGroupDeleteError(err error) error {
 	var postgresError *pgconn.PgError
 	if errors.As(err, &postgresError) && (postgresError.Code == "23001" || postgresError.Code == "23503") {
+		if postgresError.ConstraintName == "fk_customer_news_groups_group" {
+			return &auth.APIError{Status: http.StatusConflict, Code: "user_group_in_use", Message: "A waiting message to customers uses this group. Cancel or change that message first."}
+		}
 		return &auth.APIError{
 			Status:  http.StatusConflict,
 			Code:    "user_group_in_use",

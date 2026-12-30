@@ -38,9 +38,22 @@ type MessagePayload struct {
 	Title    string `json:"title,omitempty"`
 	Line     string `json:"line,omitempty"`
 	NextStep string `json:"next_step,omitempty"`
+	// Items is a list under the line, for a mail that carries several.
+	Items []NotificationItem `json:"items,omitempty"`
 	// Brand is added by the worker just before sending and never stored.
 	Brand *Brand `json:"-"`
 }
+
+// NotificationItem is one entry of a NOTIFICATION mail with a list.
+type NotificationItem struct {
+	Title    string `json:"title"`
+	Line     string `json:"line,omitempty"`
+	NextStep string `json:"next_step,omitempty"`
+}
+
+// NotificationTemplate is the mail for every notification: the text comes with
+// the job.
+const NotificationTemplate = notificationTemplate
 
 type MessageContext struct {
 	CPOID  *uuid.UUID
@@ -187,6 +200,7 @@ type WorkerObserver interface {
 type BrandSource func(ctx context.Context, cpoID uuid.UUID) (Brand, error)
 
 type Worker struct {
+	mailboxes   Mailboxes
 	brands      BrandSource
 	database    *gorm.DB
 	box         *security.SecretBox
@@ -229,6 +243,13 @@ func (worker *Worker) WithObserver(
 // WithBrands makes customer and Driver mail carry the CPO's name and logo.
 func (worker *Worker) WithBrands(brands BrandSource) *Worker {
 	worker.brands = brands
+	return worker
+}
+
+// WithMailboxes sends customer and Driver mail through the CPO's own mailbox
+// when it has one that works.
+func (worker *Worker) WithMailboxes(mailboxes Mailboxes) *Worker {
+	worker.mailboxes = mailboxes
 	return worker
 }
 
@@ -335,10 +356,13 @@ func (worker *Worker) deliver(ctx context.Context, job models.MailOutbox) error 
 
 	payload.Brand = worker.brandFor(ctx, job)
 
-	sendContext, cancel := context.WithTimeout(ctx, worker.sendTimeout)
-	defer cancel()
-	if err := worker.sender.SendMessage(sendContext, job.ToEmail, job.Template, payload); err != nil {
-		return worker.failJob(ctx, job, err)
+	own := worker.mailboxes != nil && isCustomerFacing(job) && sendOwn(ctx, worker.mailboxes, *job.CPOID, job.ToEmail, job.Template, payload)
+	if !own {
+		sendContext, cancel := context.WithTimeout(ctx, worker.sendTimeout)
+		defer cancel()
+		if err := worker.sender.SendMessage(sendContext, job.ToEmail, job.Template, payload); err != nil {
+			return worker.failJob(ctx, job, err)
+		}
 	}
 
 	now := time.Now().UTC()

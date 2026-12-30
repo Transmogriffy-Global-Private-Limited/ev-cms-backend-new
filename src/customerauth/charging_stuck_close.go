@@ -475,12 +475,16 @@ func (service *Service) applyLateCompletion(tx *gorm.DB, session *models.Chargin
 		if err := tx.Create(&ledger).Error; err != nil {
 			return err
 		}
-		if err := tx.Model(&wallet).Updates(map[string]any{"balance": wallet.Balance.Sub(extra), "updated_at": now}).Error; err != nil {
+		before := wallet // the update below also changes wallet
+		if err := tx.Model(&wallet).Updates(map[string]any{"balance": before.Balance.Sub(extra), "updated_at": now}).Error; err != nil {
 			return err
 		}
 		status, ledgerID = lateStatusBilled, &ledger.ID
 		if err := service.notifier.Publish(tx, notify.Notice{Type: notify.CustomerExtraCharged, CPOID: session.CPOID, CustomerID: &session.CustomerID, ResourceID: session.ID.String(),
 			Data: models.JSONB{"session_id": session.ID.String(), "wallet_transaction_id": ledger.ID.String()}}); err != nil {
+			return err
+		}
+		if err := service.notifier.TellLowBalance(tx, before, before.Balance.Sub(extra)); err != nil {
 			return err
 		}
 	}

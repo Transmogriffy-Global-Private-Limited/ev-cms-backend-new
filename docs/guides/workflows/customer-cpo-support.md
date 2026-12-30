@@ -70,8 +70,10 @@ never contain message bodies.
 
 ## Notifications and recovery
 
-Customer create/reply notifies active eligible CPO support recipients, with an
-active primary admin retained as recovery recipient. CPO reply/status change
+A customer's ticket or reply adds a message to the office's bell list (topic
+Customer support). Who also gets it by email or browser pop-up is each staff
+member's own choice: owners and admins by default, and always them when nobody
+else takes the email. CPO reply/status change
 notifies the owning customer's current email. The intent is inserted in the
 same transaction as ticket truth; failure to persist it rolls back the mutation.
 SMTP failure after commit is retried by the outbox and does not roll back the

@@ -2671,7 +2671,7 @@ paths:
       operationId: listCustomerInbox
       summary: The customer's saved messages, newest first, with the unread count
       description: |
-        20 messages a page. A message is saved for every van booking message that has a title and line (the same text as its push copy) and for every staff reply and status change on the customer's support tickets. Messages stay (the live feed expires after its retention); there is no delete. `resource_type` and `resource_id` name what the message is about (`COW_BOOKING`, `SUPPORT_TICKET`, `WALLET_ADJUSTMENT` (open the wallet), `CUSTOMER` (the account itself) `CHARGING_START` (a start that ended without a charge) or `WALLET_RECHARGE` (a top-up that arrived later: open the wallet) today): open that screen. `unread_count` counts the whole inbox. For the next page send `before` and `before_id` from `next_before` and `next_before_id`.
+        20 messages a page. A message is saved for every message that has a title and line (the same text as its push copy, also when its pop-up is switched off) and for every staff reply and status change on the customer's support tickets. Messages stay (the live feed expires after its retention); there is no delete. `resource_type` and `resource_id` name what the message is about (`COW_BOOKING`, `SUPPORT_TICKET`, `WALLET_ADJUSTMENT` (open the wallet), `CUSTOMER` (the account itself) `CHARGING_START` (a start that ended without a charge) or `WALLET_RECHARGE` (a top-up that arrived later: open the wallet), `WALLET` (low balance: open the wallet), `CHARGING_SESSION` (a finished or stopped charge) or `CUSTOMER_NEWS` (a message from the charging company; nothing to open) today): open that screen. `unread_count` counts the whole inbox. For the next page send `before` and `before_id` from `next_before` and `next_before_id`.
 
         Why it is needed: the live feed (`GET /api/v1/app/operations/events`) is not durable and a closed app misses it; the inbox is the customer's lasting record of messages. Each new message also sends `customer.inbox_message` on the live feed so the app can update its badge at once.
       security: [{BearerAuth: [], CPOAppID: []}]
@@ -2713,6 +2713,42 @@ paths:
       security: [{BearerAuth: [], CPOAppID: []}]
       responses:
         "200": {description: Messages marked read, content: {application/json: {schema: {$ref: "#/components/schemas/CustomerInboxReadAll"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {description: "`cpo_app_id_mismatch` or an inactive account", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+  /api/v1/app/notification-settings:
+    get:
+      tags: [User App]
+      operationId: getCustomerNotificationSettings
+      summary: The notification settings screen
+      description: |
+        Everything the screen shows, in order: draw it from this answer and keep no topic names in the app, so a new topic needs no app update. `topics` are the switches. `can_change` false means the charging company requires this one: show the switch locked with `locked_reason`. `always_on` is one line about the messages that have no switch, `note` a line for the bottom of the screen. Today: charge finished, low wallet balance, news and offers.
+
+        Why it is needed: the charging company can change which messages may be switched off at any time. Read this again when the screen opens and on the live message `notification.settings_changed`.
+      security: [{BearerAuth: [], CPOAppID: []}]
+      responses:
+        "200": {description: The settings screen, content: {application/json: {schema: {$ref: "#/components/schemas/NotificationSettings"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {description: "`cpo_app_id_mismatch` or an inactive account", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+  /api/v1/app/notification-settings/{topic}:
+    put:
+      tags: [User App]
+      operationId: setCustomerNotificationSwitch
+      summary: Switch one topic on or off
+      description: |
+        A topic that is off gives no pop-up; its messages are still saved in the inbox. Sending the same value again is harmless. Answers the whole screen. On 409 `notification_topic_locked` the charging company locked this topic meanwhile: put the switch back, show `error.message` and read the screen again.
+
+        Why it is needed: the person's own choice, kept on the server so it follows them to a new phone. If the company locks a topic and later unlocks it, the old choice is back.
+      security: [{BearerAuth: [], CPOAppID: []}]
+      parameters:
+        - {name: topic, in: path, required: true, schema: {type: string}, description: "`topics[].topic` from the screen"}
+      requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/NotificationSwitchRequest"}}}}
+      responses:
+        "200": {description: The settings screen after the change, content: {application/json: {schema: {$ref: "#/components/schemas/NotificationSettings"}}}}
+        "400": {description: "`invalid_request`: send `enabled` as true or false", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "404": {description: "`notification_topic_not_found`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "409": {description: "`notification_topic_locked`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {description: "`cpo_app_id_mismatch` or an inactive account", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
         "500": {$ref: "#/components/responses/InternalError"}
@@ -11643,6 +11679,101 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {description: "`cow_driver_unavailable` (CoW off, CPO or Driver not ACTIVE) or `cpo_app_id_mismatch`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
         "500": {$ref: "#/components/responses/InternalError"}
+  /api/v1/driver/notification-settings:
+    get:
+      tags: [CoW Driver Duty]
+      operationId: getDriverNotificationSettings
+      summary: The notification settings screen
+      description: |
+        Everything the screen shows, in order: draw it from this answer and keep no topic names in the app, so a new topic needs no app update. `topics` are the switches. `can_change` false means the charging company requires this one: show the switch locked with `locked_reason`. `always_on` is one line about the messages that have no switch, `note` a line for the bottom of the screen. Today: reminders and van updates, both locked until the company allows switching them off.
+
+        Why it is needed: the charging company can change which messages may be switched off at any time. Read this again when the screen opens and on the live message `notification.settings_changed`.
+      security: [{BearerAuth: []}]
+      parameters:
+        - {$ref: "#/components/parameters/CPOAppIDHeader"}
+      responses:
+        "200": {description: The settings screen, content: {application/json: {schema: {$ref: "#/components/schemas/NotificationSettings"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {description: "`cow_driver_unavailable` (CoW off, CPO or Driver not ACTIVE) or `cpo_app_id_mismatch`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+  /api/v1/driver/notification-settings/{topic}:
+    put:
+      tags: [CoW Driver Duty]
+      operationId: setDriverNotificationSwitch
+      summary: Switch one topic on or off
+      description: |
+        A topic that is off gives no pop-up; its messages are still saved in the inbox. Sending the same value again is harmless. Answers the whole screen. On 409 `notification_topic_locked` the charging company locked this topic meanwhile: put the switch back, show `error.message` and read the screen again.
+
+        Why it is needed: the person's own choice, kept on the server so it follows them to a new phone. If the company locks a topic and later unlocks it, the old choice is back.
+      security: [{BearerAuth: []}]
+      parameters:
+        - {$ref: "#/components/parameters/CPOAppIDHeader"}
+        - {name: topic, in: path, required: true, schema: {type: string}, description: "`topics[].topic` from the screen"}
+      requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/NotificationSwitchRequest"}}}}
+      responses:
+        "200": {description: The settings screen after the change, content: {application/json: {schema: {$ref: "#/components/schemas/NotificationSettings"}}}}
+        "400": {description: "`invalid_request`: send `enabled` as true or false", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "404": {description: "`notification_topic_not_found`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "409": {description: "`notification_topic_locked`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {description: "`cow_driver_unavailable` (CoW off, CPO or Driver not ACTIVE) or `cpo_app_id_mismatch`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+  /api/v1/driver/inbox:
+    get:
+      tags: [CoW Driver Duty]
+      operationId: listDriverInbox
+      summary: The Driver's saved messages, newest first, with the unread count
+      description: |
+        20 messages a page. Every Driver message that has a title and line is saved, also when its pop-up is switched off. Messages stay; there is no delete. Offers are saved too, but answer them from `getDriverRoamingCurrent`: an old offer in this list is only history. For the next page send `before` and `before_id` from `next_before` and `next_before_id`.
+
+        Why it is needed: the live stream shows a message once; a Driver who missed it finds it here. Each new message also sends `driver.inbox_message` on the live stream so the app can update its badge.
+      security: [{BearerAuth: []}]
+      parameters:
+        - {$ref: "#/components/parameters/CPOAppIDHeader"}
+        - {name: before, in: query, schema: {type: string, format: date-time}}
+        - {name: before_id, in: query, schema: {type: string, format: uuid}}
+      responses:
+        "200": {description: One page of messages, content: {application/json: {schema: {$ref: "#/components/schemas/CustomerInboxPage"}}}}
+        "400": {description: "`invalid_cursor` (send before and before_id together)", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {description: "`cow_driver_unavailable` (CoW off, CPO or Driver not ACTIVE) or `cpo_app_id_mismatch`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+  /api/v1/driver/inbox/{message_id}/read:
+    post:
+      tags: [CoW Driver Duty]
+      operationId: markDriverInboxMessageRead
+      summary: Mark one message read
+      description: |
+        No body. A message that is already read answers 200 and keeps its first `read_at`.
+
+        Why it is needed: opening a message takes it off the badge.
+      security: [{BearerAuth: []}]
+      parameters:
+        - {$ref: "#/components/parameters/CPOAppIDHeader"}
+        - {name: message_id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        "200": {description: "The message, now read", content: {application/json: {schema: {$ref: "#/components/schemas/CustomerInboxMessage"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {description: "`cow_driver_unavailable` (CoW off, CPO or Driver not ACTIVE) or `cpo_app_id_mismatch`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "404": {description: "`message_not_found` (not this Driver's message)", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
+  /api/v1/driver/inbox/read-all:
+    post:
+      tags: [CoW Driver Duty]
+      operationId: markDriverInboxRead
+      summary: Mark every message read
+      description: |
+        No body. Answers how many messages were unread (`marked`); `unread_count` is then 0.
+
+        Why it is needed: one tap clears the badge.
+      security: [{BearerAuth: []}]
+      parameters:
+        - {$ref: "#/components/parameters/CPOAppIDHeader"}
+      responses:
+        "200": {description: Messages marked read, content: {application/json: {schema: {$ref: "#/components/schemas/CustomerInboxReadAll"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {description: "`cow_driver_unavailable` (CoW off, CPO or Driver not ACTIVE) or `cpo_app_id_mismatch`", content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}}
+        "500": {$ref: "#/components/responses/InternalError"}
   /api/v1/driver/roaming/jobs:
     get:
       tags: [CoW Driver Van Booking]
@@ -17773,6 +17904,35 @@ components:
         has_more: {type: boolean}
         next_before: {type: string, format: date-time, nullable: true}
         next_before_id: {type: string, format: uuid, nullable: true}
+    NotificationSwitchRequest:
+      type: object
+      additionalProperties: false
+      required: [enabled]
+      properties:
+        enabled: {type: boolean}
+    NotificationSettings:
+      type: object
+      required: [topics, always_on, note]
+      properties:
+        topics:
+          type: array
+          items:
+            type: object
+            required: [topic, name, description, enabled, can_change, locked_reason]
+            properties:
+              topic: {type: string, description: "charge_finished, low_balance, news_offers (customer); reminders, van_updates (Driver). New values can appear"}
+              name: {type: string}
+              description: {type: string}
+              enabled: {type: boolean, description: "What applies now: always true while locked"}
+              can_change: {type: boolean}
+              locked_reason: {type: string, nullable: true, description: "Shown beside a locked switch, null when it can be changed"}
+        always_on:
+          type: object
+          required: [name, description]
+          properties:
+            name: {type: string}
+            description: {type: string}
+        note: {type: string}
     CustomerInboxMessage:
       type: object
       required: [id, type, title, body, resource_type, resource_id, created_at, read_at]
@@ -17781,7 +17941,7 @@ components:
         type: {type: string, description: "The message type: a van booking message type (for example cow.booking_accepted), support.ticket_reply or support.ticket_status_changed"}
         title: {type: string, maxLength: 120}
         body: {type: string, maxLength: 500}
-        resource_type: {type: string, description: "COW_BOOKING, SUPPORT_TICKET, WALLET_ADJUSTMENT, CUSTOMER, CHARGING_START, CHARGING_SESSION or WALLET_RECHARGE. New values can appear"}
+        resource_type: {type: string, description: "COW_BOOKING, SUPPORT_TICKET, WALLET_ADJUSTMENT, WALLET, CUSTOMER, CHARGING_START, CHARGING_SESSION, WALLET_RECHARGE or CUSTOMER_NEWS (nothing to open); for Drivers also COW_DRIVER, COW_UNIT and COW_DRIVER_DUTY_SESSION. New values can appear"}
         resource_id: {type: string, description: The booking or ticket id}
         created_at: {type: string, format: date-time}
         read_at: {type: string, format: date-time, nullable: true}

@@ -11,6 +11,7 @@ import (
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/constants"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/halops"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/models"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/notify"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/operationalrealtime"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/workerobs"
 	"github.com/google/uuid"
@@ -953,7 +954,7 @@ func (service *Service) settleCompletedSession(tx *gorm.DB, session *models.Char
 		if session.TraceID != nil {
 			_ = service.recordChargingTraceWithRoot(tx, *session.TraceID, session.CPOID, chargingTraceRoot{StartIntentID: session.StartIntentID, SessionID: &session.ID}, "CMS", "CMS", "COMMERCIAL", "POSTGRES", "POST_STOP", "Zero-amount settlement completed", "", models.JSONB{"amount": session.TotalAmount.String(), "currency": session.Currency, "status": string(constants.SessionStatusCompleted), "settlement_status": "SETTLED", "wallet_hold_id": hold.ID.String()})
 		}
-		return nil
+		return service.tellChargeEnded(tx, session)
 	}
 	var wallet models.Wallet
 	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&wallet, "id = ?", hold.WalletID).Error; err != nil {
@@ -966,7 +967,8 @@ func (service *Service) settleCompletedSession(tx *gorm.DB, session *models.Char
 	if err := tx.Create(&models.Payment{ID: uuid.New(), CPOID: session.CPOID, SessionID: session.ID, WalletTransactionID: ledger.ID, Amount: session.TotalAmount, PaymentMethod: "WALLET", Status: constants.FinancialStatusCompleted, CreatedAt: now, UpdatedAt: now}).Error; err != nil {
 		return err
 	}
-	if err := tx.Model(&wallet).Updates(map[string]any{"balance": wallet.Balance.Sub(session.TotalAmount), "updated_at": now}).Error; err != nil {
+	before := wallet // the update below also changes wallet
+	if err := tx.Model(&wallet).Updates(map[string]any{"balance": before.Balance.Sub(session.TotalAmount), "updated_at": now}).Error; err != nil {
 		return err
 	}
 	if err := tx.Model(&hold).Updates(map[string]any{"status": constants.WalletHoldStatusCaptured, "captured_at": now, "updated_at": now}).Error; err != nil {
@@ -981,7 +983,52 @@ func (service *Service) settleCompletedSession(tx *gorm.DB, session *models.Char
 			_ = service.recordChargingTraceWithRoot(tx, *session.TraceID, session.CPOID, chargingTraceRoot{StartIntentID: session.StartIntentID, SessionID: &session.ID}, "CMS", "CMS", "COMMERCIAL", "POSTGRES", "POST_STOP", "Charge exceeded the wallet hold and was debited in full", "", models.JSONB{"amount": session.TotalAmount.String(), "hold_amount": hold.Amount.String(), "overshoot_amount": overshoot.String(), "currency": session.Currency, "wallet_hold_id": hold.ID.String(), "wallet_transaction_id": ledger.ID.String()})
 		}
 	}
-	return nil
+	if err := service.tellChargeEnded(tx, session); err != nil {
+		return err
+	}
+	return service.notifier.TellLowBalance(tx, before, before.Balance.Sub(session.TotalAmount))
+}
+
+// tellChargeEnded tells the customer that the charge ended and its bill is
+// ready. A charge that nobody meant to end, or that the office ended, gets the
+// message that has no switch.
+func (service *Service) tellChargeEnded(tx *gorm.DB, session *models.ChargingSession) error {
+	notice := notify.Notice{Type: notify.CustomerChargeFinished, CPOID: session.CPOID, CustomerID: &session.CustomerID, ResourceID: session.ID.String(),
+		Data: models.JSONB{"session_id": session.ID.String()}}
+	if reason := unplannedEnd(session); reason != "" {
+		notice.Type, notice.Data["reason"] = notify.CustomerChargeStopped, reason
+	}
+	return service.notifier.Publish(tx, notice)
+}
+
+// unplannedEnd says who ended a charge that the customer did not end; empty when
+// the customer did, or a limit they agreed to was reached. A reason we don't
+// know counts as an ordinary end.
+func unplannedEnd(session *models.ChargingSession) string {
+	if session.ClosedBy != nil {
+		switch *session.ClosedBy {
+		case SessionClosedByCPOStaff:
+			return notify.ReasonOffice
+		case SessionClosedByAutoStuck:
+			if session.StopAcceptedAt == nil {
+				return notify.ReasonCharger
+			}
+		}
+		return ""
+	}
+	if session.RequestedStopInitiator != nil {
+		if *session.RequestedStopInitiator == "CPO" {
+			return notify.ReasonOffice
+		}
+		return ""
+	}
+	if session.OCPPStopReason != nil {
+		switch *session.OCPPStopReason {
+		case "PowerLoss", "EmergencyStop", "HardReset", "SoftReset", "Reboot", "UnlockCommand":
+			return notify.ReasonCharger
+		}
+	}
+	return ""
 }
 
 // settlementStatusBooking marks a charge that belongs to a CoW ROAMING

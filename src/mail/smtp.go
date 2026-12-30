@@ -61,6 +61,18 @@ func (sender *SMTPSender) SendMessage(
 	template string,
 	payload MessagePayload,
 ) error {
+	message, err := sender.build(toEmail, template, payload)
+	if err != nil {
+		return err
+	}
+	if err := sender.client.DialAndSendWithContext(ctx, message); err != nil {
+		return fmt.Errorf("send SMTP message: %w", err)
+	}
+	return nil
+}
+
+// build renders one mail.
+func (sender *SMTPSender) build(toEmail, template string, payload MessagePayload) (*gomail.Msg, error) {
 	var subject, textBody, htmlBody string
 	var err error
 	if isLegacyTemplate(template) {
@@ -72,16 +84,9 @@ func (sender *SMTPSender) SendMessage(
 		subject, textBody, htmlBody, err = renderSemanticMessage(template, payload, sender.mailConfig)
 	}
 	if err != nil {
-		return err
+		return nil, err
 	}
-	message, err := sender.compose(toEmail, subject, textBody, htmlBody, payload.Brand)
-	if err != nil {
-		return err
-	}
-	if err := sender.client.DialAndSendWithContext(ctx, message); err != nil {
-		return fmt.Errorf("send SMTP message: %w", err)
-	}
-	return nil
+	return sender.compose(toEmail, subject, textBody, htmlBody, payload.Brand)
 }
 
 // compose builds the mail. Under a CPO's brand the visible sender is the CPO;
@@ -135,6 +140,15 @@ func (sender *SMTPSender) PrepareInvoice(
 	filename string,
 	issuerDisplayName string,
 ) (func(context.Context) error, error) {
+	message, err := sender.invoiceMessage(toEmail, subject, textBody, pdf, filename, issuerDisplayName)
+	if err != nil {
+		return nil, err
+	}
+	prepared := &PreparedInvoice{sender: sender, message: message}
+	return prepared.Send, nil
+}
+
+func (sender *SMTPSender) invoiceMessage(toEmail, subject, textBody string, pdf []byte, filename, issuerDisplayName string) (*gomail.Msg, error) {
 	if len(pdf) == 0 || !strings.HasSuffix(strings.ToLower(filename), ".pdf") {
 		return nil, errors.New("invoice attachment is invalid")
 	}
@@ -151,8 +165,7 @@ func (sender *SMTPSender) PrepareInvoice(
 	if err := message.AttachReader(filename, bytes.NewReader(pdf)); err != nil {
 		return nil, fmt.Errorf("attach invoice PDF: %w", err)
 	}
-	prepared := &PreparedInvoice{sender: sender, message: message}
-	return prepared.Send, nil
+	return message, nil
 }
 
 // visibleFromName keeps the authenticated SMTP address unchanged while using
@@ -308,7 +321,7 @@ func renderSemanticMessage(template string, payload MessagePayload, cfg config.M
 	}
 	return renderSemanticTemplates(template, semanticMessage{
 		mailLayout: layoutFor(payload.Brand, cfg.FromName), ActionLabel: actionLabel,
-		Title: payload.Title, Line: payload.Line, NextStep: payload.NextStep,
+		Title: payload.Title, Line: payload.Line, NextStep: payload.NextStep, Items: payload.Items,
 		RecipientName: name, Code: payload.Code, ExpiresAt: expires, OccurredAt: occurred,
 		TemporaryPassword: payload.TemporaryPassword, CPOName: payload.CPOName,
 		Role: roleName(payload.Role), ActionURL: link, SupportSubject: payload.SupportSubject,

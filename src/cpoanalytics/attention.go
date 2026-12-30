@@ -268,10 +268,7 @@ func loadAttention(database *gorm.DB, who viewer, now time.Time) ([]Attention, e
 	if err != nil {
 		return nil, err
 	}
-	values := map[string]any{"cpo": who.cpoID, "now": now, "limit": attentionItems,
-		"switching_count": limits.ChargerSwitchingCount, "switching_minutes": limits.ChargerSwitchingWithinMinutes,
-		"offline_minutes": limits.ChargerOfflineAfterMinutes, "fault_minutes": limits.ConnectorFaultAfterMinutes,
-		"failed_count": limits.FailedStartsCount, "failed_hours": limits.FailedStartsWithinHours, "dispute_hours": limits.DisputeWaitingAfterHours}
+	values := attentionValues(who.cpoID, now, limits)
 	result := []Attention{}
 	for _, kind := range attentionKinds(limits) {
 		if kind.off {
@@ -312,4 +309,64 @@ func loadAttention(database *gorm.DB, who viewer, now time.Time) ([]Attention, e
 		result = append(result, entry)
 	}
 	return result, nil
+}
+
+// Problem is one kind of problem open now, with every record it has. The office
+// checker (src/office) reads it; the attention list on the page shows only the
+// oldest few.
+type Problem struct {
+	Kind, Title, NextStep string
+	Items                 []ProblemItem
+}
+
+type ProblemItem struct {
+	EntityType string
+	ID         uuid.UUID
+	Name       string
+	Since      *time.Time
+}
+
+// OpenProblems lists every open problem of a CPO that its alert settings leave
+// on. It checks no permission: the caller decides who is told.
+func OpenProblems(database *gorm.DB, cpoID uuid.UUID, now time.Time) ([]Problem, error) {
+	limits, _, err := loadAlertSettings(database, cpoID)
+	if err != nil {
+		return nil, err
+	}
+	values := attentionValues(cpoID, now, limits)
+	problems := []Problem{}
+	for _, kind := range attentionKinds(limits) {
+		if kind.off {
+			continue
+		}
+		var rows []struct {
+			ID     uuid.UUID
+			Name   string
+			Since  *time.Time
+			Entity string
+		}
+		if err := database.Raw(`SELECT q.* FROM (`+kind.query+`) q ORDER BY q.since NULLS LAST, q.id`, values).Scan(&rows).Error; err != nil {
+			return nil, fmt.Errorf("load problems %s: %w", kind.kind, err)
+		}
+		if len(rows) == 0 {
+			continue
+		}
+		problem := Problem{Kind: kind.kind, Title: kind.title, NextStep: kind.nextStep}
+		for _, row := range rows {
+			item := ProblemItem{EntityType: kind.entity, ID: row.ID, Name: row.Name, Since: row.Since}
+			if row.Entity != "" {
+				item.EntityType = row.Entity
+			}
+			problem.Items = append(problem.Items, item)
+		}
+		problems = append(problems, problem)
+	}
+	return problems, nil
+}
+
+func attentionValues(cpoID uuid.UUID, now time.Time, limits models.CPOAlertSettings) map[string]any {
+	return map[string]any{"cpo": cpoID, "now": now, "limit": attentionItems,
+		"switching_count": limits.ChargerSwitchingCount, "switching_minutes": limits.ChargerSwitchingWithinMinutes,
+		"offline_minutes": limits.ChargerOfflineAfterMinutes, "fault_minutes": limits.ConnectorFaultAfterMinutes,
+		"failed_count": limits.FailedStartsCount, "failed_hours": limits.FailedStartsWithinHours, "dispute_hours": limits.DisputeWaitingAfterHours}
 }

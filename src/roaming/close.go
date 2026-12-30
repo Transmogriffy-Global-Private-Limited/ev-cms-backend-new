@@ -52,7 +52,7 @@ func (service *Service) closeBooking(tx *gorm.DB, booking *bookingRow, status, r
 		pending, next, until := BillPending, now.Add(RouteRetryEvery), now.Add(RouteRetryFor)
 		percent := bill.gstPercent
 		booking.BillStatus, booking.BillNextTryAt, booking.BillRetryUntil, booking.BillGSTPercent = &pending, &next, &until, &percent
-	} else if err := settleBill(tx, booking, bill, now); err != nil {
+	} else if err := service.settleBill(tx, booking, bill, now); err != nil {
 		return err
 	}
 	setStatus(booking, status, now)
@@ -65,7 +65,7 @@ func (service *Service) closeBooking(tx *gorm.DB, booking *bookingRow, status, r
 // to the booking (idempotency key per booking, no payments row) and the hold
 // is captured; a zero bill releases the hold. Rule 19: the debit is taken in
 // full even above the hold and the wallet may go negative.
-func settleBill(tx *gorm.DB, booking *bookingRow, bill billing, now time.Time) error {
+func (service *Service) settleBill(tx *gorm.DB, booking *bookingRow, bill billing, now time.Time) error {
 	base := money(bill.base)
 	gst := gstOf(base, bill.gstPercent)
 	total := money(base.Add(gst))
@@ -104,7 +104,7 @@ func settleBill(tx *gorm.DB, booking *bookingRow, bill billing, now time.Time) e
 	}
 	status := BillBilled
 	booking.BillStatus, booking.WalletTransactionID = &status, &ledger.ID
-	return nil
+	return service.notifier.TellLowBalance(tx, wallet, wallet.Balance.Sub(total))
 }
 
 // billDescription is the wallet line text for a bill reason.

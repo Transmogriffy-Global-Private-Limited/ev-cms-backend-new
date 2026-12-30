@@ -15,6 +15,7 @@ import (
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cpopermissions"
 	cmsmail "github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/mail"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/models"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/office"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/platformops"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -28,6 +29,12 @@ type Service struct {
 	platformEvents *platformops.Service
 	frontend       config.FrontendLinks
 	inbox          notify.InboxSaver
+	office         OfficeTeller
+}
+
+// OfficeTeller puts a message in the office's bell list (src/office).
+type OfficeTeller interface {
+	Tell(tx *gorm.DB, message office.Message) error
 }
 
 func NewService(database *gorm.DB) *Service {
@@ -38,6 +45,12 @@ func NewService(database *gorm.DB) *Service {
 // land in the customer's inbox (src/inbox), in the same transaction.
 func (service *Service) WithInbox(inbox notify.InboxSaver) *Service {
 	service.inbox = inbox
+	return service
+}
+
+// WithOffice tells the CPO's staff about new customer tickets and replies.
+func (service *Service) WithOffice(teller OfficeTeller) *Service {
+	service.office = teller
 	return service
 }
 

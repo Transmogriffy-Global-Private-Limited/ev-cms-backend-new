@@ -76,6 +76,8 @@ func (hal *startCloseHAL) ServeHTTP(writer http.ResponseWriter, request *http.Re
 // package).
 type savedMessages struct{ messages []notify.InboxMessage }
 
+func (saved *savedMessages) SaveDriverInbox(*gorm.DB, notify.DriverMessage) error { return nil }
+
 func (saved *savedMessages) SaveInbox(_ *gorm.DB, message notify.InboxMessage) error {
 	saved.messages = append(saved.messages, message)
 	return nil

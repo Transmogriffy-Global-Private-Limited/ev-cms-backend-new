@@ -343,6 +343,17 @@ means no diagnostic evidence is retained, not a session error.
   `POST /api/v1/app/inbox/read-all` for "mark all read". On the live feed
   event `customer.inbox_message`, refresh the list or badge. Messages cannot
   be deleted.
+- Notification settings (customer and Driver app): draw the screen from `GET
+  /api/v1/app/notification-settings` or `GET
+  /api/v1/driver/notification-settings`; keep no topic names in the app. A
+  topic with `can_change: false` is a locked switch with `locked_reason`
+  beside it. Change one with `PUT .../notification-settings/{topic}`
+  `{"enabled": false}`. On `409 notification_topic_locked` put the switch back
+  and show the message. Read the screen again when it opens and on the live
+  message `notification.settings_changed`. Pop-ups: show one only for a `push`
+  frame; the server leaves the frame out when the topic is off.
+- Driver inbox: the same three calls as the customer inbox, under
+  `/api/v1/driver/inbox`; live message `driver.inbox_message`.
 - Account delete (customer app): `POST /api/v1/app/account/delete`
   `{password}`; `204` = deleted, sign the user out. `403 invalid_password`.
   `409 account_not_deletable` carries `error.reasons`, a list; show one line

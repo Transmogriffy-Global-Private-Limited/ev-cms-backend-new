@@ -288,7 +288,7 @@ func (service *Service) sweepPendingBills(ctx context.Context, database *gorm.DB
 				if booking.BillGSTPercent != nil {
 					t.gstPercent = *booking.BillGSTPercent
 				}
-				if err := settleBill(tx, &booking, freeBill(t), now); err != nil {
+				if err := service.settleBill(tx, &booking, freeBill(t), now); err != nil {
 					return err
 				}
 				changed++
@@ -313,7 +313,7 @@ func (service *Service) sweepPendingBills(ctx context.Context, database *gorm.DB
 				bill = billing{reason: BillEnRouteCancel, base: base, gstPercent: t.gstPercent, slab: &ordinal, withoutMaps: true}
 				problem = true
 			}
-			if err := settleBill(tx, &booking, bill, now); err != nil {
+			if err := service.settleBill(tx, &booking, bill, now); err != nil {
 				return err
 			}
 			if err := saveBooking(tx, &booking, now); err != nil {

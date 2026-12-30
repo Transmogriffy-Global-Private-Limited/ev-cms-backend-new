@@ -383,7 +383,7 @@ func (service *Service) closeKeepingVan(tx *gorm.DB, booking *bookingRow, status
 		}
 	}
 	booking.BillReason = &bill.reason
-	if err := settleBill(tx, booking, bill, now); err != nil {
+	if err := service.settleBill(tx, booking, bill, now); err != nil {
 		return err
 	}
 	setStatus(booking, status, now)
@@ -1153,6 +1153,9 @@ func (service *Service) sweepLateExtras(database *gorm.DB, now time.Time) (int, 
 				}
 				status = "BILLED"
 				if err := service.tellCustomer(tx, booking, notify.CustomerBookingExtraCharged); err != nil {
+					return err
+				}
+				if err := service.notifier.TellLowBalance(tx, wallet, wallet.Balance.Sub(extra)); err != nil {
 					return err
 				}
 			} else {

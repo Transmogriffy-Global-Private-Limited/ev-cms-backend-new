@@ -112,8 +112,11 @@ type Download struct {
 
 // DeliverySender performs deterministic message construction before the SMTP
 // boundary. Transport errors after PreparedDelivery.Send are ambiguous.
+// sendTimeout leaves time for our mailbox after a CPO's own one failed.
+const sendTimeout = 27 * time.Second
+
 type DeliverySender interface {
-	PrepareInvoice(string, string, string, []byte, string, string) (func(context.Context) error, error)
+	PrepareInvoice(uuid.UUID, string, string, string, []byte, string, string) (func(context.Context) error, error)
 }
 
 type WorkerObserver = workerobs.Observer
@@ -2538,11 +2541,11 @@ func (service *Service) deliver(ctx context.Context, delivery models.InvoiceDeli
 		return false, service.failDeliveryBeforeSMTP(ctx, delivery, err)
 	}
 	textBody := invoiceEmailText(snapshot, service.displayZone)
-	prepared, err := service.sender.PrepareInvoice(delivery.Recipient, invoiceEmailSubject(snapshot), textBody, content, download.Name, invoiceIssuerDisplayName(snapshot.Supplier))
+	prepared, err := service.sender.PrepareInvoice(invoice.CPOID, delivery.Recipient, invoiceEmailSubject(snapshot), textBody, content, download.Name, invoiceIssuerDisplayName(snapshot.Supplier))
 	if err != nil {
 		return false, service.failDeliveryBeforeSMTP(ctx, delivery, err)
 	}
-	sendCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	sendCtx, cancel := context.WithTimeout(ctx, sendTimeout)
 	defer cancel()
 	if err := prepared(sendCtx); err != nil {
 		return false, service.markAmbiguous(ctx, delivery, err)

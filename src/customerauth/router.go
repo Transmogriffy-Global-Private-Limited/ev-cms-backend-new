@@ -343,7 +343,10 @@ func (handler *Handler) operationalStream(ctx *gin.Context) {
 	ctx.Header("X-Accel-Buffering", "no")
 	_ = http.NewResponseController(ctx.Writer).SetWriteDeadline(time.Time{})
 	cursor := page.NextCursor
-	if err := notify.WriteSSEWithPush(ctx.Writer, page.Events); err != nil {
+	muted := func() (map[notify.Topic]bool, error) {
+		return notify.Muted(ctx.Request.Context(), handler.service.database, notify.AudienceCustomer, principal.CPOID, principal.CustomerID)
+	}
+	if err := notify.WriteSSEWithPush(ctx.Writer, page.Events, muted); err != nil {
 		return
 	}
 	ctx.Writer.Flush()
@@ -360,7 +363,7 @@ func (handler *Handler) operationalStream(ctx *gin.Context) {
 			if err != nil || len(page.Events) == 0 {
 				continue
 			}
-			if err := notify.WriteSSEWithPush(ctx.Writer, page.Events); err != nil {
+			if err := notify.WriteSSEWithPush(ctx.Writer, page.Events, muted); err != nil {
 				return
 			}
 			cursor = page.NextCursor

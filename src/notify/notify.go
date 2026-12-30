@@ -67,9 +67,32 @@ type Kind struct {
 	Push bool
 	// Parts lists every part on the message's path, push channel excluded.
 	Parts []Part
-	// Text gives the push copy's title and line. No money, address or phone
-	// number, and no text typed by staff.
+	// Topic is the switch that silences the pop-up; empty means always on.
+	Topic Topic
+	// Text gives the title and line shown in the list and the pop-up. No
+	// money, address or phone number, and no text typed by staff, except for
+	// the CPO's own messages (CustomerNews).
 	Text func(models.JSONB) (string, string)
+	// Office is the text of an office message that belongs in the bell list.
+	Office *OfficeCopy
+}
+
+// OfficeCopy is what the office reads: what happened and what to do next.
+type OfficeCopy struct{ Title, Line, NextStep string }
+
+// OfficeMessage is an office message for the bell list.
+type OfficeMessage struct {
+	CPOID        uuid.UUID
+	Type         string
+	Copy         OfficeCopy
+	ResourceType string
+	ResourceID   string
+}
+
+// OfficeSaver puts an office message in the bell list, in the caller's
+// transaction (src/office).
+type OfficeSaver interface {
+	SaveOffice(tx *gorm.DB, message OfficeMessage) error
 }
 
 // Notice is one message to publish.
@@ -89,6 +112,7 @@ type Publisher struct {
 	events *operationalrealtime.Service
 	on     func(Part) bool
 	inbox  InboxSaver
+	office OfficeSaver
 }
 
 // InboxMessage is the saved copy of a customer message that has a title and
@@ -103,15 +127,36 @@ type InboxMessage struct {
 	ResourceID   string
 }
 
-// InboxSaver saves a customer message in the caller's transaction.
-type InboxSaver interface {
-	SaveInbox(tx *gorm.DB, message InboxMessage) error
+// DriverMessage is the saved copy of a Driver message that has a title and
+// line.
+type DriverMessage struct {
+	CPOID        uuid.UUID
+	DriverID     uuid.UUID
+	Type         string
+	Title        string
+	Body         string
+	ResourceType string
+	ResourceID   string
 }
 
-// WithInbox makes every published customer message that has a title and
-// line also land in the customer's inbox, in the same transaction.
+// InboxSaver saves a message in the caller's transaction, in the customer's
+// or the Driver's list.
+type InboxSaver interface {
+	SaveInbox(tx *gorm.DB, message InboxMessage) error
+	SaveDriverInbox(tx *gorm.DB, message DriverMessage) error
+}
+
+// WithInbox makes every published customer or Driver message that has a title
+// and line also land in that person's list, in the same transaction.
 func (publisher *Publisher) WithInbox(inbox InboxSaver) *Publisher {
 	publisher.inbox = inbox
+	return publisher
+}
+
+// WithOffice makes every published office message that has an Office text also
+// land in the bell list, in the same transaction.
+func (publisher *Publisher) WithOffice(office OfficeSaver) *Publisher {
+	publisher.office = office
 	return publisher
 }
 
@@ -160,19 +205,34 @@ func (publisher *Publisher) Publish(tx *gorm.DB, notice Notice) error {
 	}); err != nil {
 		return err
 	}
-	if publisher.inbox == nil || kind.Audience != AudienceCustomer || kind.Text == nil || notice.CustomerID == nil {
+	if kind.Office != nil && publisher.office != nil {
+		return publisher.office.SaveOffice(tx, OfficeMessage{CPOID: notice.CPOID, Type: notice.Type, Copy: *kind.Office, ResourceType: kind.ResourceType, ResourceID: notice.ResourceID})
+	}
+	if publisher.inbox == nil || kind.Text == nil {
 		return nil
 	}
 	title, body := kind.Text(notice.Data)
-	return publisher.inbox.SaveInbox(tx, InboxMessage{CPOID: notice.CPOID, CustomerID: *notice.CustomerID, Type: notice.Type,
-		Title: title, Body: body, ResourceType: kind.ResourceType, ResourceID: notice.ResourceID})
+	switch {
+	case kind.Audience == AudienceCustomer && notice.CustomerID != nil:
+		return publisher.inbox.SaveInbox(tx, InboxMessage{CPOID: notice.CPOID, CustomerID: *notice.CustomerID, Type: notice.Type,
+			Title: title, Body: body, ResourceType: kind.ResourceType, ResourceID: notice.ResourceID})
+	case kind.Audience == AudienceDriver:
+		return publisher.inbox.SaveDriverInbox(tx, DriverMessage{CPOID: notice.CPOID, DriverID: *notice.DriverID, Type: notice.Type,
+			Title: title, Body: body, ResourceType: kind.ResourceType, ResourceID: notice.ResourceID})
+	}
+	return nil
 }
 
-// DriverTypes lists the Driver message types whose whole path is on, sorted.
-// The Driver live stream sends only these.
+// EventDriverMessage is the live event sent with every new message in a
+// Driver's list, so the app can update its unread badge at once.
+const EventDriverMessage = "driver.inbox_message"
+
+// DriverTypes lists what the Driver live stream sends, sorted: the Driver
+// message types whose whole path is on, the badge event and the "settings
+// changed" event.
 func DriverTypes() []string {
 	publisher := Publisher{on: PartOn}
-	types := make([]string, 0)
+	types := []string{EventDriverMessage, operationalrealtime.EventNotificationSettings}
 	for name, kind := range catalogue {
 		if kind.Audience == AudienceDriver && publisher.active(kind) {
 			types = append(types, name)
@@ -211,9 +271,12 @@ func StreamPush(event models.OperationalEvent) (PushMessage, bool) {
 }
 
 // WriteSSEWithPush writes each event as an SSE frame and, for a catalogue
-// type with a phone-style text, a second "push" frame with the same id (the
-// customer feed; the Driver stream has its own copy of this loop).
-func WriteSSEWithPush(writer io.Writer, events []models.OperationalEvent) error {
+// type with a title and line, a second "push" frame with the same id. The push
+// frame is left out for a topic that muted reports; muted is asked at most once
+// per call, and only when an event has a topic.
+func WriteSSEWithPush(writer io.Writer, events []models.OperationalEvent, muted func() (map[Topic]bool, error)) error {
+	var silenced map[Topic]bool
+	asked := false
 	for _, event := range events {
 		if err := operationalrealtime.WriteSSE(writer, []models.OperationalEvent{event}); err != nil {
 			return err
@@ -221,6 +284,18 @@ func WriteSSEWithPush(writer io.Writer, events []models.OperationalEvent) error 
 		push, ok := StreamPush(event)
 		if !ok {
 			continue
+		}
+		if topic := catalogue[event.EventType].Topic; topic != "" {
+			if !asked {
+				var err error
+				if silenced, err = muted(); err != nil {
+					return err
+				}
+				asked = true
+			}
+			if silenced[topic] {
+				continue
+			}
 		}
 		payload, err := json.Marshal(push)
 		if err != nil {

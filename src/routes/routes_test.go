@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/inbox"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/notify"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/notifysettings"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -511,7 +513,8 @@ func newCredentialRouteTestRouterWithLog(
 	}
 	dutyService := driverduty.NewService(nil)
 	RegisterDriverRoutes(router, driverAuthService, dutyService)
-	RegisterDriverStreamRoutes(router, driverAuthService, operationalrealtime.New(nil, config.Platform{}))
+	RegisterDriverStreamRoutes(router, driverAuthService, operationalrealtime.New(nil, config.Platform{}),
+		func(context.Context, uuid.UUID, uuid.UUID) (map[notify.Topic]bool, error) { return nil, nil })
 	RegisterCPODutyRoutes(router, authService, dutyService)
 	fleetService := cowfleet.NewService(nil)
 	RegisterCPOFleetRoutes(router, authService, fleetService)
@@ -524,7 +527,7 @@ func newCredentialRouteTestRouterWithLog(
 	RegisterCPOAnalyticsRoutes(router, authService, cpoanalytics.NewService(nil))
 	RegisterCPOBoardRoutes(router, authService, cowboard.NewService(nil, fleetService))
 	RegisterCPOActivityRoutes(router, authService, activity.NewService(nil))
-	RegisterInboxRoutes(router, customerAuthService, inbox.NewService(nil))
+	RegisterNotificationRoutes(router, customerAuthService, driverAuthService, inbox.NewService(nil), notifysettings.NewService(nil, nil))
 	return router
 }
 

@@ -161,6 +161,12 @@ Migration files:
 | Charger status history (uptime) | `charger_connection_history` (one row per real change of a charger's online, offline or unknown state) and `connector_status_history` (one row per real change of a connector's OCPP status); written by the HAL fact projection in the transaction that advances `hal_charger_runtime` / `hal_connector_runtime`; a repeat of the same status is not stored, except a connection that took over from one still open (`replaced_open_connection`); rows go with their charger or connector on delete |
 | Disputes | `support_tickets.dispute_reason` plus one of `charging_session_id`, `roaming_booking_id`, `wallet_transaction_id` on a customer ticket; session and booking keys include `(cpo_id, customer_id)`, so only the customer's own item fits; one open (`OPEN`/`IN_PROGRESS`) dispute per item by partial unique index |
 | Office wallet actions | `wallet_adjustments` (one office credit or correction: action, direction, amount, reason category, staff note, optional dispute, staff member); 1:1 with its `wallet_transactions` row, which links back through `wallet_adjustment_id` |
+| Notification settings | `notification_topic_rules` (what a CPO lets people switch off), `customer_notification_choices`, `driver_notification_choices` (each person's switches), `staff_notification_choices` (each staff member's Email and Pop-up boxes); no row means the default |
+| Driver inbox | `driver_inbox_messages`, same shape as the customer inbox |
+| Messages to customers | `customer_news` and `customer_news_groups` (title, line, all customers or groups, send time, status, how far sending got) |
+| Office notifications | `office_messages` (bell list), `office_message_reads`, `office_problems` (what the checker has seen), `office_checks` (one row per CPO: first look, last daily summary) |
+| CPO mailbox | `cpo_mailboxes` (own SMTP mailbox; password sealed with the credential key) |
+| Browser pop-ups | `web_push_keys` (one key pair, private key sealed with the credential key), `staff_push_subscriptions` (one row per browser) |
 | Customer inbox | `customer_inbox_messages` (one saved message for one customer: type, fixed title and line, optional resource, `read_at`); tenant-composite key to the customer, removed with the customer; kept with no delete |
 | Durable operational notification | `operational_events`, scoped to a CPO and optionally a customer or a CoW Driver |
 
@@ -353,6 +359,12 @@ Migration files:
   sends the lowest first; partial index `ix_mail_outbox_priority`) and adds
   `NOTIFICATION` to the template CHECK (`NOT VALID`). The down migration refuses
   while a `NOTIFICATION` mail exists.
+- Migrations `000119` to `000123` add the notification centre: topic rules,
+  personal choices and the Driver inbox (`000119`); messages to customers
+  (`000120`; a group used by a waiting message can't be deleted); the office
+  bell list, checker state and staff choices (`000121`); a CPO's own mailbox
+  (`000122`); browser pop-ups (`000123`). They only add tables; each down
+  migration drops its own.
 
 ## Migration Behavior
 
