@@ -867,6 +867,7 @@ func parseChargingLimit(request *ChargingLimitRequest) (chargingLimitSelection, 
 // intent contributes a physical boundary in its own requested dimension;
 // wallet safety contributes a tariff-billed-dimension boundary. No path
 // estimates energy from time or time from energy.
+
 func deriveChargingLimit(balance decimal.Decimal, pricing tariffPricing, gst models.GST, _ models.Connector, settings models.Settings, selection chargingLimitSelection) (effectiveChargingLimit, error) {
 	if balance.LessThanOrEqual(decimal.Zero) {
 		return effectiveChargingLimit{}, errChargingLimitUnaffordable
