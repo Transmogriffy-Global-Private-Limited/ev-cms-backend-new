@@ -2468,7 +2468,7 @@ hold only the topics the person's permissions allow.
 
 - `GET /api/v1/cpo/notification-rules` (`settings.read`): lists customer/driver notification rules.
 - `PUT /api/v1/cpo/notification-rules/{topic}` (`settings.manage`): updates `may_switch_off` (`400` `invalid_request`, `404` `notification_topic_not_found`).
-- `GET /api/v1/cpo/office-messages` (signed-in CPO staff; per-topic permission inside service): lists office bell messages (`400` `invalid_cursor`, `404` `notification_topic_not_found`).
+- `GET /api/v1/cpo/office-messages` (signed-in CPO staff; per-topic permission inside service): lists office bell messages (`400` `invalid_cursor`, `404` `notification_topic_not_found`). For a message about one charger, `resource_id` is the public six-character `charger_id`.
 - `POST /api/v1/cpo/office-messages/{message_id}/read` (signed-in CPO staff): marks one message read (`400` `invalid_request`, `404` `message_not_found`).
 - `POST /api/v1/cpo/office-messages/read-all` (signed-in CPO staff): marks all visible messages read.
 - `GET /api/v1/cpo/notification-choices` (signed-in CPO staff): lists per-topic `email` and `popup` preferences.

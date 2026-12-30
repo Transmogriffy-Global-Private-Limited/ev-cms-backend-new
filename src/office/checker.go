@@ -200,7 +200,11 @@ func (service *Service) compare(tx *gorm.DB, cpoID uuid.UUID, open []cpoanalytic
 		}
 		var messageID *uuid.UUID
 		if !silent {
-			id, err := service.save(tx, problemMessage(cpoID, topic, problem, fresh))
+			message, err := linked(tx, problemMessage(cpoID, topic, problem, fresh))
+			if err != nil {
+				return err
+			}
+			id, err := service.save(tx, message)
 			if err != nil {
 				return err
 			}
@@ -261,6 +265,19 @@ func (service *Service) settle(tx *gorm.DB, cpoID uuid.UUID, reopened, closed []
 		return fmt.Errorf("forget old problems: %w", err)
 	}
 	return nil
+}
+
+// linked gives a message about one charger the public ID its page opens with.
+func linked(tx *gorm.DB, message Message) (Message, error) {
+	if message.ResourceType != "CHARGER" {
+		return message, nil
+	}
+	var publicID string
+	if err := tx.Raw(`SELECT charger_id FROM chargers WHERE cpo_id = ? AND id = ?`, message.CPOID, message.ResourceID).Row().Scan(&publicID); err != nil {
+		return message, fmt.Errorf("load public charger id: %w", err)
+	}
+	message.ResourceID = publicID
+	return message, nil
 }
 
 // problemMessage words one bell entry for the new problems of a kind.

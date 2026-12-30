@@ -175,6 +175,11 @@ func TestProblemsAreToldOnceAndSolveThemselves(t *testing.T) {
 	r.round(time.Minute)
 	r.check("within ten minutes: mails", r.mails(owner), 2)
 	r.check("within ten minutes: pop-ups", len(r.popups(owner)), 3)
+	var publicID string
+	tenantfixture.Must(t, r.database.Raw(`SELECT charger_id FROM chargers WHERE id = ?`, c).Row().Scan(&publicID))
+	single, popup := r.list(owner).Items[0], r.screen.shown[len(r.screen.shown)-1].popup
+	r.check("one charger opens its page", single.ResourceType+" "+single.ResourceID, "CHARGER "+publicID)
+	r.check("its pop-up too", popup.ResourceType+" "+popup.ResourceID, "CHARGER "+publicID)
 	r.round(10 * time.Minute)
 	r.check("after ten minutes: mails", r.mails(owner), 3)
 

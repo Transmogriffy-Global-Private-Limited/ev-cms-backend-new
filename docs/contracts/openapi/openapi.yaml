@@ -21015,7 +21015,9 @@ components:
               title: {type: string}
               next_step: {type: string}
         resource_type: {type: string}
-        resource_id: {type: string}
+        resource_id:
+          type: string
+          description: The record a click opens. For `CHARGER` it is the public six-character `charger_id`; for `ATTENTION` the kind of problem or `ALL`; otherwise the record's `id`.
         created_at: {type: string, format: date-time}
         solved_at: {type: string, format: date-time, nullable: true}
         read_at: {type: string, format: date-time, nullable: true}
