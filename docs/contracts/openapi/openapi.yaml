@@ -12196,7 +12196,7 @@ paths:
       summary: List CPO customer notification rules
       description: Returns the CPO's notification rules for customer-facing topics. Requires `settings.read`.
       operationId: listCPONotificationRules
-      security: [{bearerAuth: []}]
+      security: [{BearerAuth: [], CPOAppID: []}]
       responses:
         "200":
           description: Notification rules list.
@@ -12211,7 +12211,7 @@ paths:
       summary: Update a CPO customer notification rule
       description: Updates whether customers may switch off a notification topic. Requires `settings.manage`.
       operationId: updateCPONotificationRule
-      security: [{bearerAuth: []}]
+      security: [{BearerAuth: [], CPOAppID: []}]
       parameters:
         - name: topic
           in: path
@@ -12244,7 +12244,7 @@ paths:
       summary: List CPO office bell messages
       description: Lists office-facing notification messages for the signed-in CPO staff member, filtered by their topic permissions.
       operationId: listCPOOfficeMessages
-      security: [{bearerAuth: []}]
+      security: [{BearerAuth: [], CPOAppID: []}]
       parameters:
         - name: topic
           in: query
@@ -12275,7 +12275,7 @@ paths:
       summary: Mark an office message as read
       description: Marks a single office message as read for the signed-in CPO staff member.
       operationId: markCPOOfficeMessageRead
-      security: [{bearerAuth: []}]
+      security: [{BearerAuth: [], CPOAppID: []}]
       parameters:
         - name: message_id
           in: path
@@ -12301,7 +12301,7 @@ paths:
       summary: Mark all office messages as read
       description: Marks all readable office messages as read for the signed-in CPO staff member.
       operationId: markAllCPOOfficeMessagesRead
-      security: [{bearerAuth: []}]
+      security: [{BearerAuth: [], CPOAppID: []}]
       responses:
         "200":
           description: Read-all result.
@@ -12323,7 +12323,7 @@ paths:
       summary: List CPO staff notification choices
       description: Returns email and pop-up notification choices for the signed-in CPO staff member.
       operationId: listCPONotificationChoices
-      security: [{bearerAuth: []}]
+      security: [{BearerAuth: [], CPOAppID: []}]
       responses:
         "200":
           description: Notification choices.
@@ -12338,7 +12338,7 @@ paths:
       summary: Update a CPO staff notification choice
       description: Updates email and pop-up preferences for an office notification topic.
       operationId: updateCPONotificationChoice
-      security: [{bearerAuth: []}]
+      security: [{BearerAuth: [], CPOAppID: []}]
       parameters:
         - name: topic
           in: path
@@ -12372,7 +12372,7 @@ paths:
       summary: List customer news broadcasts
       description: Lists customer news broadcasts for the CPO. Requires `customer_news.send`.
       operationId: listCPOCustomerNews
-      security: [{bearerAuth: []}]
+      security: [{BearerAuth: [], CPOAppID: []}]
       parameters:
         - name: before
           in: query
@@ -12397,7 +12397,7 @@ paths:
       summary: Create a customer news broadcast
       description: Creates or schedules a customer news broadcast. Requires `customer_news.send`.
       operationId: createCPOCustomerNews
-      security: [{bearerAuth: []}]
+      security: [{BearerAuth: [], CPOAppID: []}]
       requestBody:
         required: true
         content:
@@ -12420,7 +12420,7 @@ paths:
       summary: Count customers for a news broadcast
       description: Counts how many customers would receive a news broadcast. Requires `customer_news.send`.
       operationId: countCPOCustomerNewsRecipients
-      security: [{bearerAuth: []}]
+      security: [{BearerAuth: [], CPOAppID: []}]
       requestBody:
         required: true
         content:
@@ -12457,7 +12457,7 @@ paths:
       summary: Get a customer news broadcast
       description: Returns a single customer news broadcast. Requires `customer_news.send`.
       operationId: getCPOCustomerNews
-      security: [{bearerAuth: []}]
+      security: [{BearerAuth: [], CPOAppID: []}]
       parameters:
         - name: news_id
           in: path
@@ -12481,7 +12481,7 @@ paths:
       summary: Update a scheduled customer news broadcast
       description: Updates a scheduled customer news broadcast before it is sent. Requires `customer_news.send`.
       operationId: updateCPOCustomerNews
-      security: [{bearerAuth: []}]
+      security: [{BearerAuth: [], CPOAppID: []}]
       parameters:
         - name: news_id
           in: path
@@ -12515,7 +12515,7 @@ paths:
       summary: Cancel a scheduled customer news broadcast
       description: Cancels a scheduled customer news broadcast. Requires `customer_news.send`.
       operationId: cancelCPOCustomerNews
-      security: [{bearerAuth: []}]
+      security: [{BearerAuth: [], CPOAppID: []}]
       parameters:
         - name: news_id
           in: path
@@ -12544,7 +12544,7 @@ paths:
       summary: Get CPO custom mailbox settings
       description: Returns the CPO's custom SMTP mailbox settings (never the password). Requires `settings.read`.
       operationId: getCPOMailbox
-      security: [{bearerAuth: []}]
+      security: [{BearerAuth: [], CPOAppID: []}]
       responses:
         "200":
           description: Mailbox settings.
@@ -12557,7 +12557,7 @@ paths:
       summary: Save CPO custom mailbox settings
       description: Saves and tests the CPO's custom SMTP mailbox settings. Requires `settings.manage`.
       operationId: putCPOMailbox
-      security: [{bearerAuth: []}]
+      security: [{BearerAuth: [], CPOAppID: []}]
       requestBody:
         required: true
         content:
@@ -12578,7 +12578,7 @@ paths:
       summary: Delete CPO custom mailbox settings
       description: Removes the CPO's custom SMTP mailbox settings and falls back to platform mail. Requires `settings.manage`.
       operationId: deleteCPOMailbox
-      security: [{bearerAuth: []}]
+      security: [{BearerAuth: [], CPOAppID: []}]
       responses:
         "204":
           description: Mailbox deleted.
@@ -12592,7 +12592,7 @@ paths:
       summary: Test CPO custom mailbox settings
       description: Re-tests the saved CPO custom SMTP mailbox settings. Requires `settings.manage`.
       operationId: testCPOMailbox
-      security: [{bearerAuth: []}]
+      security: [{BearerAuth: [], CPOAppID: []}]
       responses:
         "200":
           description: Mailbox test result.
@@ -12610,7 +12610,7 @@ paths:
       summary: Get browser push public key
       description: Returns the VAPID public key for browser push notifications.
       operationId: getCPOBrowserPopupKey
-      security: [{bearerAuth: []}]
+      security: [{BearerAuth: [], CPOAppID: []}]
       responses:
         "200":
           description: VAPID public key.
@@ -12632,7 +12632,7 @@ paths:
       summary: Subscribe browser for push pop-ups
       description: Registers a browser push subscription for the signed-in CPO staff member.
       operationId: subscribeCPOBrowserPopups
-      security: [{bearerAuth: []}]
+      security: [{BearerAuth: [], CPOAppID: []}]
       requestBody:
         required: true
         content:
@@ -12667,7 +12667,7 @@ paths:
       summary: Unsubscribe browser from push pop-ups
       description: Removes a browser push subscription for the signed-in CPO staff member.
       operationId: unsubscribeCPOBrowserPopups
-      security: [{bearerAuth: []}]
+      security: [{BearerAuth: [], CPOAppID: []}]
       requestBody:
         required: true
         content:

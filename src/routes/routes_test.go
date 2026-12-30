@@ -20,19 +20,23 @@ import (
 	apidocs "github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/docs/contracts/openapi"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/activity"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/auth"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/broadcast"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/config"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cowboard"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cowfleet"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cowpricing"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cpo"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cpoanalytics"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/cpomailbox"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/customerauth"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/customerblock"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/driverauth"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/driverduty"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/integrations"
 	cmsmail "github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/mail"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/office"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/operationalrealtime"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/webpush"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/platformops"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/roaming"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/security"
@@ -543,7 +547,7 @@ func newCredentialRouteTestRouterWithLog(
 	roamingService := roaming.NewService(nil, nil, customerAuthService, config.Roaming{})
 	RegisterRoamingRoutes(router, customerAuthService, driverAuthService, roamingService)
 	RegisterCPORoamingRoutes(router, authService, roamingService)
-	RegisterCPONotificationCenterRoutes(router, authService, nil, nil, nil, nil, nil)
+	RegisterCPONotificationCenterRoutes(router, authService, &notifysettings.Service{}, &office.Service{}, &broadcast.Service{}, &cpomailbox.Service{}, &webpush.Service{})
 	RegisterCPOCustomerAccountRoutes(router, authService, walletadjust.NewService(nil), customerblock.NewService(nil))
 	RegisterCPOAnalyticsRoutes(router, authService, cpoanalytics.NewService(nil))
 	RegisterCPOBoardRoutes(router, authService, cowboard.NewService(nil, fleetService))

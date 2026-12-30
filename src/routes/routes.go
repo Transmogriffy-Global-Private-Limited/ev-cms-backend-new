@@ -305,9 +305,9 @@ func RegisterCPONotificationCenterRoutes(
 	if router == nil || authService == nil {
 		return
 	}
-	notifysettings.RegisterCPORoutes(router.Group("/api/v1"), authService, rules)
-	office.RegisterCPORoutes(router.Group("/api/v1"), authService, officeService)
-	broadcast.RegisterCPORoutes(router.Group("/api/v1"), authService, broadcastService)
-	cpomailbox.RegisterCPORoutes(router.Group("/api/v1"), authService, mailboxService)
-	webpush.RegisterCPORoutes(router.Group("/api/v1"), authService, webPushService)
+	notifysettings.RegisterCPORoutes(router.Group("/api/v1/cpo"), authService, rules)
+	office.RegisterCPORoutes(router.Group("/api/v1/cpo"), authService, officeService)
+	broadcast.RegisterCPORoutes(router.Group("/api/v1/cpo"), authService, broadcastService)
+	cpomailbox.RegisterCPORoutes(router.Group("/api/v1/cpo"), authService, mailboxService)
+	webpush.RegisterCPORoutes(router.Group("/api/v1/cpo"), authService, webPushService)
 }
