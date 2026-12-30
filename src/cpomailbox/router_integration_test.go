@@ -13,6 +13,7 @@ import (
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/constants"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/models"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/security"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/testsupport/smtpsink"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/testsupport/tenantfixture"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -21,7 +22,7 @@ import (
 func TestCPOMailboxRoutesWithPostgreSQL(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
-	svc, _, database := setup(t)
+	svc, sink, database := setup(t)
 	tf := tenantfixture.New(t, database)
 	var cpoRow models.CPO
 	if err := database.First(&cpoRow, "id = ?", tf.CPOID).Error; err != nil {
@@ -121,4 +122,40 @@ func TestCPOMailboxRoutesWithPostgreSQL(t *testing.T) {
 	if rec := doReq(http.MethodDelete, "/api/v1/cpo/mailbox", ownerToken, nil); rec.Code != http.StatusNotFound {
 		t.Fatalf("DELETE mailbox unconfigured: got %d, want 404 (%s)", rec.Code, rec.Body.String())
 	}
+
+	// Connect, test and remove a mailbox against the test mail server.
+	const password = "mailbox-password-1"
+	connect := []byte(`{"host":"smtp.sunrise.example","port":465,"username":"hello@sunrise.example","password":"` + password + `","from_address":"hello@sunrise.example"}`)
+	expect := func(label string, rec *httptest.ResponseRecorder, status int, part string) {
+		t.Helper()
+		if rec.Code != status || !strings.Contains(rec.Body.String(), part) {
+			t.Fatalf("%s: got %d (%s), want %d with %s", label, rec.Code, rec.Body.String(), status, part)
+		}
+		if strings.Contains(rec.Body.String(), password) {
+			t.Fatalf("%s: the answer holds the password", label)
+		}
+	}
+	sink.Break(smtpsink.RefuseLogin)
+	expect("PUT mailbox, login refused", doReq(http.MethodPut, "/api/v1/cpo/mailbox", ownerToken, connect), http.StatusUnprocessableEntity, `"mailbox_test_failed"`)
+	expect("GET mailbox after a failed test", doReq(http.MethodGet, "/api/v1/cpo/mailbox", ownerToken, nil), http.StatusOK, `"connected":false`)
+	sink.Break("")
+	expect("PUT mailbox", doReq(http.MethodPut, "/api/v1/cpo/mailbox", ownerToken, connect), http.StatusOK, `"connected":true`)
+	expect("GET mailbox", doReq(http.MethodGet, "/api/v1/cpo/mailbox", ownerToken, nil), http.StatusOK, `"connected":true`)
+	expect("POST mailbox/test", doReq(http.MethodPost, "/api/v1/cpo/mailbox/test", ownerToken, nil), http.StatusOK, `"working":true`)
+
+	// Another company neither sees nor removes it.
+	otherTF := tenantfixture.New(t, database)
+	ownAppID := cpoRow.AppID
+	var otherCPO models.CPO
+	if err := database.First(&otherCPO, "id = ?", otherTF.CPOID).Error; err != nil {
+		t.Fatalf("load other CPO: %v", err)
+	}
+	otherToken := issueToken(otherTF.Staff(t, constants.CPORoleOwner))
+	cpoRow.AppID = otherCPO.AppID
+	expect("other CPO GET mailbox", doReq(http.MethodGet, "/api/v1/cpo/mailbox", otherToken, nil), http.StatusOK, `"connected":false`)
+	expect("other CPO DELETE mailbox", doReq(http.MethodDelete, "/api/v1/cpo/mailbox", otherToken, nil), http.StatusNotFound, `"mailbox_not_connected"`)
+	cpoRow.AppID = ownAppID
+
+	expect("DELETE mailbox", doReq(http.MethodDelete, "/api/v1/cpo/mailbox", ownerToken, nil), http.StatusNoContent, "")
+	expect("GET mailbox after removal", doReq(http.MethodGet, "/api/v1/cpo/mailbox", ownerToken, nil), http.StatusOK, `"connected":false`)
 }

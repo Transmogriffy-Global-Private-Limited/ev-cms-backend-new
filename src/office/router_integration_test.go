@@ -62,27 +62,21 @@ func TestOfficeCPORoutesWithPostgreSQL(t *testing.T) {
 	router := gin.New()
 	RegisterCPORoutes(router.Group("/api/v1/cpo"), authService, svc)
 
-	owner := tf.Staff(t, constants.CPORoleOwner)
-	now := time.Now().UTC()
-	sessionID := uuid.New()
-	session := models.AuthSession{
-		ID:           sessionID,
-		UserID:       owner.UserID,
-		Scope:        constants.AuthScopeCPO,
-		CPOID:        owner.CPOID,
-		Role:         owner.Role,
-		TokenVersion: 1,
-		CreatedAt:    now,
-		LastSeenAt:   now,
-		ExpiresAt:    now.Add(time.Hour),
+	issueToken := func(p auth.Principal) string {
+		t.Helper()
+		now, sessionID := time.Now().UTC(), uuid.New()
+		if err := database.Create(&models.AuthSession{ID: sessionID, UserID: p.UserID, Scope: constants.AuthScopeCPO, CPOID: p.CPOID, Role: p.Role,
+			TokenVersion: 1, CreatedAt: now, LastSeenAt: now, ExpiresAt: now.Add(time.Hour)}).Error; err != nil {
+			t.Fatalf("create staff session: %v", err)
+		}
+		issued, _, err := tokens.Issue(now, p.UserID, sessionID, constants.AuthScopeCPO, p.CPOID, p.Role, 1)
+		if err != nil {
+			t.Fatalf("issue token: %v", err)
+		}
+		return issued
 	}
-	if err := database.Create(&session).Error; err != nil {
-		t.Fatalf("create staff session: %v", err)
-	}
-	token, _, err := tokens.Issue(now, owner.UserID, sessionID, constants.AuthScopeCPO, owner.CPOID, owner.Role, 1)
-	if err != nil {
-		t.Fatalf("issue token: %v", err)
-	}
+	token := issueToken(tf.Staff(t, constants.CPORoleOwner))
+	limited := tf.Staff(t, constants.CPORoleViewer) // before the messages: staff don't see older ones
 
 	doReq := func(method, path string, body []byte) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, path, bytes.NewReader(body))
@@ -100,7 +94,7 @@ func TestOfficeCPORoutesWithPostgreSQL(t *testing.T) {
 		t.Fatalf("tell charger message: %v", err)
 	}
 	if err := svc.Tell(database, Message{CPOID: tf.CPOID, Topic: Topic("daily_summary"), Kind: "daily_summary", Title: "Summary", Line: "Daily", NextStep: "Review", ResourceType: "summary", ResourceID: "D1"}); err != nil {
-		t.Fatalf("tell wallet message: %v", err)
+		t.Fatalf("tell summary message: %v", err)
 	}
 
 	rec := doReq(http.MethodGet, "/api/v1/cpo/office-messages", nil)
@@ -136,5 +130,38 @@ func TestOfficeCPORoutesWithPostgreSQL(t *testing.T) {
 	}
 	if rec := doReq(http.MethodPut, "/api/v1/cpo/notification-choices/daily_summary", []byte(`{"email":true}`)); rec.Code != http.StatusOK {
 		t.Fatalf("PUT notification-choices: got %d, want 200 (%s)", rec.Code, rec.Body.String())
+	}
+
+	// Staff with only chargers.read see only Chargers, in the bell and in the choices.
+	for _, topic := range topics {
+		if topic.key == TopicChargers {
+			continue
+		}
+		if err := database.Exec(`INSERT INTO cpo_membership_permission_overrides (membership_id, permission, effect, created_by) SELECT id, ?, 'DENY', user_id FROM cpo_memberships WHERE user_id = ?`,
+			topic.permission, limited.UserID).Error; err != nil {
+			t.Fatalf("deny %s: %v", topic.permission, err)
+		}
+	}
+	token = issueToken(limited)
+	rec = doReq(http.MethodGet, "/api/v1/cpo/office-messages", nil)
+	var seen PageView
+	if err := json.Unmarshal(rec.Body.Bytes(), &seen); err != nil || rec.Code != http.StatusOK || len(seen.Items) != 1 || seen.Items[0].Topic != TopicChargers {
+		t.Fatalf("bell with only chargers.read: got %d (%s), want the charger message only", rec.Code, rec.Body.String())
+	}
+	rec = doReq(http.MethodGet, "/api/v1/cpo/notification-choices", nil)
+	var choices ChoicesView
+	if err := json.Unmarshal(rec.Body.Bytes(), &choices); err != nil || rec.Code != http.StatusOK || len(choices.Topics) != 1 || choices.Topics[0].Topic != TopicChargers {
+		t.Fatalf("choices with only chargers.read: got %d (%s), want Chargers only", rec.Code, rec.Body.String())
+	}
+
+	// Another company can't see or read the message.
+	otherTF := tenantfixture.New(t, database)
+	cpoRow = models.CPO{}
+	if err := database.First(&cpoRow, "id = ?", otherTF.CPOID).Error; err != nil {
+		t.Fatalf("load other CPO: %v", err)
+	}
+	token = issueToken(otherTF.Staff(t, constants.CPORoleOwner))
+	if rec := doReq(http.MethodPost, "/api/v1/cpo/office-messages/"+page.Items[0].ID.String()+"/read", nil); rec.Code != http.StatusNotFound {
+		t.Fatalf("other CPO POST office-messages/read: got %d, want 404 (%s)", rec.Code, rec.Body.String())
 	}
 }

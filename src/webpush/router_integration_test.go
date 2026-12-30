@@ -132,7 +132,16 @@ func TestWebPushCPORoutesWithPostgreSQL(t *testing.T) {
 	if err := svc.Unsubscribe(t.Context(), otherOwner, "https://fcm.googleapis.com/fcm/send/test-1"); err != nil {
 		t.Fatalf("other CPO unsubscribe: %v", err)
 	}
+	saved := func(want int64) {
+		t.Helper()
+		var count int64
+		if err := database.Model(&subscriptionRow{}).Where("endpoint = ?", "https://fcm.googleapis.com/fcm/send/test-1").Count(&count).Error; err != nil || count != want {
+			t.Fatalf("saved browsers = %d (%v), want %d", count, err, want)
+		}
+	}
+	saved(1)
 	if rec := doReq(http.MethodPost, "/api/v1/cpo/browser-popups/unsubscribe", []byte(`{"endpoint":"https://fcm.googleapis.com/fcm/send/test-1"}`)); rec.Code != http.StatusNoContent {
 		t.Fatalf("POST browser-popups/unsubscribe: got %d, want 204 (%s)", rec.Code, rec.Body.String())
 	}
+	saved(0)
 }

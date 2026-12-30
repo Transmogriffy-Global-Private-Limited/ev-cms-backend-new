@@ -2442,9 +2442,31 @@ one CPO.
 - Every download writes audit `REPORT_DOWNLOADED` with the report, range, row
   count and whether customer names were in it.
 
+### 9.4F `GET /api/v1/cpo/activity-log`
+
+Who did what in this CPO, newest first, in plain sentences. It checks
+`activity.read` (Owner and Admin by default; an Owner can give it to other
+staff) and does not need the CoW module.
+
+- Filters, all optional and used together: `from` (included), `to` (not
+  included), `staff_id`, `area` (can be repeated), `charger_id`, `customer_id`,
+  `van_id`, `driver_id`.
+- `limit` is 1 to 100, default 25. For the next page send `next_before` and
+  `next_before_id` back as `before` and `before_id`, both together.
+- Staff sign-ins show only with `area=SIGN_INS`.
+- What the platform did shows as `TransEV platform` with a null `who.id` and no
+  reason. What customers and Drivers do for themselves is not in the log.
+- `text` is the whole sentence. In `changes`, `from` is null when the old value
+  was not recorded. Customers are not named without `customers.read`.
+- An unknown area, a bad id, time, limit or page marker is `400 invalid_query`.
+
 ### 9.4G CPO Notification Centre
 
-- `GET /api/v1/cpo/notification-rules` (`settings.read`): lists customer/driver notification rules (`403` `cpo_permission_denied` / `cpo_app_id_mismatch`).
+A route with a permission in brackets answers `403 forbidden` to staff without it.
+The other routes are open to all staff of the CPO; the bell list and the choices
+hold only the topics the person's permissions allow.
+
+- `GET /api/v1/cpo/notification-rules` (`settings.read`): lists customer/driver notification rules.
 - `PUT /api/v1/cpo/notification-rules/{topic}` (`settings.manage`): updates `may_switch_off` (`400` `invalid_request`, `404` `notification_topic_not_found`).
 - `GET /api/v1/cpo/office-messages` (signed-in CPO staff; per-topic permission inside service): lists office bell messages (`400` `invalid_cursor`, `404` `notification_topic_not_found`).
 - `POST /api/v1/cpo/office-messages/{message_id}/read` (signed-in CPO staff): marks one message read (`400` `invalid_request`, `404` `message_not_found`).
@@ -2464,24 +2486,6 @@ one CPO.
 - `GET /api/v1/cpo/browser-popups/key` (signed-in CPO staff): returns the VAPID public key.
 - `POST /api/v1/cpo/browser-popups/subscribe` (signed-in CPO staff): saves a browser push subscription (`400` `invalid_request` / `invalid_subscription`).
 - `POST /api/v1/cpo/browser-popups/unsubscribe` (signed-in CPO staff): removes a browser push subscription (`400` `invalid_request`).
-
-### 9.4F `GET /api/v1/cpo/activity-log`
-
-Who did what in this CPO, newest first, in plain sentences. It checks
-`activity.read` (Owner and Admin by default; an Owner can give it to other
-staff) and does not need the CoW module.
-
-- Filters, all optional and used together: `from` (included), `to` (not
-  included), `staff_id`, `area` (can be repeated), `charger_id`, `customer_id`,
-  `van_id`, `driver_id`.
-- `limit` is 1 to 100, default 25. For the next page send `next_before` and
-  `next_before_id` back as `before` and `before_id`, both together.
-- Staff sign-ins show only with `area=SIGN_INS`.
-- What the platform did shows as `TransEV platform` with a null `who.id` and no
-  reason. What customers and Drivers do for themselves is not in the log.
-- `text` is the whole sentence. In `changes`, `from` is null when the old value
-  was not recorded. Customers are not named without `customers.read`.
-- An unknown area, a bad id, time, limit or page marker is `400 invalid_query`.
 
 ### 9.5 `POST /api/v1/cpo/hubs`
 
