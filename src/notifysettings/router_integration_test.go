@@ -12,6 +12,7 @@ import (
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/config"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/constants"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/models"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/operationalrealtime"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/security"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/testsupport/tenantfixture"
 	"github.com/gin-gonic/gin"
@@ -28,7 +29,7 @@ func TestNotifySettingsCPORoutesWithPostgreSQL(t *testing.T) {
 		t.Fatalf("load CPO: %v", err)
 	}
 
-	svc := NewService(database, nil)
+	svc := NewService(database, operationalrealtime.New(database, config.Platform{}))
 	tokens, err := security.NewTokenManager(
 		"notifysettings-test",
 		"notifysettings-test-api",

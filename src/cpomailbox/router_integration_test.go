@@ -114,7 +114,7 @@ func TestCPOMailboxRoutesWithPostgreSQL(t *testing.T) {
 	if rec := doReq(http.MethodPost, "/api/v1/cpo/mailbox/test", ownerToken, nil); rec.Code != http.StatusNotFound {
 		t.Fatalf("POST mailbox/test unconfigured: got %d, want 404 (%s)", rec.Code, rec.Body.String())
 	}
-	if rec := doReq(http.MethodDelete, "/api/v1/cpo/mailbox", ownerToken, nil); rec.Code != http.StatusNoContent {
-		t.Fatalf("DELETE mailbox: got %d, want 204 (%s)", rec.Code, rec.Body.String())
+	if rec := doReq(http.MethodDelete, "/api/v1/cpo/mailbox", ownerToken, nil); rec.Code != http.StatusNotFound {
+		t.Fatalf("DELETE mailbox unconfigured: got %d, want 404 (%s)", rec.Code, rec.Body.String())
 	}
 }
