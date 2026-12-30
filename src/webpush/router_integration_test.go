@@ -2,6 +2,9 @@ package webpush
 
 import (
 	"bytes"
+	"crypto/ecdh"
+	"crypto/rand"
+	"encoding/base64"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -107,7 +110,17 @@ func TestWebPushCPORoutesWithPostgreSQL(t *testing.T) {
 	if rec := doReq(http.MethodPost, "/api/v1/cpo/browser-popups/subscribe", []byte(`{}`)); rec.Code != http.StatusBadRequest {
 		t.Fatalf("POST browser-popups/subscribe empty: got %d, want 400 (%s)", rec.Code, rec.Body.String())
 	}
-	subBody := []byte(`{"endpoint":"https://push.example/1","expirationTime":null,"keys":{"p256dh":"k1","auth":"a1"}}`)
+	priv, err := ecdh.P256().GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatalf("generate p256 key: %v", err)
+	}
+	authSecret := make([]byte, 16)
+	if _, err := rand.Read(authSecret); err != nil {
+		t.Fatalf("generate auth secret: %v", err)
+	}
+	p256dh := base64.RawURLEncoding.EncodeToString(priv.PublicKey().Bytes())
+	authB64 := base64.RawURLEncoding.EncodeToString(authSecret)
+	subBody := []byte(`{"endpoint":"https://push.example/1","expirationTime":null,"keys":{"p256dh":"` + p256dh + `","auth":"` + authB64 + `"}}`)
 	if rec := doReq(http.MethodPost, "/api/v1/cpo/browser-popups/subscribe", subBody); rec.Code != http.StatusNoContent {
 		t.Fatalf("POST browser-popups/subscribe: got %d, want 204 (%s)", rec.Code, rec.Body.String())
 	}
