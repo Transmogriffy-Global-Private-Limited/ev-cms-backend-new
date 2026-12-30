@@ -120,11 +120,11 @@ func TestWebPushCPORoutesWithPostgreSQL(t *testing.T) {
 	}
 	p256dh := base64.RawURLEncoding.EncodeToString(priv.PublicKey().Bytes())
 	authB64 := base64.RawURLEncoding.EncodeToString(authSecret)
-	subBody := []byte(`{"endpoint":"https://push.example/1","expirationTime":null,"keys":{"p256dh":"` + p256dh + `","auth":"` + authB64 + `"}}`)
+	subBody := []byte(`{"endpoint":"https://fcm.googleapis.com/fcm/send/test-1","expirationTime":null,"keys":{"p256dh":"` + p256dh + `","auth":"` + authB64 + `"}}`)
 	if rec := doReq(http.MethodPost, "/api/v1/cpo/browser-popups/subscribe", subBody); rec.Code != http.StatusNoContent {
 		t.Fatalf("POST browser-popups/subscribe: got %d, want 204 (%s)", rec.Code, rec.Body.String())
 	}
-	if rec := doReq(http.MethodPost, "/api/v1/cpo/browser-popups/unsubscribe", []byte(`{"endpoint":"https://push.example/1"}`)); rec.Code != http.StatusNoContent {
+	if rec := doReq(http.MethodPost, "/api/v1/cpo/browser-popups/unsubscribe", []byte(`{"endpoint":"https://fcm.googleapis.com/fcm/send/test-1"}`)); rec.Code != http.StatusNoContent {
 		t.Fatalf("POST browser-popups/unsubscribe: got %d, want 204 (%s)", rec.Code, rec.Body.String())
 	}
 }
