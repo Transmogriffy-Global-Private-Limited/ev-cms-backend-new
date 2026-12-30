@@ -2442,6 +2442,29 @@ one CPO.
 - Every download writes audit `REPORT_DOWNLOADED` with the report, range, row
   count and whether customer names were in it.
 
+### 9.4G CPO Notification Centre
+
+- `GET /api/v1/cpo/notification-rules` (`settings.read`): lists customer/driver notification rules (`403` `cpo_permission_denied` / `cpo_app_id_mismatch`).
+- `PUT /api/v1/cpo/notification-rules/{topic}` (`settings.manage`): updates `may_switch_off` (`400` `invalid_request`, `404` `notification_topic_not_found`).
+- `GET /api/v1/cpo/office-messages` (signed-in CPO staff; per-topic permission inside service): lists office bell messages (`400` `invalid_cursor`, `404` `notification_topic_not_found`).
+- `POST /api/v1/cpo/office-messages/{message_id}/read` (signed-in CPO staff): marks one message read (`400` `invalid_request`, `404` `message_not_found`).
+- `POST /api/v1/cpo/office-messages/read-all` (signed-in CPO staff): marks all visible messages read.
+- `GET /api/v1/cpo/notification-choices` (signed-in CPO staff): lists per-topic `email` and `popup` preferences.
+- `PUT /api/v1/cpo/notification-choices/{topic}` (signed-in CPO staff): updates `email` and `popup` (`400` `invalid_request`, `404` `notification_topic_not_found`).
+- `GET /api/v1/cpo/customer-news` (`customer_news.send`): lists customer news broadcasts (`400` `invalid_cursor`).
+- `POST /api/v1/cpo/customer-news` (`customer_news.send`): creates or schedules a broadcast (`400` `invalid_request` / `invalid_message`, `404` `user_group_not_found`, `409` `outside_sending_hours`).
+- `POST /api/v1/cpo/customer-news/count` (`customer_news.send`): counts matching customers (`400` `invalid_request` / `invalid_message`).
+- `GET /api/v1/cpo/customer-news/{news_id}` (`customer_news.send`): gets one broadcast (`400` `invalid_request`, `404` `message_not_found`).
+- `PUT /api/v1/cpo/customer-news/{news_id}` (`customer_news.send`): updates a scheduled broadcast (`400` `invalid_request` / `invalid_message`, `404` `message_not_found` / `user_group_not_found`, `409` `outside_sending_hours` / `message_already_sent`).
+- `POST /api/v1/cpo/customer-news/{news_id}/cancel` (`customer_news.send`): cancels a scheduled broadcast (`400` `invalid_request`, `404` `message_not_found`, `409` `message_already_sent`).
+- `GET /api/v1/cpo/mailbox` (`settings.read`): gets custom SMTP mailbox settings (never returns password).
+- `PUT /api/v1/cpo/mailbox` (`settings.manage`): saves and tests custom SMTP mailbox settings (`400` `invalid_request` / `invalid_mailbox`, `422` `mailbox_test_failed`, `503` `mail_unavailable`).
+- `POST /api/v1/cpo/mailbox/test` (`settings.manage`): re-tests saved mailbox (`404` `mailbox_not_connected`, `422` `mailbox_test_failed`, `503` `mail_unavailable`).
+- `DELETE /api/v1/cpo/mailbox` (`settings.manage`): disconnects custom mailbox (`404` `mailbox_not_connected`).
+- `GET /api/v1/cpo/browser-popups/key` (signed-in CPO staff): returns the VAPID public key.
+- `POST /api/v1/cpo/browser-popups/subscribe` (signed-in CPO staff): saves a browser push subscription (`400` `invalid_request` / `invalid_subscription`).
+- `POST /api/v1/cpo/browser-popups/unsubscribe` (signed-in CPO staff): removes a browser push subscription (`400` `invalid_request`).
+
 ### 9.4F `GET /api/v1/cpo/activity-log`
 
 Who did what in this CPO, newest first, in plain sentences. It checks

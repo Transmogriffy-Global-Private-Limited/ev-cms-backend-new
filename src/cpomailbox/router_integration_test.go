@@ -21,14 +21,12 @@ import (
 func TestCPOMailboxRoutesWithPostgreSQL(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
-	database := tenantfixture.OpenDatabase(t)
+	svc, _, database := setup(t)
 	tf := tenantfixture.New(t, database)
 	var cpoRow models.CPO
 	if err := database.First(&cpoRow, "id = ?", tf.CPOID).Error; err != nil {
 		t.Fatalf("load CPO: %v", err)
 	}
-
-	svc := NewService(database, nil, config.Mail{}, nil)
 	tokens, err := security.NewTokenManager(
 		"cpomailbox-test",
 		"cpomailbox-test-api",
@@ -107,6 +105,12 @@ func TestCPOMailboxRoutesWithPostgreSQL(t *testing.T) {
 	}
 	if rec := doReq(http.MethodPut, "/api/v1/cpo/mailbox", viewerToken, []byte(`{}`)); rec.Code != http.StatusForbidden {
 		t.Fatalf("PUT mailbox as viewer: got %d, want 403 (%s)", rec.Code, rec.Body.String())
+	}
+	if rec := doReq(http.MethodPost, "/api/v1/cpo/mailbox/test", viewerToken, nil); rec.Code != http.StatusForbidden {
+		t.Fatalf("POST mailbox/test as viewer: got %d, want 403 (%s)", rec.Code, rec.Body.String())
+	}
+	if rec := doReq(http.MethodDelete, "/api/v1/cpo/mailbox", viewerToken, nil); rec.Code != http.StatusForbidden {
+		t.Fatalf("DELETE mailbox as viewer: got %d, want 403 (%s)", rec.Code, rec.Body.String())
 	}
 	if rec := doReq(http.MethodPut, "/api/v1/cpo/mailbox", ownerToken, []byte(`{}`)); rec.Code != http.StatusBadRequest {
 		t.Fatalf("PUT mailbox invalid body: got %d, want 400 (%s)", rec.Code, rec.Body.String())

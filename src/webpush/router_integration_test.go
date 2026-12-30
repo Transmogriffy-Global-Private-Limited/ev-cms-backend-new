@@ -124,6 +124,14 @@ func TestWebPushCPORoutesWithPostgreSQL(t *testing.T) {
 	if rec := doReq(http.MethodPost, "/api/v1/cpo/browser-popups/subscribe", subBody); rec.Code != http.StatusNoContent {
 		t.Fatalf("POST browser-popups/subscribe: got %d, want 204 (%s)", rec.Code, rec.Body.String())
 	}
+	if rec := doReq(http.MethodPost, "/api/v1/cpo/browser-popups/unsubscribe", []byte(`{}`)); rec.Code != http.StatusBadRequest {
+		t.Fatalf("POST browser-popups/unsubscribe empty: got %d, want 400 (%s)", rec.Code, rec.Body.String())
+	}
+	otherTF := tenantfixture.New(t, database)
+	otherOwner := otherTF.Staff(t, constants.CPORoleOwner)
+	if err := svc.Unsubscribe(t.Context(), otherOwner, "https://fcm.googleapis.com/fcm/send/test-1"); err != nil {
+		t.Fatalf("other CPO unsubscribe: %v", err)
+	}
 	if rec := doReq(http.MethodPost, "/api/v1/cpo/browser-popups/unsubscribe", []byte(`{"endpoint":"https://fcm.googleapis.com/fcm/send/test-1"}`)); rec.Code != http.StatusNoContent {
 		t.Fatalf("POST browser-popups/unsubscribe: got %d, want 204 (%s)", rec.Code, rec.Body.String())
 	}

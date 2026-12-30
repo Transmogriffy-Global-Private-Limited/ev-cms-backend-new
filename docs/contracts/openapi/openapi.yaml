@@ -876,7 +876,7 @@ paths:
       responses:
         "200": {description: CPO max continuous duty policy, content: {application/json: {schema: {$ref: "#/components/schemas/CPOCowDutyPolicy"}}}}
         "401": {$ref: "#/components/responses/Unauthorized"}
-        "403": {$ref: "#/components/responses/Forbidden"}
+        "403": {$ref: "#/components/responses/CPOBusinessForbidden"}
         "500": {$ref: "#/components/responses/InternalError"}
     put:
       tags: [CPO Operations - CoW Drivers]
@@ -2496,7 +2496,7 @@ paths:
       responses:
         "200": {description: CPO-wide ROAMING settings, content: {application/json: {schema: {$ref: "#/components/schemas/CoWRoamingSettingsView"}}}}
         "401": {$ref: "#/components/responses/Unauthorized"}
-        "403": {$ref: "#/components/responses/Forbidden"}
+        "403": {$ref: "#/components/responses/CPOBusinessForbidden"}
         "500": {$ref: "#/components/responses/InternalError"}
     put:
       tags: [CPO Operations - CoW Pricing]
@@ -12202,7 +12202,7 @@ paths:
           description: Notification rules list.
           content: {application/json: {schema: {$ref: "#/components/schemas/CPONotificationRulesView"}}}
         "401": {$ref: "#/components/responses/Unauthorized"}
-        "403": {$ref: "#/components/responses/Forbidden"}
+        "403": {$ref: "#/components/responses/CPOBusinessForbidden"}
         "500": {$ref: "#/components/responses/InternalError"}
 
   /api/v1/cpo/notification-rules/{topic}:
@@ -12232,10 +12232,13 @@ paths:
           description: Updated notification rules list.
           content: {application/json: {schema: {$ref: "#/components/schemas/CPONotificationRulesView"}}}
         "400":
-          description: "`invalid_request` or `invalid_topic`."
+          description: "`invalid_request`."
           content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
         "401": {$ref: "#/components/responses/Unauthorized"}
-        "403": {$ref: "#/components/responses/Forbidden"}
+        "403": {$ref: "#/components/responses/CPOBusinessForbidden"}
+        "404":
+          description: "`notification_topic_not_found`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
         "500": {$ref: "#/components/responses/InternalError"}
 
   /api/v1/cpo/office-messages:
@@ -12263,10 +12266,13 @@ paths:
           description: Office messages page.
           content: {application/json: {schema: {$ref: "#/components/schemas/CPOOfficeMessagesPage"}}}
         "400":
-          description: "`invalid_request` or `invalid_topic`."
+          description: "`invalid_cursor`."
           content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
         "401": {$ref: "#/components/responses/Unauthorized"}
-        "403": {$ref: "#/components/responses/Forbidden"}
+        "403": {$ref: "#/components/responses/CPOBusinessForbidden"}
+        "404":
+          description: "`notification_topic_not_found`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
         "500": {$ref: "#/components/responses/InternalError"}
 
   /api/v1/cpo/office-messages/{message_id}/read:
@@ -12289,7 +12295,7 @@ paths:
           description: "`invalid_request`."
           content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
         "401": {$ref: "#/components/responses/Unauthorized"}
-        "403": {$ref: "#/components/responses/Forbidden"}
+        "403": {$ref: "#/components/responses/CPOBusinessForbidden"}
         "404":
           description: "`message_not_found`."
           content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
@@ -12310,11 +12316,12 @@ paths:
               schema:
                 type: object
                 additionalProperties: false
-                required: [unread_count]
+                required: [marked, unread_count]
                 properties:
-                  unread_count: {type: integer}
+                  marked: {type: integer, format: int64}
+                  unread_count: {type: integer, format: int64}
         "401": {$ref: "#/components/responses/Unauthorized"}
-        "403": {$ref: "#/components/responses/Forbidden"}
+        "403": {$ref: "#/components/responses/CPOBusinessForbidden"}
         "500": {$ref: "#/components/responses/InternalError"}
 
   /api/v1/cpo/notification-choices:
@@ -12329,7 +12336,7 @@ paths:
           description: Notification choices.
           content: {application/json: {schema: {$ref: "#/components/schemas/CPONotificationChoicesView"}}}
         "401": {$ref: "#/components/responses/Unauthorized"}
-        "403": {$ref: "#/components/responses/Forbidden"}
+        "403": {$ref: "#/components/responses/CPOBusinessForbidden"}
         "500": {$ref: "#/components/responses/InternalError"}
 
   /api/v1/cpo/notification-choices/{topic}:
@@ -12360,10 +12367,13 @@ paths:
           description: Updated notification choices.
           content: {application/json: {schema: {$ref: "#/components/schemas/CPONotificationChoicesView"}}}
         "400":
-          description: "`invalid_request` or `invalid_topic`."
+          description: "`invalid_request`."
           content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
         "401": {$ref: "#/components/responses/Unauthorized"}
-        "403": {$ref: "#/components/responses/Forbidden"}
+        "403": {$ref: "#/components/responses/CPOBusinessForbidden"}
+        "404":
+          description: "`notification_topic_not_found`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
         "500": {$ref: "#/components/responses/InternalError"}
 
   /api/v1/cpo/customer-news:
@@ -12387,10 +12397,10 @@ paths:
           description: Customer news page.
           content: {application/json: {schema: {$ref: "#/components/schemas/CPOCustomerNewsPage"}}}
         "400":
-          description: "`invalid_request`."
+          description: "`invalid_cursor`."
           content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
         "401": {$ref: "#/components/responses/Unauthorized"}
-        "403": {$ref: "#/components/responses/Forbidden"}
+        "403": {$ref: "#/components/responses/CPOBusinessForbidden"}
         "500": {$ref: "#/components/responses/InternalError"}
     post:
       tags: [CPO Operations - Account & Notifications]
@@ -12408,10 +12418,16 @@ paths:
           description: Created customer news broadcast.
           content: {application/json: {schema: {$ref: "#/components/schemas/CPOCustomerNewsView"}}}
         "400":
-          description: "`invalid_request`."
+          description: "`invalid_request` or `invalid_message`."
           content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
         "401": {$ref: "#/components/responses/Unauthorized"}
-        "403": {$ref: "#/components/responses/Forbidden"}
+        "403": {$ref: "#/components/responses/CPOBusinessForbidden"}
+        "404":
+          description: "`user_group_not_found`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "409":
+          description: "`outside_sending_hours`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
         "500": {$ref: "#/components/responses/InternalError"}
 
   /api/v1/cpo/customer-news/count:
@@ -12428,9 +12444,10 @@ paths:
             schema:
               type: object
               additionalProperties: false
+              required: [all_customers]
               properties:
                 all_customers: {type: boolean}
-                user_group_ids:
+                group_ids:
                   type: array
                   items: {type: string, format: uuid}
       responses:
@@ -12441,14 +12458,14 @@ paths:
               schema:
                 type: object
                 additionalProperties: false
-                required: [count]
+                required: [customers]
                 properties:
-                  count: {type: integer}
+                  customers: {type: integer, format: int64}
         "400":
-          description: "`invalid_request`."
+          description: "`invalid_request` or `invalid_message`."
           content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
         "401": {$ref: "#/components/responses/Unauthorized"}
-        "403": {$ref: "#/components/responses/Forbidden"}
+        "403": {$ref: "#/components/responses/CPOBusinessForbidden"}
         "500": {$ref: "#/components/responses/InternalError"}
 
   /api/v1/cpo/customer-news/{news_id}:
@@ -12471,9 +12488,9 @@ paths:
           description: "`invalid_request`."
           content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
         "401": {$ref: "#/components/responses/Unauthorized"}
-        "403": {$ref: "#/components/responses/Forbidden"}
+        "403": {$ref: "#/components/responses/CPOBusinessForbidden"}
         "404":
-          description: "`news_not_found`."
+          description: "`message_not_found`."
           content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
         "500": {$ref: "#/components/responses/InternalError"}
     put:
@@ -12497,15 +12514,15 @@ paths:
           description: Updated customer news broadcast.
           content: {application/json: {schema: {$ref: "#/components/schemas/CPOCustomerNewsView"}}}
         "400":
-          description: "`invalid_request`."
+          description: "`invalid_request` or `invalid_message`."
           content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
         "401": {$ref: "#/components/responses/Unauthorized"}
-        "403": {$ref: "#/components/responses/Forbidden"}
+        "403": {$ref: "#/components/responses/CPOBusinessForbidden"}
         "404":
-          description: "`news_not_found`."
+          description: "`message_not_found` or `user_group_not_found`."
           content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
         "409":
-          description: "`news_already_sent` or `news_already_cancelled`."
+          description: "`outside_sending_hours` or `message_already_sent`."
           content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
         "500": {$ref: "#/components/responses/InternalError"}
 
@@ -12529,12 +12546,12 @@ paths:
           description: "`invalid_request`."
           content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
         "401": {$ref: "#/components/responses/Unauthorized"}
-        "403": {$ref: "#/components/responses/Forbidden"}
+        "403": {$ref: "#/components/responses/CPOBusinessForbidden"}
         "404":
-          description: "`news_not_found`."
+          description: "`message_not_found`."
           content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
         "409":
-          description: "`news_already_sent` or `news_already_cancelled`."
+          description: "`message_already_sent`."
           content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
         "500": {$ref: "#/components/responses/InternalError"}
 
@@ -12550,7 +12567,7 @@ paths:
           description: Mailbox settings.
           content: {application/json: {schema: {$ref: "#/components/schemas/CPOMailboxView"}}}
         "401": {$ref: "#/components/responses/Unauthorized"}
-        "403": {$ref: "#/components/responses/Forbidden"}
+        "403": {$ref: "#/components/responses/CPOBusinessForbidden"}
         "500": {$ref: "#/components/responses/InternalError"}
     put:
       tags: [CPO Operations - Account & Notifications]
@@ -12568,11 +12585,17 @@ paths:
           description: Saved mailbox settings.
           content: {application/json: {schema: {$ref: "#/components/schemas/CPOMailboxView"}}}
         "400":
-          description: "`invalid_request`."
+          description: "`invalid_request` or `invalid_mailbox`."
           content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
         "401": {$ref: "#/components/responses/Unauthorized"}
-        "403": {$ref: "#/components/responses/Forbidden"}
+        "403": {$ref: "#/components/responses/CPOBusinessForbidden"}
+        "422":
+          description: "`mailbox_test_failed`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
         "500": {$ref: "#/components/responses/InternalError"}
+        "503":
+          description: "`mail_unavailable`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
     delete:
       tags: [CPO Operations - Account & Notifications]
       summary: Delete CPO custom mailbox settings
@@ -12583,7 +12606,10 @@ paths:
         "204":
           description: Mailbox deleted.
         "401": {$ref: "#/components/responses/Unauthorized"}
-        "403": {$ref: "#/components/responses/Forbidden"}
+        "403": {$ref: "#/components/responses/CPOBusinessForbidden"}
+        "404":
+          description: "`mailbox_not_connected`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
         "500": {$ref: "#/components/responses/InternalError"}
 
   /api/v1/cpo/mailbox/test:
@@ -12598,11 +12624,17 @@ paths:
           description: Mailbox test result.
           content: {application/json: {schema: {$ref: "#/components/schemas/CPOMailboxView"}}}
         "401": {$ref: "#/components/responses/Unauthorized"}
-        "403": {$ref: "#/components/responses/Forbidden"}
+        "403": {$ref: "#/components/responses/CPOBusinessForbidden"}
         "404":
-          description: "`mailbox_not_configured`."
+          description: "`mailbox_not_connected`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
+        "422":
+          description: "`mailbox_test_failed`."
           content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
         "500": {$ref: "#/components/responses/InternalError"}
+        "503":
+          description: "`mail_unavailable`."
+          content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
 
   /api/v1/cpo/browser-popups/key:
     get:
@@ -12623,7 +12655,7 @@ paths:
                 properties:
                   public_key: {type: string}
         "401": {$ref: "#/components/responses/Unauthorized"}
-        "403": {$ref: "#/components/responses/Forbidden"}
+        "403": {$ref: "#/components/responses/CPOBusinessForbidden"}
         "500": {$ref: "#/components/responses/InternalError"}
 
   /api/v1/cpo/browser-popups/subscribe:
@@ -12655,10 +12687,10 @@ paths:
         "204":
           description: Subscribed.
         "400":
-          description: "`invalid_request`."
+          description: "`invalid_request` or `invalid_subscription`."
           content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
         "401": {$ref: "#/components/responses/Unauthorized"}
-        "403": {$ref: "#/components/responses/Forbidden"}
+        "403": {$ref: "#/components/responses/CPOBusinessForbidden"}
         "500": {$ref: "#/components/responses/InternalError"}
 
   /api/v1/cpo/browser-popups/unsubscribe:
@@ -12685,7 +12717,7 @@ paths:
           description: "`invalid_request`."
           content: {application/json: {schema: {$ref: "#/components/schemas/ErrorEnvelope"}}}
         "401": {$ref: "#/components/responses/Unauthorized"}
-        "403": {$ref: "#/components/responses/Forbidden"}
+        "403": {$ref: "#/components/responses/CPOBusinessForbidden"}
         "500": {$ref: "#/components/responses/InternalError"}
 
 components:
@@ -20952,124 +20984,154 @@ components:
           items:
             type: object
             additionalProperties: false
-            required: [topic, may_switch_off]
+            required: [topic, audience, name, description, may_switch_off, default]
             properties:
               topic: {type: string}
+              audience: {type: string}
+              name: {type: string}
+              description: {type: string}
               may_switch_off: {type: boolean}
+              default: {type: boolean}
 
     CPOOfficeMessage:
       type: object
       additionalProperties: false
-      required: [id, topic, title, body, created_at]
+      required: [id, topic, topic_name, kind, title, line, next_step, items, resource_type, resource_id, created_at, solved_at, read_at]
       properties:
         id: {type: string, format: uuid}
         topic: {type: string}
+        topic_name: {type: string}
+        kind: {type: string}
         title: {type: string}
-        body: {type: string}
-        link_path: {type: string, nullable: true}
-        read_at: {type: string, format: date-time, nullable: true}
+        line: {type: string}
+        next_step: {type: string}
+        items:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [title, next_step]
+            properties:
+              title: {type: string}
+              next_step: {type: string}
+        resource_type: {type: string}
+        resource_id: {type: string}
         created_at: {type: string, format: date-time}
+        solved_at: {type: string, format: date-time, nullable: true}
+        read_at: {type: string, format: date-time, nullable: true}
 
     CPOOfficeMessagesPage:
       type: object
       additionalProperties: false
-      required: [items, unread_count]
+      required: [items, unread_count, has_more, next_before, next_before_id]
       properties:
         items:
           type: array
           items: {$ref: "#/components/schemas/CPOOfficeMessage"}
-        unread_count: {type: integer}
+        unread_count: {type: integer, format: int64}
+        has_more: {type: boolean}
         next_before: {type: string, format: date-time, nullable: true}
         next_before_id: {type: string, format: uuid, nullable: true}
 
     CPONotificationChoicesView:
       type: object
       additionalProperties: false
-      required: [choices]
+      required: [topics, note]
       properties:
-        choices:
+        topics:
           type: array
           items:
             type: object
             additionalProperties: false
-            required: [topic, email]
+            required: [topic, name, description, email, popup]
             properties:
               topic: {type: string}
+              name: {type: string}
+              description: {type: string}
               email: {type: boolean}
               popup: {type: boolean, nullable: true}
+        note: {type: string}
 
     CPOCustomerNewsRequest:
       type: object
       additionalProperties: false
-      required: [title, body, all_customers]
+      description: "Send either all_customers=true or at least one group_ids entry. Empty or null send_at means send now."
+      required: [title, line]
       properties:
         title: {type: string}
-        body: {type: string}
+        line: {type: string}
         all_customers: {type: boolean}
-        user_group_ids:
+        group_ids:
           type: array
           items: {type: string, format: uuid}
-        scheduled_for: {type: string, format: date-time, nullable: true}
+        send_at: {type: string, format: date-time, nullable: true}
 
     CPOCustomerNewsView:
       type: object
       additionalProperties: false
-      required: [id, title, body, all_customers, status, recipient_count, created_at, updated_at]
+      required: [id, title, line, all_customers, groups, send_at, status, can_change, sent_count, finished_at, created_at, created_by]
       properties:
         id: {type: string, format: uuid}
         title: {type: string}
-        body: {type: string}
+        line: {type: string}
         all_customers: {type: boolean}
-        user_group_ids:
+        groups:
           type: array
-          items: {type: string, format: uuid}
-        status: {type: string}
-        recipient_count: {type: integer}
-        scheduled_for: {type: string, format: date-time, nullable: true}
-        sent_at: {type: string, format: date-time, nullable: true}
-        cancelled_at: {type: string, format: date-time, nullable: true}
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, name]
+            properties:
+              id: {type: string, format: uuid, nullable: true}
+              name: {type: string}
+        send_at: {type: string, format: date-time}
+        status:
+          type: string
+          enum: [SCHEDULED, SENDING, SENT, PARTIAL, CANCELLED]
+        can_change: {type: boolean}
+        sent_count: {type: integer}
+        finished_at: {type: string, format: date-time, nullable: true}
         created_at: {type: string, format: date-time}
-        updated_at: {type: string, format: date-time}
+        created_by: {type: string, nullable: true}
 
     CPOCustomerNewsPage:
       type: object
       additionalProperties: false
-      required: [items]
+      required: [items, has_more, next_before, next_before_id]
       properties:
         items:
           type: array
           items: {$ref: "#/components/schemas/CPOCustomerNewsView"}
+        has_more: {type: boolean}
         next_before: {type: string, format: date-time, nullable: true}
         next_before_id: {type: string, format: uuid, nullable: true}
 
     CPOMailboxPutRequest:
       type: object
       additionalProperties: false
+      description: "port must be 465 or 587. password may be omitted only when host, port, and username stay the same."
       required: [host, port, username, from_address]
       properties:
         host: {type: string}
-        port: {type: integer}
+        port: {type: integer, enum: [465, 587]}
         username: {type: string}
         password: {type: string}
         from_address: {type: string}
-        from_name: {type: string}
-        use_tls: {type: boolean}
 
     CPOMailboxView:
       type: object
       additionalProperties: false
-      required: [configured]
+      required: [connected, working, host, port, username, from_address, problem, failed_at, updated_at]
       properties:
-        configured: {type: boolean}
+        connected: {type: boolean}
+        working: {type: boolean}
         host: {type: string}
         port: {type: integer}
         username: {type: string}
         from_address: {type: string}
-        from_name: {type: string}
-        use_tls: {type: boolean}
-        last_tested_at: {type: string, format: date-time, nullable: true}
-        last_test_ok: {type: boolean, nullable: true}
-        last_test_error: {type: string, nullable: true}
+        problem: {type: string}
+        failed_at: {type: string, format: date-time, nullable: true}
+        updated_at: {type: string, format: date-time, nullable: true}
 
     CPOAnalyticsPeriod:
       type: object

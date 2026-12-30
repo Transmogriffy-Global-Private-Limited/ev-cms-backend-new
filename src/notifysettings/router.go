@@ -121,11 +121,9 @@ func RegisterCPORoutes(group *gin.RouterGroup, authService *auth.Service, servic
 			return
 		}
 		var req ruleRequest
-		if err := ctx.ShouldBindJSON(&req); err != nil {
-			writeError(ctx, &auth.APIError{Status: http.StatusBadRequest, Code: "invalid_request", Message: "Invalid request body."})
-			return
-		}
-		if req.MaySwitchOff == nil {
+		decoder := json.NewDecoder(http.MaxBytesReader(ctx.Writer, ctx.Request.Body, 1024))
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&req); err != nil || req.MaySwitchOff == nil {
 			writeError(ctx, &auth.APIError{Status: http.StatusBadRequest, Code: "invalid_request", Message: "may_switch_off is required."})
 			return
 		}

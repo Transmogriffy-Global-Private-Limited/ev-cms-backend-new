@@ -112,7 +112,23 @@ func TestNotifySettingsCPORoutesWithPostgreSQL(t *testing.T) {
 	if rec := doReq(http.MethodPut, "/api/v1/cpo/notification-rules/charge_finished", ownerToken, []byte(`{}`)); rec.Code != http.StatusBadRequest {
 		t.Fatalf("PUT notification-rules missing field: got %d, want 400 (%s)", rec.Code, rec.Body.String())
 	}
+	if rec := doReq(http.MethodPut, "/api/v1/cpo/notification-rules/charge_finished", ownerToken, []byte(`{"may_switch_off":false,"oops":1}`)); rec.Code != http.StatusBadRequest {
+		t.Fatalf("PUT notification-rules unknown field: got %d, want 400 (%s)", rec.Code, rec.Body.String())
+	}
+	if rec := doReq(http.MethodPut, "/api/v1/cpo/notification-rules/unknown_topic", ownerToken, []byte(`{"may_switch_off":false}`)); rec.Code != http.StatusNotFound {
+		t.Fatalf("PUT notification-rules unknown topic: got %d, want 404 (%s)", rec.Code, rec.Body.String())
+	}
 	if rec := doReq(http.MethodPut, "/api/v1/cpo/notification-rules/charge_finished", ownerToken, []byte(`{"may_switch_off":false}`)); rec.Code != http.StatusOK {
 		t.Fatalf("PUT notification-rules: got %d, want 200 (%s)", rec.Code, rec.Body.String())
+	}
+	otherTF := tenantfixture.New(t, database)
+	otherRules, err := svc.Rules(t.Context(), otherTF.Staff(t, constants.CPORoleOwner))
+	if err != nil {
+		t.Fatalf("load other CPO rules: %v", err)
+	}
+	for _, r := range otherRules.Rules {
+		if r.Topic == "charge_finished" && !r.MaySwitchOff {
+			t.Fatalf("expected other CPO charge_finished rule to remain true")
+		}
 	}
 }

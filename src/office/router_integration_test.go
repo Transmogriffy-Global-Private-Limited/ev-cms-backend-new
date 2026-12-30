@@ -2,6 +2,7 @@ package office
 
 import (
 	"bytes"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/config"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/constants"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/models"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/operationalrealtime"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/security"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/testsupport/tenantfixture"
 	"github.com/gin-gonic/gin"
@@ -28,7 +30,7 @@ func TestOfficeCPORoutesWithPostgreSQL(t *testing.T) {
 		t.Fatalf("load CPO: %v", err)
 	}
 
-	svc := NewService(database, nil, nil, nil)
+	svc := NewService(database, operationalrealtime.New(database, config.Platform{}), nil, nil)
 	tokens, err := security.NewTokenManager(
 		"office-test",
 		"office-test-api",
@@ -94,14 +96,37 @@ func TestOfficeCPORoutesWithPostgreSQL(t *testing.T) {
 		return rec
 	}
 
-	if rec := doReq(http.MethodGet, "/api/v1/cpo/office-messages", nil); rec.Code != http.StatusOK {
+	if err := svc.Tell(database, Message{CPOID: tf.CPOID, Topic: TopicChargers, Kind: "charger_offline", Title: "Offline", Line: "Charger down", NextStep: "Check", ResourceType: "charger", ResourceID: "C1"}); err != nil {
+		t.Fatalf("tell charger message: %v", err)
+	}
+	if err := svc.Tell(database, Message{CPOID: tf.CPOID, Topic: Topic("daily_summary"), Kind: "daily_summary", Title: "Summary", Line: "Daily", NextStep: "Review", ResourceType: "summary", ResourceID: "D1"}); err != nil {
+		t.Fatalf("tell wallet message: %v", err)
+	}
+
+	rec := doReq(http.MethodGet, "/api/v1/cpo/office-messages", nil)
+	if rec.Code != http.StatusOK {
 		t.Fatalf("GET office-messages: got %d, want 200 (%s)", rec.Code, rec.Body.String())
+	}
+	var page PageView
+	if err := json.Unmarshal(rec.Body.Bytes(), &page); err != nil {
+		t.Fatalf("decode office-messages: %v", err)
+	}
+	if len(page.Items) < 2 || page.UnreadCount < 2 {
+		t.Fatalf("expected >=2 messages and unread, got %d items, %d unread", len(page.Items), page.UnreadCount)
+	}
+	if rec := doReq(http.MethodPost, "/api/v1/cpo/office-messages/"+page.Items[0].ID.String()+"/read", nil); rec.Code != http.StatusOK {
+		t.Fatalf("POST office-messages/read: got %d, want 200 (%s)", rec.Code, rec.Body.String())
 	}
 	if rec := doReq(http.MethodPost, "/api/v1/cpo/office-messages/"+uuid.NewString()+"/read", nil); rec.Code != http.StatusNotFound {
 		t.Fatalf("POST office-messages/read missing: got %d, want 404 (%s)", rec.Code, rec.Body.String())
 	}
-	if rec := doReq(http.MethodPost, "/api/v1/cpo/office-messages/read-all", nil); rec.Code != http.StatusOK {
-		t.Fatalf("POST office-messages/read-all: got %d, want 200 (%s)", rec.Code, rec.Body.String())
+	recAll := doReq(http.MethodPost, "/api/v1/cpo/office-messages/read-all", nil)
+	if recAll.Code != http.StatusOK {
+		t.Fatalf("POST office-messages/read-all: got %d, want 200 (%s)", recAll.Code, recAll.Body.String())
+	}
+	var readAll ReadAllView
+	if err := json.Unmarshal(recAll.Body.Bytes(), &readAll); err != nil || readAll.UnreadCount != 0 {
+		t.Fatalf("expected unread_count 0 after read-all, got %+v (%v)", readAll, err)
 	}
 	if rec := doReq(http.MethodGet, "/api/v1/cpo/notification-choices", nil); rec.Code != http.StatusOK {
 		t.Fatalf("GET notification-choices: got %d, want 200 (%s)", rec.Code, rec.Body.String())
