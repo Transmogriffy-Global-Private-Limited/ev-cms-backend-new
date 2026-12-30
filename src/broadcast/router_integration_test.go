@@ -114,7 +114,7 @@ func TestBroadcastCPORoutesWithPostgreSQL(t *testing.T) {
 	}
 
 	scheduled := time.Now().UTC().Add(1 * time.Hour).Format(time.RFC3339)
-	createBody := []byte(`{"title":"Maintenance","body":"Planned tonight","all_customers":true,"scheduled_for":"` + scheduled + `"}`)
+	createBody := []byte(`{"title":"Maintenance","line":"Planned tonight","all_customers":true,"send_at":"` + scheduled + `"}`)
 	rec := doReq(http.MethodPost, "/api/v1/cpo/customer-news", ownerToken, createBody)
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("POST customer-news: got %d, want 201 (%s)", rec.Code, rec.Body.String())

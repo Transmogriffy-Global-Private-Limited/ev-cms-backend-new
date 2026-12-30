@@ -105,13 +105,13 @@ func TestNotifySettingsCPORoutesWithPostgreSQL(t *testing.T) {
 	if rec := doReq(http.MethodGet, "/api/v1/cpo/notification-rules", ownerToken, nil); rec.Code != http.StatusOK {
 		t.Fatalf("GET notification-rules: got %d, want 200 (%s)", rec.Code, rec.Body.String())
 	}
-	if rec := doReq(http.MethodPut, "/api/v1/cpo/notification-rules/charging_started", viewerToken, []byte(`{"may_switch_off":false}`)); rec.Code != http.StatusForbidden {
+	if rec := doReq(http.MethodPut, "/api/v1/cpo/notification-rules/charge_finished", viewerToken, []byte(`{"may_switch_off":false}`)); rec.Code != http.StatusForbidden {
 		t.Fatalf("PUT notification-rules as viewer: got %d, want 403 (%s)", rec.Code, rec.Body.String())
 	}
-	if rec := doReq(http.MethodPut, "/api/v1/cpo/notification-rules/charging_started", ownerToken, []byte(`{}`)); rec.Code != http.StatusBadRequest {
+	if rec := doReq(http.MethodPut, "/api/v1/cpo/notification-rules/charge_finished", ownerToken, []byte(`{}`)); rec.Code != http.StatusBadRequest {
 		t.Fatalf("PUT notification-rules missing field: got %d, want 400 (%s)", rec.Code, rec.Body.String())
 	}
-	if rec := doReq(http.MethodPut, "/api/v1/cpo/notification-rules/charging_started", ownerToken, []byte(`{"may_switch_off":false}`)); rec.Code != http.StatusOK {
+	if rec := doReq(http.MethodPut, "/api/v1/cpo/notification-rules/charge_finished", ownerToken, []byte(`{"may_switch_off":false}`)); rec.Code != http.StatusOK {
 		t.Fatalf("PUT notification-rules: got %d, want 200 (%s)", rec.Code, rec.Body.String())
 	}
 }
