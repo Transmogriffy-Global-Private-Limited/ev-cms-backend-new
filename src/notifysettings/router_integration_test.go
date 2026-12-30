@@ -1,4 +1,4 @@
-package notifysettings_test
+package notifysettings
 
 import (
 	"bytes"
@@ -12,8 +12,8 @@ import (
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/config"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/constants"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/models"
-	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/notifysettings"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/security"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/testsupport/tenantfixture"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 )
@@ -21,12 +21,14 @@ import (
 func TestNotifySettingsCPORoutesWithPostgreSQL(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
-	f := newFixture(t)
+	database := tenantfixture.OpenDatabase(t)
+	tf := tenantfixture.New(t, database)
 	var cpoRow models.CPO
-	if err := f.db.First(&cpoRow, "id = ?", f.cpoID).Error; err != nil {
+	if err := database.First(&cpoRow, "id = ?", tf.CPOID).Error; err != nil {
 		t.Fatalf("load CPO: %v", err)
 	}
 
+	svc := NewService(database, nil)
 	tokens, err := security.NewTokenManager(
 		"notifysettings-test",
 		"notifysettings-test-api",
@@ -37,35 +39,56 @@ func TestNotifySettingsCPORoutesWithPostgreSQL(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create token manager: %v", err)
 	}
-	authService, err := auth.NewService(f.db, config.Auth{AccessTokenTTL: 15 * time.Minute}, false, nil, tokens)
+	authService, err := auth.NewService(
+		database,
+		config.Auth{
+			Issuer:          "notifysettings-test",
+			Audience:        "notifysettings-test-api",
+			AccessTTL:       15 * time.Minute,
+			SessionTTL:      time.Hour,
+			RateLimitWindow: time.Minute,
+			RateLimitMax:    100,
+		},
+		false,
+		nil,
+		tokens,
+	)
 	if err != nil {
 		t.Fatalf("create auth service: %v", err)
 	}
 
 	router := gin.New()
-	notifysettings.RegisterCPORoutes(router.Group("/api/v1"), authService, f.service)
+	RegisterCPORoutes(router.Group("/api/v1"), authService, svc)
 
-	issueToken := func(userID uuid.UUID, email string, role string) string {
+	issueToken := func(p auth.Principal) string {
 		t.Helper()
-		pair, err := tokens.IssueTokenPair(security.SessionClaims{
-			UserID:       userID,
-			SessionID:    uuid.New(),
-			Email:        email,
-			UserKind:     constants.UserKindCPOStaff,
+		now := time.Now().UTC()
+		sessionID := uuid.New()
+		session := models.AuthSession{
+			ID:           sessionID,
+			UserID:       p.UserID,
+			Scope:        constants.AuthScopeCPO,
+			CPOID:        p.CPOID,
+			Role:         p.Role,
 			TokenVersion: 1,
-			CPOID:        &f.cpoID,
-			CPORole:      &role,
-		})
+			CreatedAt:    now,
+			LastSeenAt:   now,
+			ExpiresAt:    now.Add(time.Hour),
+		}
+		if err := database.Create(&session).Error; err != nil {
+			t.Fatalf("create staff session: %v", err)
+		}
+		tok, _, err := tokens.Issue(now, p.UserID, sessionID, constants.AuthScopeCPO, p.CPOID, p.Role, 1)
 		if err != nil {
 			t.Fatalf("issue token: %v", err)
 		}
-		return pair.AccessToken
+		return tok
 	}
 
-	owner := f.staff(constants.CPORoleOwner)
-	viewer := f.staff(constants.CPORoleViewer)
-	ownerToken := issueToken(owner.UserID, "owner@example.com", constants.CPORoleOwner)
-	viewerToken := issueToken(viewer.UserID, "viewer@example.com", constants.CPORoleViewer)
+	owner := tf.Staff(t, constants.CPORoleOwner)
+	viewer := tf.Staff(t, constants.CPORoleViewer)
+	ownerToken := issueToken(owner)
+	viewerToken := issueToken(viewer)
 
 	doReq := func(method, path, token string, body []byte) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, path, bytes.NewReader(body))

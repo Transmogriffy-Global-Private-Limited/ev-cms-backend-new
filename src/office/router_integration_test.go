@@ -1,4 +1,4 @@
-package office_test
+package office
 
 import (
 	"bytes"
@@ -12,8 +12,8 @@ import (
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/config"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/constants"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/models"
-	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/office"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/security"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/testsupport/tenantfixture"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 )
@@ -21,12 +21,14 @@ import (
 func TestOfficeCPORoutesWithPostgreSQL(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
-	f := newFixture(t)
+	database := tenantfixture.OpenDatabase(t)
+	tf := tenantfixture.New(t, database)
 	var cpoRow models.CPO
-	if err := f.db.First(&cpoRow, "id = ?", f.cpoID).Error; err != nil {
+	if err := database.First(&cpoRow, "id = ?", tf.CPOID).Error; err != nil {
 		t.Fatalf("load CPO: %v", err)
 	}
 
+	svc := NewService(database, nil, nil, nil)
 	tokens, err := security.NewTokenManager(
 		"office-test",
 		"office-test-api",
@@ -37,28 +39,48 @@ func TestOfficeCPORoutesWithPostgreSQL(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create token manager: %v", err)
 	}
-	authService, err := auth.NewService(f.db, config.Auth{AccessTokenTTL: 15 * time.Minute}, false, nil, tokens)
+	authService, err := auth.NewService(
+		database,
+		config.Auth{
+			Issuer:          "office-test",
+			Audience:        "office-test-api",
+			AccessTTL:       15 * time.Minute,
+			SessionTTL:      time.Hour,
+			RateLimitWindow: time.Minute,
+			RateLimitMax:    100,
+		},
+		false,
+		nil,
+		tokens,
+	)
 	if err != nil {
 		t.Fatalf("create auth service: %v", err)
 	}
 
 	router := gin.New()
-	office.RegisterCPORoutes(router.Group("/api/v1"), authService, f.service)
+	RegisterCPORoutes(router.Group("/api/v1"), authService, svc)
 
-	owner := f.staff(constants.CPORoleOwner)
-	pair, err := tokens.IssueTokenPair(security.SessionClaims{
+	owner := tf.Staff(t, constants.CPORoleOwner)
+	now := time.Now().UTC()
+	sessionID := uuid.New()
+	session := models.AuthSession{
+		ID:           sessionID,
 		UserID:       owner.UserID,
-		SessionID:    uuid.New(),
-		Email:        "owner@example.com",
-		UserKind:     constants.UserKindCPOStaff,
+		Scope:        constants.AuthScopeCPO,
+		CPOID:        owner.CPOID,
+		Role:         owner.Role,
 		TokenVersion: 1,
-		CPOID:        &f.cpoID,
-		CPORole:      &owner.Role,
-	})
+		CreatedAt:    now,
+		LastSeenAt:   now,
+		ExpiresAt:    now.Add(time.Hour),
+	}
+	if err := database.Create(&session).Error; err != nil {
+		t.Fatalf("create staff session: %v", err)
+	}
+	token, _, err := tokens.Issue(now, owner.UserID, sessionID, constants.AuthScopeCPO, owner.CPOID, owner.Role, 1)
 	if err != nil {
 		t.Fatalf("issue token: %v", err)
 	}
-	token := pair.AccessToken
 
 	doReq := func(method, path string, body []byte) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, path, bytes.NewReader(body))

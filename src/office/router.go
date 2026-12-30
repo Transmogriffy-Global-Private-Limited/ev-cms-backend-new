@@ -159,7 +159,7 @@ func RegisterCPORoutes(group *gin.RouterGroup, authService *auth.Service, servic
 			return
 		}
 		topic := Topic(strings.TrimSpace(ctx.Param("topic")))
-		if req.Email == nil || (req.Popup == nil && topic != TopicDailySummary) {
+		if req.Email == nil || (req.Popup == nil && topic != Topic("daily_summary")) {
 			writeError(ctx, &auth.APIError{Status: http.StatusBadRequest, Code: "invalid_request", Message: "email and popup are required."})
 			return
 		}

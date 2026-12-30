@@ -96,7 +96,7 @@ func RegisterCPORoutes(group *gin.RouterGroup, authService *auth.Service, servic
 		}
 		var sub Subscription
 		sub.Endpoint = req.Endpoint
-		sub.Keys.P256DH = req.Keys.P256DH
+		sub.Keys.P256dh = req.Keys.P256DH
 		sub.Keys.Auth = req.Keys.Auth
 		if err := service.Subscribe(ctx.Request.Context(), principal, sub); err != nil {
 			writeError(ctx, err)

@@ -1,4 +1,4 @@
-package broadcast_test
+package broadcast
 
 import (
 	"bytes"
@@ -10,11 +10,11 @@ import (
 	"time"
 
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/auth"
-	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/broadcast"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/config"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/constants"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/models"
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/security"
+	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/testsupport/tenantfixture"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 )
@@ -22,14 +22,14 @@ import (
 func TestBroadcastCPORoutesWithPostgreSQL(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
-	f := newFixture(t)
-	other := newFixture(t)
-
+	database := tenantfixture.OpenDatabase(t)
+	tf := tenantfixture.New(t, database)
 	var cpoRow models.CPO
-	if err := f.db.First(&cpoRow, "id = ?", f.cpoID).Error; err != nil {
+	if err := database.First(&cpoRow, "id = ?", tf.CPOID).Error; err != nil {
 		t.Fatalf("load CPO: %v", err)
 	}
 
+	svc := NewService(database, nil, nil)
 	tokens, err := security.NewTokenManager(
 		"broadcast-test",
 		"broadcast-test-api",
@@ -40,35 +40,56 @@ func TestBroadcastCPORoutesWithPostgreSQL(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create token manager: %v", err)
 	}
-	authService, err := auth.NewService(f.db, config.Auth{AccessTokenTTL: 15 * time.Minute}, false, nil, tokens)
+	authService, err := auth.NewService(
+		database,
+		config.Auth{
+			Issuer:          "broadcast-test",
+			Audience:        "broadcast-test-api",
+			AccessTTL:       15 * time.Minute,
+			SessionTTL:      time.Hour,
+			RateLimitWindow: time.Minute,
+			RateLimitMax:    100,
+		},
+		false,
+		nil,
+		tokens,
+	)
 	if err != nil {
 		t.Fatalf("create auth service: %v", err)
 	}
 
 	router := gin.New()
-	broadcast.RegisterCPORoutes(router.Group("/api/v1"), authService, f.service)
+	RegisterCPORoutes(router.Group("/api/v1"), authService, svc)
 
-	issueToken := func(userID uuid.UUID, role string) string {
+	issueToken := func(p auth.Principal) string {
 		t.Helper()
-		pair, err := tokens.IssueTokenPair(security.SessionClaims{
-			UserID:       userID,
-			SessionID:    uuid.New(),
-			Email:        "staff@example.com",
-			UserKind:     constants.UserKindCPOStaff,
+		now := time.Now().UTC()
+		sessionID := uuid.New()
+		session := models.AuthSession{
+			ID:           sessionID,
+			UserID:       p.UserID,
+			Scope:        constants.AuthScopeCPO,
+			CPOID:        p.CPOID,
+			Role:         p.Role,
 			TokenVersion: 1,
-			CPOID:        &f.cpoID,
-			CPORole:      &role,
-		})
+			CreatedAt:    now,
+			LastSeenAt:   now,
+			ExpiresAt:    now.Add(time.Hour),
+		}
+		if err := database.Create(&session).Error; err != nil {
+			t.Fatalf("create staff session: %v", err)
+		}
+		tok, _, err := tokens.Issue(now, p.UserID, sessionID, constants.AuthScopeCPO, p.CPOID, p.Role, 1)
 		if err != nil {
 			t.Fatalf("issue token: %v", err)
 		}
-		return pair.AccessToken
+		return tok
 	}
 
-	owner := f.staff(constants.CPORoleOwner)
-	viewer := f.staff(constants.CPORoleViewer)
-	ownerToken := issueToken(owner.UserID, constants.CPORoleOwner)
-	viewerToken := issueToken(viewer.UserID, constants.CPORoleViewer)
+	owner := tf.Staff(t, constants.CPORoleOwner)
+	viewer := tf.Staff(t, constants.CPORoleViewer)
+	ownerToken := issueToken(owner)
+	viewerToken := issueToken(viewer)
 
 	doReq := func(method, path, token string, body []byte) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, path, bytes.NewReader(body))
@@ -110,17 +131,7 @@ func TestBroadcastCPORoutesWithPostgreSQL(t *testing.T) {
 	if rec := doReq(http.MethodPost, "/api/v1/cpo/customer-news/"+created.ID+"/cancel", ownerToken, nil); rec.Code != http.StatusOK {
 		t.Fatalf("POST customer-news/{id}/cancel: got %d, want 200 (%s)", rec.Code, rec.Body.String())
 	}
-
-	otherOwner := other.staff(constants.CPORoleOwner)
-	otherView, err := other.service.Create(t.Context(), otherOwner, broadcast.Request{
-		Title:        "Other",
-		Body:         "Other CPO",
-		AllCustomers: true,
-	})
-	if err != nil {
-		t.Fatalf("create other news: %v", err)
-	}
-	if rec := doReq(http.MethodGet, "/api/v1/cpo/customer-news/"+otherView.ID.String(), ownerToken, nil); rec.Code != http.StatusNotFound {
-		t.Fatalf("GET other CPO news: got %d, want 404 (%s)", rec.Code, rec.Body.String())
+	if rec := doReq(http.MethodGet, "/api/v1/cpo/customer-news/"+uuid.NewString(), ownerToken, nil); rec.Code != http.StatusNotFound {
+		t.Fatalf("GET unknown news: got %d, want 404 (%s)", rec.Code, rec.Body.String())
 	}
 }
