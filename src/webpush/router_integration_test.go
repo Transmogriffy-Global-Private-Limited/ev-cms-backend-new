@@ -28,7 +28,11 @@ func TestWebPushCPORoutesWithPostgreSQL(t *testing.T) {
 		t.Fatalf("load CPO: %v", err)
 	}
 
-	svc, err := NewService(t.Context(), database, nil, "")
+	box, err := security.NewSecretBox("test", []byte(strings.Repeat("k", 32)))
+	if err != nil {
+		t.Fatalf("create secret box: %v", err)
+	}
+	svc, err := NewService(t.Context(), database, box, "")
 	if err != nil {
 		t.Fatalf("create webpush service: %v", err)
 	}
