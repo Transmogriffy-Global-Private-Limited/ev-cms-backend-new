@@ -137,7 +137,10 @@ before commit would permit email for state that later rolled back.
 Multiple application processes may run workers. `FOR UPDATE SKIP LOCKED` and
 the atomic status update ensure one live claim at a time. The five-minute stale
 threshold is recovery, not a lease-renewal protocol; `MAIL_SEND_TIMEOUT` must
-remain materially below it.
+remain materially below it. It limits the whole talk with the mail server, not
+only connecting: a server that accepts the connection and then stays silent
+fails the try instead of holding up the queue. The same goes for a CPO's own
+mailbox, which gets 12 seconds before ours sends.
 
 ## Layout And Sender
 

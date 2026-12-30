@@ -65,16 +65,35 @@ type Sink struct {
 	mutex sync.Mutex
 	fault string
 	mails []string
+	// upgrade: the server starts plain and offers STARTTLS (port 587), and signs
+	// people in with LOGIN instead of PLAIN.
+	upgrade bool
 }
 
+// Start runs a server that is encrypted from the first byte (port 465).
 func Start(t *testing.T) *Sink {
 	t.Helper()
-	listener, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{Certificates: []tls.Certificate{certificate}})
+	return start(t, false)
+}
+
+// StartUpgrading runs a server that offers STARTTLS (port 587) and LOGIN.
+func StartUpgrading(t *testing.T) *Sink {
+	t.Helper()
+	return start(t, true)
+}
+
+func start(t *testing.T, upgrade bool) *Sink {
+	t.Helper()
+	settings := &tls.Config{Certificates: []tls.Certificate{certificate}}
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err == nil && !upgrade {
+		listener = tls.NewListener(listener, settings)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = listener.Close() })
-	sink := &Sink{Port: listener.Addr().(*net.TCPAddr).Port}
+	sink := &Sink{Port: listener.Addr().(*net.TCPAddr).Port, upgrade: upgrade}
 	go func() {
 		for {
 			connection, err := listener.Accept()
@@ -110,6 +129,7 @@ func (sink *Sink) serve(connection net.Conn) {
 	sink.mutex.Unlock()
 	say("220 sink")
 	mail := ""
+	secured := !sink.upgrade
 	for {
 		line, err := reader.ReadString('\n')
 		if err != nil {
@@ -120,7 +140,27 @@ func (sink *Sink) serve(connection net.Conn) {
 		case strings.HasPrefix(command, "EHLO"):
 			say("250-sink")
 			say("250-8BITMIME")
-			say("250 AUTH PLAIN")
+			switch {
+			case !secured:
+				say("250 STARTTLS")
+			case sink.upgrade:
+				say("250 AUTH LOGIN")
+			default:
+				say("250 AUTH PLAIN")
+			}
+		case strings.HasPrefix(command, "STARTTLS"):
+			say("220 go ahead")
+			connection = tls.Server(connection, &tls.Config{Certificates: []tls.Certificate{certificate}})
+			reader = bufio.NewReader(connection)
+			secured = true
+		case strings.HasPrefix(command, "AUTH LOGIN"):
+			for _, prompt := range []string{"334 VXNlcm5hbWU6", "334 UGFzc3dvcmQ6"} {
+				say(prompt)
+				if _, err := reader.ReadString('\n'); err != nil {
+					return
+				}
+			}
+			say("235 welcome")
 		case strings.HasPrefix(command, "AUTH"):
 			if fault == RefuseLogin {
 				say("535 wrong password")

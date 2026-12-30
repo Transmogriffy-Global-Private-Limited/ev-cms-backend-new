@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"html"
+	"net/netip"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -14,15 +16,26 @@ import (
 )
 
 type SMTPSender struct {
-	client      *gomail.Client
+	// connect makes a client for one send: the way to sign in keeps its place in
+	// the talk with the server, so two sends at once can't share it.
+	connect     func() (*gomail.Client, error)
 	fromAddress string
 	fromName    string
 	mailConfig  config.Mail
 }
 
 func NewSMTPSender(cfg config.Mail) (*SMTPSender, error) {
+	return newSender(cfg, nil)
+}
+
+// newSender: allowed, when set, says which addresses may be reached.
+func newSender(cfg config.Mail, allowed func(netip.Addr) bool) (*SMTPSender, error) {
 	options := []gomail.Option{
 		gomail.WithPort(cfg.Port),
+		gomail.WithDialContextFunc(dialer(cfg.Host, cfg.UseSSL, allowed)),
+	}
+	if cfg.SendTimeout > 0 {
+		options = append(options, gomail.WithTimeout(cfg.SendTimeout))
 	}
 	switch {
 	case cfg.UseSSL && !cfg.UseTLS:
@@ -34,25 +47,35 @@ func NewSMTPSender(cfg config.Mail) (*SMTPSender, error) {
 			"exactly one SMTP transport must be enabled: STARTTLS or implicit SSL",
 		)
 	}
-	if cfg.Username != "" {
-		options = append(
-			options,
-			gomail.WithUsername(cfg.Username),
-			gomail.WithPassword(cfg.Password),
-			gomail.WithSMTPAuth(gomail.SMTPAuthAutoDiscover),
-		)
+	connect := func() (*gomail.Client, error) {
+		all := slices.Clone(options)
+		if cfg.Username != "" {
+			all = append(all, gomail.WithSMTPAuthCustom(&signIn{username: cfg.Username, password: cfg.Password, host: cfg.Host}))
+		}
+		client, err := gomail.NewClient(cfg.Host, all...)
+		if err != nil {
+			return nil, fmt.Errorf("create SMTP client: %w", err)
+		}
+		client.SetLogAuthData(false)
+		return client, nil
 	}
-	client, err := gomail.NewClient(cfg.Host, options...)
-	if err != nil {
-		return nil, fmt.Errorf("create SMTP client: %w", err)
+	if _, err := connect(); err != nil {
+		return nil, err
 	}
-	client.SetLogAuthData(false)
 	return &SMTPSender{
-		client:      client,
+		connect:     connect,
 		fromAddress: cfg.FromAddress,
 		fromName:    cfg.FromName,
 		mailConfig:  cfg,
 	}, nil
+}
+
+func (sender *SMTPSender) deliver(ctx context.Context, message *gomail.Msg) error {
+	client, err := sender.connect()
+	if err != nil {
+		return err
+	}
+	return client.DialAndSendWithContext(ctx, message)
 }
 
 func (sender *SMTPSender) SendMessage(
@@ -65,7 +88,7 @@ func (sender *SMTPSender) SendMessage(
 	if err != nil {
 		return err
 	}
-	if err := sender.client.DialAndSendWithContext(ctx, message); err != nil {
+	if err := sender.deliver(ctx, message); err != nil {
 		return fmt.Errorf("send SMTP message: %w", err)
 	}
 	return nil
@@ -124,7 +147,7 @@ type PreparedInvoice struct {
 }
 
 func (prepared *PreparedInvoice) Send(ctx context.Context) error {
-	if err := prepared.sender.client.DialAndSendWithContext(ctx, prepared.message); err != nil {
+	if err := prepared.sender.deliver(ctx, prepared.message); err != nil {
 		return fmt.Errorf("send SMTP message: %w", err)
 	}
 	return nil

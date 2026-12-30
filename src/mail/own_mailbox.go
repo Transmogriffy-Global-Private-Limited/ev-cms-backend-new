@@ -8,7 +8,7 @@ import (
 	"net"
 	"net/netip"
 	"net/textproto"
-	"syscall"
+	"os"
 	"time"
 
 	"crypto/tls"
@@ -33,29 +33,7 @@ type Mailboxes interface {
 // private or local address: the host is typed in by a CPO, and our own network
 // is not theirs to reach.
 func NewCPOSender(cfg config.Mail) (*SMTPSender, error) {
-	sender, err := NewSMTPSender(cfg)
-	if err != nil {
-		return nil, err
-	}
-	dialer := &net.Dialer{Control: func(_, address string, _ syscall.RawConn) error {
-		target, err := netip.ParseAddrPort(address)
-		if err != nil {
-			return err
-		}
-		if ip := target.Addr().Unmap(); !isPublic(ip) {
-			return ErrPrivateAddress
-		}
-		return nil
-	}}
-	dial := dialer.DialContext
-	if cfg.UseSSL {
-		// go-mail leaves TLS to a custom dialer.
-		dial = (&tls.Dialer{NetDialer: dialer, Config: &tls.Config{ServerName: cfg.Host, MinVersion: tls.VersionTLS12}}).DialContext
-	}
-	if err := gomail.WithDialContextFunc(dial)(sender.client); err != nil {
-		return nil, fmt.Errorf("guard SMTP dialer: %w", err)
-	}
-	return sender, nil
+	return newSender(cfg, isPublic)
 }
 
 // ErrPrivateAddress: the mail server's name points into a private network.
@@ -107,7 +85,7 @@ func recipientRefused(err error) bool {
 func (sender *SMTPSender) try(ctx context.Context, message *gomail.Msg) (outcome, error) {
 	ctx, cancel := context.WithTimeout(ctx, ownTimeout)
 	defer cancel()
-	err := sender.client.DialAndSendWithContext(ctx, message)
+	err := sender.deliver(ctx, message)
 	result := judge(message, err)
 	if result == sent {
 		err = nil
@@ -203,7 +181,7 @@ func ExplainFailure(err error) string {
 		return "The mail server did not accept the email."
 	case errors.As(err, &refused) && refused.Code >= 530 && refused.Code <= 539:
 		return "The mail server refused the username or password. Some providers need an app password."
-	case errors.Is(err, context.DeadlineExceeded):
+	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, os.ErrDeadlineExceeded):
 		return "The mail server did not answer in time. Check its name and port."
 	}
 	return "We could not connect to the mail server. Check its name, port and password."

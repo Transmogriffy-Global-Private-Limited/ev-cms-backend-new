@@ -30,7 +30,7 @@ import (
 const (
 	// failLimit is how many failures in a row set a mailbox aside.
 	failLimit   = 3
-	testTimeout = 20 * time.Second
+	testTimeout = 12 * time.Second
 
 	portSSL      = 465
 	portSTARTTLS = 587
