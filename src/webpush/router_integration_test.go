@@ -61,7 +61,7 @@ func TestWebPushCPORoutesWithPostgreSQL(t *testing.T) {
 	}
 
 	router := gin.New()
-	RegisterCPORoutes(router.Group("/api/v1"), authService, svc)
+	RegisterCPORoutes(router.Group("/api/v1/cpo"), authService, svc)
 
 	owner := tf.Staff(t, constants.CPORoleOwner)
 	now := time.Now().UTC()

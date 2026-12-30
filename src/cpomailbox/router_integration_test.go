@@ -58,7 +58,7 @@ func TestCPOMailboxRoutesWithPostgreSQL(t *testing.T) {
 	}
 
 	router := gin.New()
-	RegisterCPORoutes(router.Group("/api/v1"), authService, svc)
+	RegisterCPORoutes(router.Group("/api/v1/cpo"), authService, svc)
 
 	issueToken := func(p auth.Principal) string {
 		t.Helper()
