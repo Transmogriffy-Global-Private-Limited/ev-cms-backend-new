@@ -15,6 +15,25 @@ var messageTemplates embed.FS
 type renderedMessage struct {
 	RecipientName string
 	Body          string
+	mailLayout
+}
+
+// mailLayout is what the shared mail layout needs from every message.
+type mailLayout struct {
+	BrandName string
+	// Branded is true for customer and Driver mail sent under a CPO's name.
+	Branded bool
+	HasLogo bool
+}
+
+func layoutFor(brand *Brand, defaultName string) mailLayout {
+	if brand != nil {
+		return mailLayout{BrandName: brand.Name, Branded: true, HasLogo: len(brand.LogoPNG) > 0}
+	}
+	if strings.TrimSpace(defaultName) == "" {
+		defaultName = "TransEV CMS"
+	}
+	return mailLayout{BrandName: defaultName}
 }
 
 type semanticMessage struct {
@@ -31,11 +50,20 @@ type semanticMessage struct {
 	RecoveryID     string
 	SupportSubject string
 	SupportStatus  string
+	Title          string
+	Line           string
+	NextStep       string
+	ActionLabel    string
+	mailLayout
 }
 
+// notificationTemplate is the one mail for every notification: the text comes
+// with the job, so a new kind of notification needs no new template.
+const notificationTemplate = "NOTIFICATION"
+
 // durableTemplateCatalog is the single application source for template names
-// that may be persisted in mail_outbox. The database CHECK in migration 000110
-// (000084 plus the customer account-deleted mail) deliberately carries the
+// that may be persisted in mail_outbox. The database CHECK in migration 000118
+// (000110 plus NOTIFICATION) deliberately carries the
 // same catalogue for the durable boundary.
 var durableTemplateCatalog = []string{
 	"LOGIN_OTP",
@@ -69,6 +97,7 @@ var durableTemplateCatalog = []string{
 	"DRIVER_LOGIN_OTP",
 	"DRIVER_PASSWORD_RESET_OTP",
 	"CUSTOMER_ACCOUNT_DELETED",
+	notificationTemplate,
 }
 
 var legacyTemplateNames = map[string]struct{}{
@@ -114,6 +143,9 @@ var semanticSubjects = map[string]string{
 
 func renderSemanticTemplates(templateName string, data semanticMessage) (string, string, string, error) {
 	subject, ok := semanticSubjects[templateName]
+	if templateName == notificationTemplate {
+		subject, ok = strings.Join(strings.Fields(data.Title), " "), true
+	}
 	if !ok {
 		return "", "", "", fmt.Errorf("render semantic mail template: unknown template %q", templateName)
 	}
@@ -135,16 +167,16 @@ func renderSemanticTemplates(templateName string, data semanticMessage) (string,
 	return subject, textBody.String(), htmlBody.String(), nil
 }
 
-func renderMessageTemplates(recipientName, body string) (string, string, error) {
+func renderMessageTemplates(recipientName, body string, layout mailLayout) (string, string, error) {
 	if strings.TrimSpace(recipientName) == "" {
 		recipientName = "there"
 	}
-	data := renderedMessage{RecipientName: recipientName, Body: body}
+	data := renderedMessage{RecipientName: recipientName, Body: body, mailLayout: layout}
 	text, err := texttemplate.ParseFS(messageTemplates, "templates/message.txt.tmpl")
 	if err != nil {
 		return "", "", fmt.Errorf("parse text mail template: %w", err)
 	}
-	html, err := template.ParseFS(messageTemplates, "templates/message.html.tmpl")
+	html, err := template.ParseFS(messageTemplates, "templates/message.html.tmpl", "templates/semantic.html.tmpl")
 	if err != nil {
 		return "", "", fmt.Errorf("parse HTML mail template: %w", err)
 	}

@@ -227,7 +227,7 @@ is logged; it never stops the server.
 | `SMTP_FROM_NAME` | Default `TransEV CMS` |
 | `SMTP_USE_SSL` | Implicit TLS from connection start |
 | `SMTP_USE_TLS` | Mandatory STARTTLS |
-| `MAIL_WORKER_POLL_INTERVAL` | Default `2s`, positive |
+| `MAIL_WORKER_POLL_INTERVAL` | Default `2s`, positive; how often the worker looks for due mail (it then sends all of it), and the pause after a failure |
 | `MAIL_SEND_TIMEOUT` | Default `15s`, positive |
 
 When mail is enabled, exactly one of `SMTP_USE_SSL` or `SMTP_USE_TLS` must be

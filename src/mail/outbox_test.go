@@ -131,7 +131,8 @@ func TestDurableTemplateCatalogueHasValidationForEveryTemplate(t *testing.T) {
 		Role:              "OPERATOR",
 		ActionURL:         "https://cms.example.invalid/login#context=opaque",
 		SupportSubject:    "Connector status",
-		SupportStatus:     "OPEN",
+		SupportStatus:     "OPEN", Title: "Charger offline",
+		Line: "Charger 12 has been offline for 15 minutes.",
 	}
 	for _, template := range templateNames {
 		t.Run(template, func(t *testing.T) {

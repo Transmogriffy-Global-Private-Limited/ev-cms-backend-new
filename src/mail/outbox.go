@@ -33,6 +33,13 @@ type MessagePayload struct {
 	SupportSubject    string    `json:"support_subject,omitempty"`
 	SupportStatus     string    `json:"support_status,omitempty"`
 	OccurredAt        time.Time `json:"occurred_at,omitempty"`
+	// Title, Line and NextStep are the whole text of a NOTIFICATION mail: the
+	// same title and line the person sees in their list and pop-up.
+	Title    string `json:"title,omitempty"`
+	Line     string `json:"line,omitempty"`
+	NextStep string `json:"next_step,omitempty"`
+	// Brand is added by the worker just before sending and never stored.
+	Brand *Brand `json:"-"`
 }
 
 type MessageContext struct {
@@ -91,6 +98,7 @@ func (outbox *Outbox) EnqueueMessageWithContext(
 		PayloadCiphertext: ciphertext,
 		EncryptionKeyID:   outbox.box.KeyID(),
 		Status:            constants.MailOutboxPending,
+		Priority:          templatePriority(template),
 		MaxAttempts:       8,
 		AvailableAt:       time.Now().UTC(),
 	}
@@ -155,6 +163,10 @@ func validateMessagePayload(template string, payload MessagePayload) error {
 		if strings.TrimSpace(payload.CPOName) == "" || payload.OccurredAt.IsZero() {
 			return fmt.Errorf("validate %s mail payload: CPO name and time are required", template)
 		}
+	case notificationTemplate:
+		if strings.TrimSpace(payload.Title) == "" || strings.TrimSpace(payload.Line) == "" {
+			return fmt.Errorf("validate %s mail payload: title and line are required", template)
+		}
 	default:
 		return fmt.Errorf("validate mail payload: template %q has no validation rule", template)
 	}
@@ -170,7 +182,12 @@ type WorkerObserver interface {
 	JobCompleted(context.Context, string, string) error
 }
 
+// BrandSource gives the name and logo of a CPO for mail to its customers and
+// Drivers.
+type BrandSource func(ctx context.Context, cpoID uuid.UUID) (Brand, error)
+
 type Worker struct {
+	brands      BrandSource
 	database    *gorm.DB
 	box         *security.SecretBox
 	sender      Sender
@@ -209,19 +226,42 @@ func (worker *Worker) WithObserver(
 	return worker
 }
 
+// WithBrands makes customer and Driver mail carry the CPO's name and logo.
+func (worker *Worker) WithBrands(brands BrandSource) *Worker {
+	worker.brands = brands
+	return worker
+}
+
 func (worker *Worker) Run(ctx context.Context) {
 	ticker := time.NewTicker(worker.pollEvery)
 	defer ticker.Stop()
 
 	for {
-		worker.recordHeartbeat(ctx)
-		if err := worker.processOne(ctx); err != nil && ctx.Err() == nil {
-			log.Printf("mail outbox delivery failed: %v", err)
-		}
+		worker.drain(ctx)
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+		}
+	}
+}
+
+// drain sends every due mail, most urgent first. The next mail is chosen again
+// after each one, so a sign-in code queued meanwhile goes next. A failure ends
+// the round: the next poll goes on, so a mail server that refuses is not
+// hammered.
+func (worker *Worker) drain(ctx context.Context) {
+	for ctx.Err() == nil {
+		worker.recordHeartbeat(ctx)
+		found, err := worker.processNext(ctx)
+		if err != nil {
+			if ctx.Err() == nil {
+				log.Printf("mail outbox delivery failed: %v", err)
+			}
+			return
+		}
+		if !found {
+			return
 		}
 	}
 }
@@ -241,7 +281,8 @@ func (worker *Worker) recordHeartbeat(ctx context.Context) {
 	worker.lastBeat = time.Now()
 }
 
-func (worker *Worker) processOne(ctx context.Context) error {
+// processNext claims and sends one due mail, and reports whether there was one.
+func (worker *Worker) processNext(ctx context.Context) (bool, error) {
 	var job models.MailOutbox
 	result := worker.database.WithContext(ctx).Raw(`
 		UPDATE mail_outbox
@@ -261,19 +302,22 @@ func (worker *Worker) processOne(ctx context.Context) error {
 		              AND locked_at < now() - (? * interval '1 second')
 		          )
 		      )
-		    ORDER BY available_at, created_at
+		    ORDER BY priority, available_at, created_at
 		    FOR UPDATE SKIP LOCKED
 		    LIMIT 1
 		)
 		RETURNING *
 	`, staleJobAge.Seconds()).Scan(&job)
 	if result.Error != nil {
-		return fmt.Errorf("claim mail job: %w", result.Error)
+		return false, fmt.Errorf("claim mail job: %w", result.Error)
 	}
 	if result.RowsAffected == 0 {
-		return nil
+		return false, nil
 	}
+	return true, worker.deliver(ctx, job)
+}
 
+func (worker *Worker) deliver(ctx context.Context, job models.MailOutbox) error {
 	if job.EncryptionKeyID != worker.box.KeyID() {
 		return worker.failJob(ctx, job, fmt.Errorf("mail encryption key %q unavailable", job.EncryptionKeyID))
 	}
@@ -289,6 +333,8 @@ func (worker *Worker) processOne(ctx context.Context) error {
 		return worker.failJob(ctx, job, fmt.Errorf("decode mail payload: %w", err))
 	}
 
+	payload.Brand = worker.brandFor(ctx, job)
+
 	sendContext, cancel := context.WithTimeout(ctx, worker.sendTimeout)
 	defer cancel()
 	if err := worker.sender.SendMessage(sendContext, job.ToEmail, job.Template, payload); err != nil {
@@ -296,7 +342,7 @@ func (worker *Worker) processOne(ctx context.Context) error {
 	}
 
 	now := time.Now().UTC()
-	result = worker.database.WithContext(ctx).Model(&models.MailOutbox{}).
+	result := worker.database.WithContext(ctx).Model(&models.MailOutbox{}).
 		Where("id = ? AND status = ?", job.ID, constants.MailOutboxProcessing).
 		Updates(map[string]any{
 			"status":     constants.MailOutboxSent,
@@ -318,6 +364,23 @@ func (worker *Worker) processOne(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// brandFor returns the CPO's brand for customer and Driver mail, nil for all
+// other mail. A brand that can't be read never holds the mail back: a person
+// waiting for a sign-in code gets it under our own name.
+func (worker *Worker) brandFor(ctx context.Context, job models.MailOutbox) *Brand {
+	if worker.brands == nil || !isCustomerFacing(job) {
+		return nil
+	}
+	brand, err := worker.brands(ctx, *job.CPOID)
+	if err != nil {
+		log.Printf("mail job %s: CPO brand is incomplete: %v", job.ID, err)
+	}
+	if strings.TrimSpace(brand.Name) == "" {
+		return nil
+	}
+	return &brand
 }
 
 func (worker *Worker) failJob(

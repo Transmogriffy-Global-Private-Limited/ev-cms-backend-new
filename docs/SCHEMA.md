@@ -349,6 +349,10 @@ Migration files:
   unanswered dispute alerts, with their ranges in
   `chk_cpo_alert_settings_limits`. No row means the defaults. The down
   migration drops both.
+- Migration `000118` adds `mail_outbox.priority` (1 to 9, default 5; the worker
+  sends the lowest first; partial index `ix_mail_outbox_priority`) and adds
+  `NOTIFICATION` to the template CHECK (`NOT VALID`). The down migration refuses
+  while a `NOTIFICATION` mail exists.
 
 ## Migration Behavior
 

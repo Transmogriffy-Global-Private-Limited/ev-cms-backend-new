@@ -39,17 +39,18 @@ Supported templates and payload fields:
 | `CUSTOMER_CPO_SUPPORT_TICKET_REPLY` | recipient name, CPO name, ticket subject, current status, occurred time, recipient-channel action URL |
 | `CUSTOMER_CPO_SUPPORT_TICKET_STATUS_CHANGED` | recipient name, CPO name, ticket subject, current status, occurred time, User App action URL |
 | `CUSTOMER_ACCOUNT_DELETED` | recipient name, CPO name, occurred time (sent to the old address when a customer deletes their own account) |
+| `NOTIFICATION` | recipient name, title, line; optional next step and action URL. The title is the subject. One mail for every kind of notification: a new kind needs text, not a template |
 
 Migration `000058_reconcile_mail_outbox_template_catalog` first made the
 catalogue the `chk_mail_outbox_template` rule for every newly inserted or
 updated row; later migrations replaced it with the current list (`000084` added
 the Driver OTP templates `DRIVER_SIGNUP_OTP`, `DRIVER_LOGIN_OTP` and
 `DRIVER_PASSWORD_RESET_OTP`, see `contracts/api/cow-driver-authentication.md`;
-`000110` added `CUSTOMER_ACCOUNT_DELETED`). Each is added `NOT VALID` only to
+`000110` added `CUSTOMER_ACCOUNT_DELETED`, `000118` added `NOTIFICATION`). Each is added `NOT VALID` only to
 preserve historical rows that were accepted by the obsolete catalogues; the
 migrations neither delete nor rewrite those rows. Historical stale names cannot
 be newly enqueued by the current application, which validates against the same
-31-name catalogue (`src/mail/templates.go`) before encrypting and inserting a
+32-name catalogue (`src/mail/templates.go`) before encrypting and inserting a
 job.
 
 The JSON payload is encrypted with AES-256-GCM and authenticated using:
@@ -78,7 +79,7 @@ payloads for both reset templates.
 ## Stored Job Fields
 
 Each row records job ID, normalized recipient, template, encrypted payload,
-encryption key ID, status, attempts, maximum attempts, availability, lock time,
+encryption key ID, status, priority, attempts, maximum attempts, availability, lock time,
 bounded last error, sent time, and creation/update timestamps. The recipient
 and template remain queryable operational metadata; sensitive message content
 does not.
@@ -96,7 +97,13 @@ PENDING -> PROCESSING -> SENT
 ```
 
 - New jobs permit eight attempts.
-- Workers claim one eligible job using `FOR UPDATE SKIP LOCKED`.
+- Workers claim one eligible job at a time using `FOR UPDATE SKIP LOCKED`,
+  lowest `priority` first, then the longest due.
+- Priority comes from the template: `1` for every sign-in, signup and reset
+  code, `5` for other mail, `7` for `NOTIFICATION`.
+- A worker sends every due job in one round and chooses again after each, so a
+  code queued meanwhile goes next. A failure ends the round; the next poll
+  (`MAIL_WORKER_POLL_INTERVAL`) goes on.
 - A `PROCESSING` lock older than five minutes can be reclaimed.
 - Retry begins at one minute, doubles per attempt, and caps at one hour.
 - `SENT`, `FAILED`, and `CANCELED` are terminal in the current worker.
@@ -131,6 +138,24 @@ Multiple application processes may run workers. `FOR UPDATE SKIP LOCKED` and
 the atomic status update ensure one live claim at a time. The five-minute stale
 threshold is recovery, not a lease-renewal protocol; `MAIL_SEND_TIMEOUT` must
 remain materially below it.
+
+## Layout And Sender
+
+Every mail in this queue shares one HTML layout (header, text, optional button).
+A mail without a link shows no button.
+
+| Mail | Visible sender and header |
+|---|---|
+| To a customer or Driver (`CUSTOMER_*` or `DRIVER_*`, with a CPO and no staff user on the job) | The CPO's business name; its invoice logo in the header, or the name when it has none |
+| Everything else | `SMTP_FROM_NAME`, no logo |
+
+The sender address is always `SMTP_FROM_ADDRESS`. The name and logo are read
+when the mail is sent, so a changed logo needs nothing else. The logo travels
+inside the mail as a PNG of at most 400 x 112 pixels, whatever size was
+uploaded. A logo that can't be read is logged and the mail goes out with the
+name alone; a CPO that can't be read falls back to our name. Neither ever holds
+a mail back. Invoice mail has its own delivery queue and is not part of this
+layout.
 
 ## Template Compatibility
 

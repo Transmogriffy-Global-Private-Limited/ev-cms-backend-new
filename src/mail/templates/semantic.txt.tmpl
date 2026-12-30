@@ -2,37 +2,37 @@
 
 Use this sign-in code: {{.Code}}
 It expires {{.ExpiresAt}}. Do not share it.
-
+{{if .ActionURL}}
 Continue sign-in: {{.ActionURL}}
-{{end}}
+{{end}}{{end}}
 {{define "PASSWORD_RESET_OTP"}}Hi {{.RecipientName}},
 
 A password reset was requested. Your verification code is: {{.Code}}
 It expires {{.ExpiresAt}}. Receiving this email has not changed your password.
-
+{{if .ActionURL}}
 Reset password: {{.ActionURL}}
-{{end}}
+{{end}}{{end}}
 {{define "CUSTOMER_LOGIN_OTP"}}Hi {{.RecipientName}},
 
 Use this sign-in code: {{.Code}}
 It expires {{.ExpiresAt}}. Do not share it.
-
+{{if .ActionURL}}
 Continue sign-in: {{.ActionURL}}
-{{end}}
+{{end}}{{end}}
 {{define "CUSTOMER_SIGNUP_OTP"}}Hi {{.RecipientName}},
 
 Use this verification code: {{.Code}}
 It expires {{.ExpiresAt}}.
-
+{{if .ActionURL}}
 Verify account: {{.ActionURL}}
-{{end}}
+{{end}}{{end}}
 {{define "CUSTOMER_PASSWORD_RESET_OTP"}}Hi {{.RecipientName}},
 
 Your password-reset code is: {{.Code}}
 It expires {{.ExpiresAt}}. Receiving this email has not changed your password.
-
+{{if .ActionURL}}
 Reset password: {{.ActionURL}}
-{{end}}
+{{end}}{{end}}
 {{define "CPO_STAFF_NEW_IDENTITY"}}Hi {{.RecipientName}},
 
 You have been added to {{.CPOName}} as {{.Role}}. Sign in using the temporary password below, then change it before using CPO operations.
@@ -161,3 +161,13 @@ Your {{.CPOName}} charging account was deleted on {{.OccurredAt}}, as you asked.
 
 If you did not ask for this, contact {{.CPOName}} support.
 {{end}}
+{{define "NOTIFICATION"}}Hi {{.RecipientName}},
+
+{{.Title}}
+
+{{.Line}}
+{{if .NextStep}}
+What to do next: {{.NextStep}}
+{{end}}{{if .ActionURL}}
+Open: {{.ActionURL}}
+{{end}}{{end}}

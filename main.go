@@ -249,7 +249,7 @@ func run() error {
 			platformService,
 			"mail-outbox",
 			mailOutboxInstanceKey,
-		)
+		).WithBrands(invoice.NewMailBrands(gormDB).Load)
 		go worker.Run(ctx)
 		invoiceService.WithDeliverySender(sender)
 	}

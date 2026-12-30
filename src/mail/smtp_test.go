@@ -128,7 +128,8 @@ func TestDurableTemplateCatalogueMatchesCurrentRenderers(t *testing.T) {
 		Role:              "OPERATOR",
 		ActionURL:         "https://cms.example.invalid/login#context=opaque",
 		SupportSubject:    "Connector status",
-		SupportStatus:     "OPEN",
+		SupportStatus:     "OPEN", Title: "Charger offline",
+		Line: "Charger 12 has been offline for 15 minutes.",
 	}
 	cfg := config.Mail{DisplayLocation: time.UTC, Frontend: config.FrontendLinks{
 		AdminLoginVerifyTemplate:      "https://cms.example.invalid/login#challenge_id={challenge_id}",
@@ -146,7 +147,7 @@ func TestDurableTemplateCatalogueMatchesCurrentRenderers(t *testing.T) {
 			if isLegacyTemplate(template) {
 				subject, text, err = renderMessageContent(template, payload)
 				if err == nil {
-					text, html, err = renderMessageTemplates(payload.RecipientName, text)
+					text, html, err = renderMessageTemplates(payload.RecipientName, text, mailLayout{BrandName: "TransEV CMS"})
 				}
 			} else {
 				subject, text, html, err = renderSemanticMessage(template, payload, cfg)

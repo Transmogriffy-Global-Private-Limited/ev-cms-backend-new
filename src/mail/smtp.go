@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"html"
 	"strings"
+	"unicode"
 
 	"github.com/Transmogriffy-Global-Private-Limited/ev-cms-backend-new/src/config"
 	gomail "github.com/wneessen/go-mail"
@@ -65,7 +66,7 @@ func (sender *SMTPSender) SendMessage(
 	if isLegacyTemplate(template) {
 		subject, textBody, err = renderMessageContent(template, payload)
 		if err == nil {
-			textBody, htmlBody, err = renderMessageTemplates(payload.RecipientName, textBody)
+			textBody, htmlBody, err = renderMessageTemplates(payload.RecipientName, textBody, layoutFor(payload.Brand, sender.fromName))
 		}
 	} else {
 		subject, textBody, htmlBody, err = renderSemanticMessage(template, payload, sender.mailConfig)
@@ -73,21 +74,41 @@ func (sender *SMTPSender) SendMessage(
 	if err != nil {
 		return err
 	}
+	message, err := sender.compose(toEmail, subject, textBody, htmlBody, payload.Brand)
+	if err != nil {
+		return err
+	}
+	if err := sender.client.DialAndSendWithContext(ctx, message); err != nil {
+		return fmt.Errorf("send SMTP message: %w", err)
+	}
+	return nil
+}
+
+// compose builds the mail. Under a CPO's brand the visible sender is the CPO;
+// the address stays ours.
+func (sender *SMTPSender) compose(toEmail, subject, textBody, htmlBody string, brand *Brand) (*gomail.Msg, error) {
+	fromName := sender.fromName
+	if brand != nil {
+		fromName = visibleFromName(brand.Name, sender.fromName)
+	}
 	message := gomail.NewMsg()
-	if err := message.FromFormat(sender.fromName, sender.fromAddress); err != nil {
-		return fmt.Errorf("set mail sender: %w", err)
+	if err := message.FromFormat(fromName, sender.fromAddress); err != nil {
+		return nil, fmt.Errorf("set mail sender: %w", err)
 	}
 	if err := message.To(toEmail); err != nil {
-		return fmt.Errorf("set mail recipient: %w", err)
+		return nil, fmt.Errorf("set mail recipient: %w", err)
 	}
 
 	message.Subject(subject)
 	message.SetBodyString(gomail.TypeTextPlain, textBody)
 	message.AddAlternativeString(gomail.TypeTextHTML, htmlBody)
-	if err := sender.client.DialAndSendWithContext(ctx, message); err != nil {
-		return fmt.Errorf("send SMTP message: %w", err)
+	if brand != nil && len(brand.LogoPNG) > 0 {
+		if err := message.EmbedReader("logo.png", bytes.NewReader(brand.LogoPNG),
+			gomail.WithFileContentID("<"+logoContentID+">"), gomail.WithFileContentType("image/png")); err != nil {
+			return nil, fmt.Errorf("embed mail logo: %w", err)
+		}
 	}
-	return nil
+	return message, nil
 }
 
 // PreparedInvoice is already fully MIME-validated before an SMTP connection is
@@ -118,7 +139,7 @@ func (sender *SMTPSender) PrepareInvoice(
 		return nil, errors.New("invoice attachment is invalid")
 	}
 	message := gomail.NewMsg()
-	if err := message.FromFormat(invoiceFromName(issuerDisplayName, sender.fromName), sender.fromAddress); err != nil {
+	if err := message.FromFormat(visibleFromName(issuerDisplayName, sender.fromName), sender.fromAddress); err != nil {
 		return nil, fmt.Errorf("set mail sender: %w", err)
 	}
 	if err := message.To(toEmail); err != nil {
@@ -134,11 +155,22 @@ func (sender *SMTPSender) PrepareInvoice(
 	return prepared.Send, nil
 }
 
-// invoiceFromName keeps the authenticated SMTP address unchanged while using
-// the CPO's commercial identity in clients that display a sender name.
-func invoiceFromName(issuerDisplayName, transportFromName string) string {
-	if issuer := strings.TrimSpace(issuerDisplayName); issuer != "" {
-		return issuer
+// visibleFromName keeps the authenticated SMTP address unchanged while using
+// the CPO's commercial identity in clients that display a sender name. Quotes,
+// backslashes and control characters would make the From header invalid and
+// stop the mail, so they are left out.
+func visibleFromName(cpoName, transportFromName string) string {
+	cleaned := strings.Map(func(r rune) rune {
+		switch {
+		case r == '"' || r == '\\' || r == unicode.ReplacementChar:
+			return -1
+		case unicode.IsControl(r):
+			return ' '
+		}
+		return r
+	}, cpoName)
+	if name := strings.Join(strings.Fields(cleaned), " "); name != "" {
+		return name
 	}
 	return transportFromName
 }
@@ -270,7 +302,13 @@ func renderSemanticMessage(template string, payload MessagePayload, cfg config.M
 	if link == "" && (template == "CPO_SUBSCRIPTION_EXPIRY_WARNING" || template == "CPO_SUBSCRIPTION_EXPIRED") {
 		link = cfg.Frontend.CPOSubscriptionURL
 	}
+	actionLabel := "Continue"
+	if template == notificationTemplate {
+		actionLabel = "Open"
+	}
 	return renderSemanticTemplates(template, semanticMessage{
+		mailLayout: layoutFor(payload.Brand, cfg.FromName), ActionLabel: actionLabel,
+		Title: payload.Title, Line: payload.Line, NextStep: payload.NextStep,
 		RecipientName: name, Code: payload.Code, ExpiresAt: expires, OccurredAt: occurred,
 		TemporaryPassword: payload.TemporaryPassword, CPOName: payload.CPOName,
 		Role: roleName(payload.Role), ActionURL: link, SupportSubject: payload.SupportSubject,

@@ -195,10 +195,10 @@ func TestChargerOperationGetConfigurationMigrationPreservesBoundedKindCatalog(t 
 func TestMailOutboxTemplateCatalogMigrationMatchesApplication(t *testing.T) {
 	t.Parallel()
 
-	// Migration 110 is the latest catalogue owner (migration 84 plus the
-	// customer account-deleted mail); the rollback guards of migrations 72,
-	// 84 and 110 still apply.
-	upBody, err := migrationFiles.ReadFile("migrations/000110_wallet_accounts.up.sql")
+	// Migration 118 is the latest catalogue owner (migration 110 plus the
+	// notification mail); the rollback guards of migrations 72, 84 and 110
+	// still apply.
+	upBody, err := migrationFiles.ReadFile("migrations/000118_mail_priority.up.sql")
 	if err != nil {
 		t.Fatalf("read mail outbox template-catalog up migration: %v", err)
 	}

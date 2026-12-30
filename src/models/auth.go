@@ -62,6 +62,7 @@ type MailOutbox struct {
 	PayloadCiphertext []byte                     `gorm:"type:bytea;not null" json:"-"`
 	EncryptionKeyID   string                     `gorm:"type:varchar(50);not null" json:"-"`
 	Status            constants.MailOutboxStatus `gorm:"type:varchar(20);not null;default:'PENDING';index" json:"status"`
+	Priority          int                        `gorm:"type:smallint;not null;default:5" json:"priority"`
 	Attempts          int                        `gorm:"not null;default:0" json:"attempts"`
 	MaxAttempts       int                        `gorm:"not null;default:8" json:"max_attempts"`
 	AvailableAt       time.Time                  `gorm:"not null;index" json:"available_at"`

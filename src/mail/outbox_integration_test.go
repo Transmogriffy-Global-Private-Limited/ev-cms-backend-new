@@ -2,6 +2,7 @@ package mail
 
 import (
 	"context"
+	"errors"
 	"os"
 	"strings"
 	"testing"
@@ -80,7 +81,7 @@ func TestMailWorkerClaimsDecryptsAndCompletesJobWithPostgreSQL(t *testing.T) {
 
 	sender := &senderStub{}
 	worker := NewWorker(gormDB, box, sender, time.Second, 5*time.Second)
-	if err := worker.processOne(ctx); err != nil {
+	if _, err := worker.processNext(ctx); err != nil {
 		t.Fatalf("process mail job: %v", err)
 	}
 	if sender.to != recipient ||
@@ -93,5 +94,77 @@ func TestMailWorkerClaimsDecryptsAndCompletesJobWithPostgreSQL(t *testing.T) {
 	}
 	if job.Status != "SENT" || job.SentAt == nil || job.Attempts != 1 {
 		t.Fatalf("unexpected completed mail state: %#v", job)
+	}
+}
+
+type orderSender struct {
+	sent []string
+	fail string
+}
+
+func (sender *orderSender) SendMessage(_ context.Context, to, _ string, _ MessagePayload) error {
+	sender.sent = append(sender.sent, to)
+	if to == sender.fail {
+		return errors.New("mail server refused")
+	}
+	return nil
+}
+
+func TestMailWorkerDrainsQueueWithCodesFirstWithPostgreSQL(t *testing.T) {
+	databaseURL := os.Getenv("TEST_DATABASE_URL")
+	if databaseURL == "" {
+		t.Skip("TEST_DATABASE_URL is not set")
+	}
+	ctx := context.Background()
+	gormDB, sqlDB, err := db.Open(ctx, databaseURL)
+	if err != nil {
+		t.Fatalf("open test database: %v", err)
+	}
+	defer sqlDB.Close()
+	if err := db.ApplyMigrations(ctx, sqlDB); err != nil {
+		t.Fatalf("apply migrations: %v", err)
+	}
+	box, err := security.NewSecretBox("mail-worker-test-v1", []byte(strings.Repeat("w", 32)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The queue is shared by the whole test database: leave only our mail due.
+	if err := gormDB.Exec(`UPDATE mail_outbox SET status = 'CANCELED', locked_at = NULL WHERE status IN ('PENDING', 'PROCESSING')`).Error; err != nil {
+		t.Fatal(err)
+	}
+	outbox, mark := NewOutbox(box), uuid.NewString()
+	add := func(name, template string, payload MessagePayload) string {
+		to := name + "-" + mark + "@example.com"
+		if err := outbox.EnqueueMessage(gormDB, to, template, payload); err != nil {
+			t.Fatal(err)
+		}
+		return to
+	}
+	note := MessagePayload{Title: "Charger offline", Line: "Charger 12 is offline."}
+	note1 := add("note1", "NOTIFICATION", note)
+	note2 := add("note2", "NOTIFICATION", note)
+	account := add("account", "PASSWORD_CHANGE_REMINDER", MessagePayload{})
+	code := add("code", "CUSTOMER_LOGIN_OTP", MessagePayload{Code: "123456", ExpiresAt: time.Now().Add(time.Minute)})
+	// Queued by the database clock, which may be slightly behind ours.
+	if err := gormDB.Exec(`UPDATE mail_outbox SET available_at = available_at - interval '1 minute' WHERE to_email LIKE ?`, "%"+mark+"%").Error; err != nil {
+		t.Fatal(err)
+	}
+
+	sender := &orderSender{fail: account}
+	worker := NewWorker(gormDB, box, sender, time.Second, 5*time.Second)
+	worker.drain(ctx)
+	if got, want := strings.Join(sender.sent, " "), code+" "+account; got != want {
+		t.Fatalf("first round sent %q, want the code, then stop at the failure %q", got, want)
+	}
+	worker.drain(ctx)
+	if got, want := strings.Join(sender.sent[2:], " "), note1+" "+note2; got != want {
+		t.Fatalf("second round sent %q, want %q", got, want)
+	}
+	var waiting models.MailOutbox
+	if err := gormDB.First(&waiting, "to_email = ?", account).Error; err != nil {
+		t.Fatal(err)
+	}
+	if waiting.Status != "PENDING" || waiting.Priority != 5 || !waiting.AvailableAt.After(time.Now()) {
+		t.Fatalf("failed mail is not waiting for its retry: %#v", waiting)
 	}
 }
